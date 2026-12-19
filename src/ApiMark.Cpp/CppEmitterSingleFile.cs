@@ -15,6 +15,12 @@ internal sealed class CppEmitterSingleFile
     /// <summary>Namespace declarations collected during parse, sorted by namespace key.</summary>
     private readonly SortedDictionary<string, CppEmitter.NamespaceDeclarations> _namespaceDecls;
 
+    /// <summary>
+    ///     The doc-comment layout of every single-file section and compact member: no section headings, and
+    ///     types escaped rather than linked (type links are omitted in single-file mode).
+    /// </summary>
+    private static readonly CppDocLayout InlineLayout = new(0, CppEmitter.RenderEscapedType);
+
     /// <summary>Initializes a new single-file emitter.</summary>
     /// <param name="emitter">Parent emitter providing options and shared helper methods.</param>
     /// <param name="namespaceDecls">Namespace declarations collected during parse, sorted by namespace key.</param>
@@ -102,16 +108,13 @@ internal sealed class CppEmitterSingleFile
 
         foreach (var (_, nsDecls) in _namespaceDecls)
         {
-            // H{depth+1} namespace heading
-            var nsDisplay = nsDecls.DisplayName;
-            writer.WriteHeading(depth + 1, MarkdownEscaper.Escape(nsDisplay));
+            // H{depth+1} namespace heading; declarations are qualified with the qualified name, which is empty
+            // for the global namespace
+            var nsDisplay = nsDecls.QualifiedName;
+            writer.WriteHeading(depth + 1, MarkdownEscaper.Escape(nsDecls.DisplayName));
 
-            // Optional namespace summary from the doc comment
-            var nsSummary = CppEmitter.GetSummary(nsDecls.Doc);
-            if (!string.IsNullOrEmpty(nsSummary))
-            {
-                writer.WriteParagraph(nsSummary);
-            }
+            // The namespace's own documentation, when it has a doc comment
+            CppEmitter.WriteDocumentation(writer, nsDecls.Doc, InlineLayout with { WritePlaceholder = false });
 
             // Emit each class as an H{depth+2} section
             foreach (var cls in nsDecls.Classes)
@@ -181,8 +184,7 @@ internal sealed class CppEmitterSingleFile
         }
 
         WriteSingleFileClassSignature(writer, nsDisplay, cls);
-        WriteSingleFileClassDocBlock(writer, cls);
-        CppEmitter.WriteTemplateParametersSection(writer, 0, cls.TemplateParams, cls.Doc);
+        CppEmitter.WriteDocumentation(writer, cls.Doc, InlineLayout with { TemplateParams = cls.TemplateParams });
         WriteSingleFileClassMembers(writer, depth, nsDisplay, cls);
         WriteSingleFileClassTypeAliases(writer, depth, nsDisplay, cls);
         WriteSingleFileClassEnums(writer, depth, cls);
@@ -222,39 +224,6 @@ internal sealed class CppEmitterSingleFile
 
         sigParts.Add($"#include \"{includePath}\"");
         writer.WriteSignature("cpp", string.Join("\n", sigParts));
-    }
-
-    /// <summary>
-    ///     Emits the summary (always), details, <c>@note</c> blockquote, and <c>@code</c>
-    ///     example block for a class's documentation comment.
-    /// </summary>
-    /// <param name="writer">Markdown writer to write to.</param>
-    /// <param name="cls">The class whose documentation to emit.</param>
-    private static void WriteSingleFileClassDocBlock(IMarkdownWriter writer, CppClass cls)
-    {
-        // Summary (always emitted)
-        var typeSummary = CppEmitter.GetSummary(cls.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(typeSummary) ? typeSummary : CppEmitter.NoDescriptionPlaceholder);
-
-        var typeDetails = CppEmitter.GetDetails(cls.Doc);
-        if (!string.IsNullOrEmpty(typeDetails))
-        {
-            writer.WriteParagraph(typeDetails);
-        }
-
-        // Emit @note as a blockquote when present
-        var typeNote = CppEmitter.GetNote(cls.Doc);
-        if (!string.IsNullOrEmpty(typeNote))
-        {
-            writer.WriteParagraph($"> **Note:** {typeNote}");
-        }
-
-        // Emit @code example block when present
-        var typeExample = CppEmitter.GetExample(cls.Doc);
-        if (!string.IsNullOrEmpty(typeExample))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(cls.Doc), typeExample);
-        }
     }
 
     /// <summary>
@@ -314,9 +283,7 @@ internal sealed class CppEmitterSingleFile
             writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(alias.Name));
             var aliasQualifiedName = $"{classScope}::{alias.Name}";
             writer.WriteSignature("cpp", $"// {aliasQualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
-            var aliasSummary = CppEmitter.GetSummary(alias.Doc);
-            writer.WriteParagraph(!string.IsNullOrEmpty(aliasSummary) ? aliasSummary : CppEmitter.NoDescriptionPlaceholder);
-            CppEmitter.WriteTemplateParametersSection(writer, 0, alias.TemplateParams, alias.Doc);
+            CppEmitter.WriteDocumentation(writer, alias.Doc, InlineLayout with { TemplateParams = alias.TemplateParams });
         }
     }
 
@@ -332,8 +299,7 @@ internal sealed class CppEmitterSingleFile
         foreach (var en in cls.Enums.OrderBy(e => e.Name, StringComparer.Ordinal))
         {
             writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(en.Name));
-            var summary = CppEmitter.GetSummary(en.Doc);
-            writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+            CppEmitter.WriteDocumentation(writer, en.Doc, InlineLayout);
             if (en.Values.Count > 0)
             {
                 writer.WriteTable(
@@ -388,24 +354,7 @@ internal sealed class CppEmitterSingleFile
         // namespace) with the shared builder so defaults, "...", and declarators match every other page
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? fn.Name : $"{nsDisplay}::{fn.Name}";
         writer.WriteSignature("cpp", CppEmitter.BuildFunctionDeclaration(fn, qualifiedName));
-
-        var summary = CppEmitter.GetSummary(fn.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        var details = CppEmitter.GetDetails(fn.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, 0, fn.TemplateParams, fn.Doc);
-
-        // Parameters table (if any)
-        if (fn.Parameters.Count > 0)
-        {
-            WriteSingleFileParametersTable(writer, fn);
-        }
-
+        CppEmitter.WriteDocumentation(writer, fn.Doc, InlineLayout with { TemplateParams = fn.TemplateParams, Function = fn });
     }
 
     /// <summary>
@@ -417,9 +366,7 @@ internal sealed class CppEmitterSingleFile
     private static void WriteSingleFileEnumSection(IMarkdownWriter writer, int depth, CppEnum en)
     {
         writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(en.Name));
-
-        var summary = CppEmitter.GetSummary(en.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
+        CppEmitter.WriteDocumentation(writer, en.Doc, InlineLayout);
 
         if (en.Values.Count > 0)
         {
@@ -457,10 +404,7 @@ internal sealed class CppEmitterSingleFile
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? alias.Name : $"{nsDisplay}::{alias.Name}";
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildTypeAliasDeclaration(alias)};");
 
-        // Emit summary from doc comment or placeholder
-        var summary = CppEmitter.GetSummary(alias.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-        CppEmitter.WriteTemplateParametersSection(writer, 0, alias.TemplateParams, alias.Doc);
+        CppEmitter.WriteDocumentation(writer, alias.Doc, InlineLayout with { TemplateParams = alias.TemplateParams });
     }
 
     /// <summary>
@@ -487,18 +431,7 @@ internal sealed class CppEmitterSingleFile
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? concept.Name : $"{nsDisplay}::{concept.Name}";
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildConceptDeclaration(concept)}");
 
-        // Emit summary from doc comment or placeholder
-        var summary = CppEmitter.GetSummary(concept.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit extended details when the doc comment contains a @details or @remarks block
-        var details = CppEmitter.GetDetails(concept.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, 0, concept.TemplateParams, concept.Doc);
+        CppEmitter.WriteDocumentation(writer, concept.Doc, InlineLayout with { TemplateParams = concept.TemplateParams });
     }
 
     /// <summary>
@@ -524,16 +457,7 @@ internal sealed class CppEmitterSingleFile
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? variable.Name : $"{nsDisplay}::{variable.Name}";
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildVariableDeclaration(variable)}");
 
-        var summary = CppEmitter.GetSummary(variable.Doc);
-        writer.WriteParagraph(!string.IsNullOrEmpty(summary) ? summary : CppEmitter.NoDescriptionPlaceholder);
-
-        var details = CppEmitter.GetDetails(variable.Doc);
-        if (!string.IsNullOrEmpty(details))
-        {
-            writer.WriteParagraph(details);
-        }
-
-        CppEmitter.WriteTemplateParametersSection(writer, 0, variable.TemplateParams, variable.Doc);
+        CppEmitter.WriteDocumentation(writer, variable.Doc, InlineLayout with { TemplateParams = variable.TemplateParams });
     }
 
     /// <summary>
@@ -551,36 +475,34 @@ internal sealed class CppEmitterSingleFile
         object member,
         string className)
     {
-        var (displayName, memberSummary) = GetMemberDisplayAndSummary(member, className);
+        var (displayName, _) = GetMemberDisplayAndSummary(member, className);
         writer.WriteHeading(depth + 3, displayName);
 
         switch (member)
         {
             case CppFunction fn:
-                WriteSingleFileFunctionMemberBody(writer, nsDisplay, className, fn, memberSummary);
+                WriteSingleFileFunctionMemberBody(writer, nsDisplay, className, fn);
                 break;
 
             case CppField field:
-                WriteSingleFileFieldMemberBody(writer, nsDisplay, className, field, memberSummary);
+                WriteSingleFileFieldMemberBody(writer, nsDisplay, className, field);
                 break;
         }
     }
 
     /// <summary>
-    ///     Emits the signature, summary, parameters table, returns note, and code example
-    ///     for a single function/method member section.
+    ///     Emits the signature and the documentation (with parameters and returns) of a single
+    ///     function/method member section.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
     /// <param name="className">The declaring class name, used to build the qualified name comment.</param>
     /// <param name="fn">The function/method to emit.</param>
-    /// <param name="memberSummary">The resolved summary text (or placeholder) for the member.</param>
     private static void WriteSingleFileFunctionMemberBody(
         IMarkdownWriter writer,
         string nsDisplay,
         string className,
-        CppFunction fn,
-        string memberSummary)
+        CppFunction fn)
     {
         // Build fully-qualified comment + unqualified signature — matches gradual page style; a member
         // function template shows its template header on the line before the signature
@@ -589,50 +511,21 @@ internal sealed class CppEmitterSingleFile
             : $"{nsDisplay}::{className}::{fn.Name}";
         var fnSig = CppEmitter.BuildFunctionDeclaration(fn);
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{fnSig}");
-
-        writer.WriteParagraph(!string.IsNullOrEmpty(memberSummary) ? memberSummary : CppEmitter.NoDescriptionPlaceholder);
-
-        CppEmitter.WriteTemplateParametersSection(writer, 0, fn.TemplateParams, fn.Doc);
-
-        if (fn.Parameters.Count > 0)
-        {
-            WriteSingleFileParametersTable(writer, fn);
-        }
-
-        // Returns section for non-void non-constructor methods
-        if (!fn.IsConstructor)
-        {
-            var returnTypeName = CppEmitter.SimplifyTypeName(fn.ReturnTypeName);
-            if (!string.Equals(returnTypeName, "void", StringComparison.Ordinal))
-            {
-                var returnDescription = CppEmitter.GetReturnDescription(fn.Doc);
-                writer.WriteParagraph(
-                    $"**Returns:** {(!string.IsNullOrEmpty(returnDescription) ? returnDescription : MarkdownEscaper.Escape(returnTypeName))}");
-            }
-        }
-
-        // Emit @code example block when present
-        var fnExample = CppEmitter.GetExample(fn.Doc);
-        if (!string.IsNullOrEmpty(fnExample))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(fn.Doc), fnExample);
-        }
+        CppEmitter.WriteDocumentation(writer, fn.Doc, InlineLayout with { TemplateParams = fn.TemplateParams, Function = fn });
     }
 
     /// <summary>
-    ///     Emits the declaration, summary, and code example for a single field member section.
+    ///     Emits the declaration and the documentation of a single field member section.
     /// </summary>
     /// <param name="writer">Markdown writer to write to.</param>
     /// <param name="nsDisplay">Display name of the enclosing namespace.</param>
     /// <param name="className">The declaring class name, used to build the qualified name comment.</param>
     /// <param name="field">The field to emit.</param>
-    /// <param name="memberSummary">The resolved summary text (or placeholder) for the member.</param>
     private static void WriteSingleFileFieldMemberBody(
         IMarkdownWriter writer,
         string nsDisplay,
         string className,
-        CppField field,
-        string memberSummary)
+        CppField field)
     {
         // Build fully-qualified comment + field declaration — matches gradual page style
         var qualifiedFieldName = string.IsNullOrEmpty(nsDisplay)
@@ -641,31 +534,7 @@ internal sealed class CppEmitterSingleFile
         // The name goes inside the declarator, and a literal value of a constexpr/literal-initialized
         // constant is appended so readers can see compile-time values without opening the header
         writer.WriteSignature("cpp", $"// {qualifiedFieldName}\n{CppEmitter.BuildFieldDeclaration(field)}");
-
-        writer.WriteParagraph(!string.IsNullOrEmpty(memberSummary) ? memberSummary : CppEmitter.NoDescriptionPlaceholder);
-
-        // Emit @code example block when present
-        var fieldExample = CppEmitter.GetExample(field.Doc);
-        if (!string.IsNullOrEmpty(fieldExample))
-        {
-            writer.WriteCodeBlock(CppEmitter.GetExampleLanguage(field.Doc), fieldExample);
-        }
-    }
-
-    /// <summary>
-    ///     Writes a parameters table for a function when it has at least one parameter.
-    /// </summary>
-    /// <param name="writer">Markdown writer to write to.</param>
-    /// <param name="fn">The function whose parameters to tabulate.</param>
-    private static void WriteSingleFileParametersTable(IMarkdownWriter writer, CppFunction fn)
-    {
-        var paramHeaders = new[] { "Parameter", "Type", CppEmitter.DescriptionColumnHeader };
-        var paramRows = fn.Parameters.Select(p =>
-        {
-            var paramSummary = CppEmitter.GetParamDescription(fn.Doc, p.Name) ?? CppEmitter.NoDescriptionPlaceholder;
-            return new[] { MarkdownEscaper.Escape(p.Name), MarkdownEscaper.Escape(CppEmitter.SimplifyTypeName(p.TypeName)), paramSummary };
-        });
-        writer.WriteTable(paramHeaders, paramRows);
+        CppEmitter.WriteDocumentation(writer, field.Doc, InlineLayout);
     }
 
     /// <summary>

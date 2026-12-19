@@ -10,7 +10,9 @@
 CppEmitter implements `IApiEmitter` for C++ documentation. It stores the parsed
 namespace declarations, dispatches to the format-specific emitter selected by
 `EmitConfig.Format`, and centralizes the shared helper methods used by both the
-single-file and gradual-disclosure layouts.
+single-file and gradual-disclosure layouts. The unit spans two source files: `CppEmitter.cs` and the partial
+`CppEmitter.Documentation.cs`, which holds the doc-comment rendering both layouts share, so the two output
+formats cannot drift apart in what documentation they show.
 
 The shared sections it writes escape every C++ name with `MarkdownEscaper.Escape`: the H1 and H2
 headings of a combined member page (`\_M_get(int \*) (Method)`), the names of a Template
@@ -21,7 +23,10 @@ Parameters table, and the type and namespace cells of an External Types table.
 **CppEmitter.NamespaceDeclarations** (internal class): mutable namespace-grouping
 accumulator populated during `CppGenerator.Parse`.
 
-- `DisplayName`: `string` — qualified namespace display name using `::`.
+- `DisplayName`: `string` — the name shown in headings and api.md: the qualified namespace name using `::`, or
+  `GlobalNamespaceDisplayName` (`(global namespace)`) for the global namespace.
+- `QualifiedName`: `string` — the qualifier of the namespace's declarations in signatures, comments, type links,
+  and coverage reports; empty for the global namespace (defaults to `DisplayName` when not given).
 - `Doc`: `CppDocComment?` — optional namespace documentation.
 - `Classes`: `List<CppClass>` — owned classes and structs.
 - `Enums`: `List<CppEnum>` — owned enums.
@@ -42,15 +47,20 @@ member page and table generation.
 - `NsDisplayName`: `string`
 - `Class`: `CppClass`
 - `CppResolver`: `CppTypeLinkResolver`
+- `Scope` (computed): `Qualify(NsDisplayName, Class.Name)` — the class's qualified name, the C++ scope from which
+  the type links of the class page, its member rows, and its member pages are resolved (for a nested class,
+  `NsDisplayName` is already the enclosing class's qualified name).
 
-**CppFunctionWriteContext** (internal record): bundles function-page constants used
-by `WriteFunctionContent`.
+**CppFunctionWriteContext** (internal record): bundles member-page constants used
+by `WriteFunctionContent` and `WriteFieldContent`.
 
 - `NsDisplayName`: `string`
 - `ClassName`: `string`
 - `CppResolver`: `CppTypeLinkResolver`
 - `CurrentFolder`: `string`
 - `ExternalTypes`: `ISet<CppExternalTypeInfo>`
+- `Scope` (computed): `Qualify(NsDisplayName, ClassName)` — the member's class, the C++ scope from which its type
+  links are resolved.
 - `ParametersHeadingLevel`: `int`
 
 **CppEmitter instance fields** (private): state carried from construction through dispatch.
@@ -102,16 +112,57 @@ supplies non-null values).
 - **IsVisibleMember** — evaluates a single `CppAccessibility` against
   `CppGeneratorOptions.Visibility`.
 
+#### Naming helpers
+
+- **GlobalNamespaceKey** (`global-namespace`) and **GlobalNamespaceDisplayName** (`(global namespace)`) — the key
+  (page and folder name) and the display name of the C++ global namespace, matching the .NET output. The key holds
+  a `-`, which no C++ identifier can, so it never equals the key of a real namespace such as `global`.
+- **Qualify(qualifier, name)** — `qualifier::name`, or `name` alone when the qualifier is empty (the global
+  namespace), so no page invents a `global::` qualifier.
+
 #### Comment extraction helpers
 
-- **GetSummary** — returns the `@brief` or first-paragraph summary.
-- **GetDetails** — returns `@details` / `@remarks` text.
-- **GetNote** — returns `@note` text.
-- **GetExample** — returns `@code` / `@endcode` example text.
-- **GetParamDescription** — resolves a parameter description by name.
-- **GetReturnDescription** — returns `@return` / `@returns` text.
+- **GetSummary** — returns the `@brief` or first-paragraph summary (used for table description cells and bullet
+  entries).
 - **GetNamespaceDescription** — returns the namespace summary or the standard
   no-description placeholder.
+
+#### Shared documentation rendering (`CppEmitter.Documentation.cs`)
+
+- **WriteDocumentation(writer, doc, layout)** — the one writer of a declaration's documentation in both formats:
+  every gradual-disclosure page (namespace, type, member, combined member, operators, free function, enum, alias,
+  concept, variable) and every single-file section and compact member call it once. It writes, in a fixed order:
+  the summary (or `NoDescriptionPlaceholder` when `layout.WritePlaceholder`), the details, each `Sections` entry as
+  `> **Label:** text` (`> **Label**` when the text is empty) in source order, the `@code` example
+  (`WriteCodeBlock` with `ExampleLanguage`), the template parameters (`WriteTemplateParametersSection` with
+  `layout.TemplateParams`), and for a `layout.Function` its parameters table (`Parameter`, `Type`, `Description`;
+  name escaped, type through `layout.RenderType`, `@param` text or the placeholder) and its returns (only when it
+  is not a constructor and its simplified return type is not `void`: the `@return` text, else the rendered return
+  type, which is rendered either way so a linking renderer tracks it), then the return values (value escaped),
+  the exceptions (type through `layout.RenderType`), with the placeholder for an empty description, and the
+  see-also references.
+  - *Heading layout* (`SectionHeadingLevel` > 0, gradual pages): each of Template Parameters, Parameters,
+    Returns (paragraph), Return Values (`Value`, `Description`), Exceptions (`Exception`, `Description`), and See
+    Also (a `- item` bullet list) is under a heading at that level.
+  - *Inline layout* (`SectionHeadingLevel` 0, single file and compact members): no headings; tables headed by
+    `Template Parameter`, `Parameter`, `Return Value`, `Exception`; `**Returns:** text`; `**See also:** a, b`.
+  - *See-also formatting* (`FormatSeeAlso`, `ReadCppNameList`, `ReadCppName`): a small reader takes the reference
+    as names separated by commas at the top level. A name is an optional `::`, then components joined by `::` or
+    Doxygen's `#` (`ReadNameComponent`: an identifier, optionally `~`, with optional template arguments closed by
+    `CppSpellingScanner.SkipTemplateArguments`; or an operator function name as the last component,
+    `ReadOperatorFunctionId`: a symbol from `OperatorSymbols` read longest first, `new`/`delete` with optional
+    `[]`, `co_await`, a literal operator `""_suffix`, or a conversion type, `ReadConversionType`, of keywords from
+    `ConversionTypeKeywords`, at most one type name, and `*`/`&` declarators), then an optional parameter list
+    closed by `CppSpellingScanner.FindMatchingParenthesis` (nesting allowed) and its `const`, `volatile`, `&`,
+    `&&`, and `noexcept` qualifiers (`SkipFunctionQualifiers`). Commas inside template arguments, parameter lists,
+    and `operator,` therefore stay in their name. When the whole text reads as such names, each trimmed name is
+    written through `MarkdownEscaper.CodeSpan`, joined by `, `; otherwise the text is the doc Markdown it is
+    (`a < b`, `see f()`, `operator bool is used`). The reader is linear in the text length.
+  - Doc text is Markdown and written as it is; only code-derived text goes through `MarkdownEscaper`.
+- **CppDocLayout** (internal record): `SectionHeadingLevel` and `RenderType` (positional), and the init
+  properties `TemplateParams`, `Function`, and `WritePlaceholder` (default `true`; `false` for a namespace).
+- **RenderEscapedType** (in `CppEmitter.cs`) — the single-file type renderer: `SimplifyTypeName` then
+  `MarkdownEscaper.Escape`.
 
 #### Signature builders
 
@@ -230,10 +281,11 @@ supplies non-null values).
   kind order class, enum, alias, function, concept, variable (`ConceptKey` registers concept pages after functions and
   `VariableKey` variable pages after concepts). Concepts and variables are not types, so they are not added to the
   known-type map used for type links. Inside a class, nested enums are registered in the class folder after nested
-  classes (so no nested-class name changes) and added to the known-type map as `Class::Enum`. Whitespace is removed from
-  registered names, so a specialization `pair<int, T>` is the page `pair{int,T}`; specializations sort right after their
-  primary template (ordinal order) and are not added to the known-type map, so links resolve to the primary template.
-  Tests are clang-free (synthetic models).
+  classes (so no nested-class name changes) and added to the known-type map as `Class::Enum`. The known-type map
+  qualifies names with `NamespaceDeclarations.QualifiedName` (`Qualify`), so a global type is known as `Foo`. Whitespace
+  is removed from registered names, so a specialization `pair<int, T>` is the page `pair{int,T}`; specializations sort
+  right after their primary template (ordinal order) and are not added to the known-type map, so links resolve to the
+  primary template. Tests are clang-free (synthetic models).
 - **IsOperatorName** — true only for real operator overload names (`operator` followed by a symbol,
   space, or end), so identifiers such as `operators` or `operator_count` are ordinary members.
 - **WriteCombinedMemberPage** — writes one shared page for overloaded members; its folder and file name

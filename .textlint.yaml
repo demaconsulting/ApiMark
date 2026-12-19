@@ -113,12 +113,14 @@ words:
   - NOSONAR
   - ostream
   - pasteable
+  - pointee
   - popas
   - regcall
   - renderable
   - REQDOC
   - REQIMP
   - REQTEST
+  - retval
   - RPAREN
   - sarif
   - Sensmetry

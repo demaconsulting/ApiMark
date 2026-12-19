@@ -1188,4 +1188,154 @@ public class CppEmitterSingleFileTests
         var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
         return (new CppEmitter(options, nsDecls, resolver), nsDecls, resolver);
     }
+
+    /// <summary>A doc comment with details, a labeled section, an exception, a return value, and a see-also reference.</summary>
+    private static readonly CppDocComment TaggedDoc = new("Resizes.", "Details.", [new CppParamDoc("size", "The size.")], "The old size.")
+    {
+        Exceptions = [new CppParamDoc("std::length_error", "When too large.")],
+        ReturnValues = [new CppParamDoc("0", "Was empty.")],
+        SeeAlso = ["shrink"],
+        Sections = [new CppDocSection("Warning", "Not thread-safe.")],
+    };
+
+    /// <summary>Builds a model with a documented namespace, a class with a tagged method, and a tagged free function.</summary>
+    private static (CppEmitter emitter, SortedDictionary<string, CppEmitter.NamespaceDeclarations> nsDecls, CppTypeLinkResolver resolver) BuildTaggedData()
+    {
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("testlib", new CppDocComment("A test library.", "Library details.", [], null)
+        {
+            Sections = [new CppDocSection("Since", "2.0")],
+        });
+        ns.Classes.Add(new CppClass(
+            "Widget",
+            [],
+            [],
+            [new CppFunction("Resize", "int", [new CppParameter("size", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, TaggedDoc)],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            new CppDocComment("A widget.", null, [], null)));
+        ns.FreeFunctions.Add(new CppFunction("Count", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, new CppDocComment("Counts.", null, [], "The count.")));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["testlib"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        return (new CppEmitter(options, nsDecls, resolver), nsDecls, resolver);
+    }
+
+    /// <summary>Emits the tagged model as a single file and returns the texts of its operations in write order.</summary>
+    /// <param name="config">The emit configuration.</param>
+    /// <returns>One string per heading, paragraph, and table cell.</returns>
+    private static List<string> EmitTagged(EmitConfig config)
+    {
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildTaggedData();
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+        return factory.GetWriter("", "api").Operations.SelectMany(op => op switch
+        {
+            HeadingOperation h => [$"# {h.Text}"],
+            ParagraphOperation p => [p.Text],
+            TableOperation t => t.Headers.Concat(t.Rows.SelectMany(r => r)),
+            _ => Enumerable.Empty<string>(),
+        }).ToList();
+    }
+
+    /// <summary>Validates that a free function's section writes its <c>@return</c> text as a Returns line.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_FreeFunctionWithReturn_WritesReturnsLine()
+    {
+        // Arrange / Act
+        var texts = EmitTagged(new EmitConfig { Format = OutputFormat.SingleFile });
+
+        // Assert
+        var heading = texts.IndexOf("# Count()");
+        Assert.True(heading >= 0);
+        Assert.Equal(["Counts.", "**Returns:** The count."], texts.Skip(heading + 1).Take(2));
+    }
+
+    /// <summary>
+    ///     Validates that a member section writes every doc slot (details, labeled section, parameters, returns,
+    ///     return values, exceptions, see also) in the shared order.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_MemberWithDocSections_WritesAllSections()
+    {
+        // Arrange / Act
+        var texts = EmitTagged(new EmitConfig { Format = OutputFormat.SingleFile });
+
+        // Assert
+        var expectedOrder = new[] { "Details.", "> **Warning:** Not thread-safe.", "The size.", "**Returns:** The old size.", "Return Value", "Was empty.", "Exception", "std::length_error", "When too large.", "**See also:** `shrink`" };
+        var heading = texts.IndexOf("# Resize(int)");
+        Assert.True(heading >= 0);
+        Assert.Equal(expectedOrder, texts.Skip(heading).Where(expectedOrder.Contains));
+    }
+
+    /// <summary>
+    ///     Validates that with compact members a member entry still writes every doc slot, after the anchored
+    ///     bold entry that replaces its heading.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembersWithDocSections_WritesSectionsUnderEntry()
+    {
+        // Arrange / Act
+        var texts = EmitTagged(new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true });
+
+        // Assert
+        var entry = texts.FindIndex(t => t.Contains("**Resize(int)**", StringComparison.Ordinal));
+        Assert.True(entry >= 0);
+        var after = texts.Skip(entry).ToList();
+        Assert.Contains("> **Warning:** Not thread-safe.", after);
+        Assert.Contains("**Returns:** The old size.", after);
+        Assert.Contains("When too large.", after);
+        Assert.Contains("**See also:** `shrink`", after);
+    }
+
+    /// <summary>Validates that a namespace's doc comment is written in full under its heading, without a placeholder.</summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_NamespaceDoc_WritesDocUnderHeading()
+    {
+        // Arrange / Act
+        var texts = EmitTagged(new EmitConfig { Format = OutputFormat.SingleFile });
+
+        // Assert
+        var heading = texts.IndexOf("# testlib");
+        Assert.Equal(["A test library.", "Library details.", "> **Since:** 2.0", "# Widget"], texts.Skip(heading + 1).Take(4));
+    }
+
+    /// <summary>
+    ///     Validates that the global namespace section is headed <c>(global namespace)</c> and its declarations are
+    ///     written unqualified, while a real namespace named <c>global</c> keeps its own heading and qualifier.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_GlobalNamespace_WritesGlobalNamespaceHeadingAndUnqualifiedSignatures()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var options = new CppGeneratorOptions { LibraryName = "TestLib", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var globalNs = new CppEmitter.NamespaceDeclarations(CppEmitter.GlobalNamespaceDisplayName, null, string.Empty);
+        globalNs.FreeFunctions.Add(new CppFunction("c_api", "int", [new CppParameter("x", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        globalNs.Classes.Add(new CppClass("Widget", [], [], [new CppFunction("size", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null)], [], [], [], false, false, null, null));
+        var named = new CppEmitter.NamespaceDeclarations("global");
+        named.FreeFunctions.Add(new CppFunction("in_global", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal)
+        {
+            [CppEmitter.GlobalNamespaceKey] = globalNs,
+            ["global"] = named,
+        };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver)
+            .Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(2, "(global namespace)"), operations);
+        Assert.Contains(new HeadingOperation(2, "global"), operations);
+        var signatures = operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+        Assert.Contains("int c_api(int x)", signatures);
+        Assert.Contains("// Widget::size\nint size()", signatures);
+        Assert.Contains("void global::in_global()", signatures);
+    }
 }

@@ -17,6 +17,7 @@ sections:
               and unresolvable external types prevents broken links and incorrect navigation.
             children:
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyExactQualifiedMatch
+              - ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyUnambiguousShortName
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyAmbiguousShortName
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyPrimitiveType
@@ -24,6 +25,8 @@ sections:
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyExternalTypeTracking
               - ApiMarkCpp-CppTypeLinkResolver-LinkifyLegalPaths
               - ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
+              - ApiMarkCpp-CppTypeLinkResolver-LinkMemberPointerClasses
+              - ApiMarkCpp-CppTypeLinkResolver-ResolveGlobalQualifiedTypes
               - ApiMarkCpp-CppTypeLinkResolver-EscapeTypeText
             tests: [CppTypeLinkResolver_Linkify_ExactQualifiedMatch_EmitsLink]
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyExactQualifiedMatch
@@ -32,11 +35,28 @@ sections:
               base type matches a known fully qualified type exactly.
             justification: |
               Exact qualified-name matching is the primary resolution path and must remain
-              deterministic even when short names are ambiguous.
+              deterministic even when short names are ambiguous. The names qualified with the
+              enclosing scopes are tried first (see ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope);
+              the name as written is the last scope tried, the global namespace.
             tests:
               - CppTypeLinkResolver_Linkify_ExactQualifiedMatch_EmitsLink
               - CppTypeLinkResolver_Linkify_QualifiedType_StripsQualifiersBeforeLookup
               - CppTypeLinkResolver_Linkify_QualifiedReferenceToAmbiguousType_EmitsCorrectLink
+          - id: ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope
+            title: >-
+              CppTypeLinkResolver.Linkify shall look up an unqualified or relatively qualified type name, and the
+              class of a member pointer, from the C++ scope it is written in outward (the enclosing class, then each
+              enclosing namespace, ignoring the template arguments of the scope), trying the global namespace last,
+              before falling back to a short-name or trailing-scope match.
+            justification: |
+              clang writes the types of a declaration as written, unqualified inside their namespace. The global
+              types are known by their plain names, so matching the plain name first linked Widget in
+              namespace global to the global Widget instead of global::Widget, which C++ finds; the page folder
+              cannot be turned back into the scope, so the caller passes it.
+            tests:
+              - CppTypeLinkResolver_Linkify_UnqualifiedNameInNamespaceNamedGlobal_LinksEnclosingNamespaceType
+              - CppTypeLinkResolver_Linkify_UnqualifiedName_ResolvesInnermostScopeFirst
+              - CppTypeLinkResolver_Linkify_MemberPointerClass_ResolvesEnclosingScopeBeforeGlobal
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyUnambiguousShortName
             title: >-
               CppTypeLinkResolver.Linkify shall emit a Markdown link for an unqualified
@@ -75,8 +95,9 @@ sections:
           - id: ApiMarkCpp-CppTypeLinkResolver-LeaveDeclaratorTypesUnlinked
             title: >-
               CppTypeLinkResolver.Linkify shall leave a type written with a declarator group (a function
-              pointer, member pointer, or array reference, such as void (acme::Target::*)(int) or
-              acme::Box<int> (*)(int)) without a link and shall not track it as an external type, including when a
+              pointer or array reference, such as void (*)(int) or
+              acme::Box<int> (*)(int)) without a link to its base type and shall not track it as an external type,
+              including when a
               template argument is a character or string literal holding a parenthesis (Box<'('> (*)(int)) or a
               comparison, parenthesized or not or inside array bounds (Box<1 < 2> (*)(int),
               TBox<int[N < 2 ? 1 : 2]> (*)(int)), while a
@@ -94,6 +115,40 @@ sections:
               - CppTypeLinkResolver_Linkify_LiteralTemplateArgument_LinksBaseType
               - CppTypeLinkResolver_Linkify_ComparisonTemplateArgumentDeclaratorType_ReturnsUnchangedWithoutTracking
               - CppTypeLinkResolver_Linkify_ComparisonTemplateArgument_LinksBaseType
+          - id: ApiMarkCpp-CppTypeLinkResolver-LinkMemberPointerClasses
+            title: >-
+              CppTypeLinkResolver.Linkify shall link the class written before each ::* of a member-pointer type
+              (int Statics::*, int ns::Statics::*, int Outer::Inner::*, T Box<T>::*, void (Statics::*)() const)
+              when it names a known type, also as the trailing scopes of a known type's name, choosing among
+              several such types the one whose page shares the most leading folders with the page being written,
+              shall
+              escape the class as written when it names no known type or a std:: type, shall never track the class
+              as an external type, shall treat a global qualifier written before the class (int ::ns::Widget::*)
+              as part of the class and match such a class to a known type by its exact name only, and shall resolve
+              the pointee type of a member pointer without a declarator group like any other type.
+            justification: |
+              The class is the type a member pointer belongs to, so readers navigate to it like any other type.
+              The parser writes the class relative to the enclosing namespaces and classes, so it is looked up from
+              the page's scope as C++ looks it up, and the text before its
+              last :: is not a namespace; splitting the whole type there gave External Types rows with no type and
+              a namespace such as "int Statics". clang 22 keeps a global qualifier as written; left with the pointee
+              type, int :: gave an External Types row with no type and the namespace "int".
+            tests:
+              - CppTypeLinkResolver_Linkify_MemberPointerToKnownClass_LinksClassWithoutTracking
+              - CppTypeLinkResolver_Linkify_MemberPointerToUnknownClass_TracksOnlyPointee
+              - CppTypeLinkResolver_Linkify_MemberPointerWithGlobalQualifier_LinksClassWithoutTracking
+          - id: ApiMarkCpp-CppTypeLinkResolver-ResolveGlobalQualifiedTypes
+            title: >-
+              CppTypeLinkResolver.Linkify shall look up and track a type written with a global qualifier
+              (::std::string, ::acme::Widget) without the leading ::, leaving a std:: type and a primitive without a
+              link, linking a known type only when its name matches exactly, and tracking an external type in its
+              namespace without the leading ::.
+            justification: |
+              clang 22 keeps a global qualifier as written. With the leading :: in the name, ::std::string was
+              tracked as an external type in the namespace "::std" and a known type was not linked; a globally
+              qualified name is fully qualified, so a short-name match would link the wrong type.
+            tests:
+              - CppTypeLinkResolver_Linkify_GlobalQualifiedType_ResolvesWithoutQualifier
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkifyLegalPaths
             title: >-
               CppTypeLinkResolver.Linkify shall sanitize every segment of the target page

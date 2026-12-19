@@ -18,7 +18,9 @@ closely as the C++ AST model allows.
 Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and `ApiMark.Core.UndocumentedApiItem` types (see the
 IDocumentationCoverageCapable design document under the ApiMarkCore subsystem). `Kind` values produced by this checker:
 `Class`, `Function`, `Field`, `Enum`, `EnumValue`, `TypeAlias`, `Concept`, `Variable`, `UsingDeclaration` (display name
-`ns::name`; a `UsingDeclaration` is `ns::Class::name`).
+`ns::name`; a `UsingDeclaration` is `ns::Class::name`). Names are qualified with
+`NamespaceDeclarations.QualifiedName` through `CppEmitter.Qualify`, so a declaration of the global namespace is
+reported unqualified (`c_api(int)`), as C++ names it.
 
 **"Documented" bar (v1)**: A declaration is considered documented when its `CppDocComment.Summary` is a non-null,
 non-whitespace string. **Design decision**: template parameters are held to the same bar as function parameters, as

@@ -119,7 +119,8 @@ function, concept, and namespace-scope variable with one name are separated in t
 functions share one page. A class template specialization is named with its template arguments as written, braces for
 angle brackets and whitespace removed (`traits<int>` is `traits{int}`, `traits<T *>` is `traits{T_}`,
 `pair<int, T>` is `pair{int,T}`), and sorts right after its primary template. Reserved pages `api` and
-`operators` apply. The global namespace is `global`.
+`operators` apply. The global namespace is `global-namespace`, as in the .NET output; no C++ namespace name holds
+a `-`, so a namespace named `global` keeps `global`.
 
 #### NR-18 VHDL
 

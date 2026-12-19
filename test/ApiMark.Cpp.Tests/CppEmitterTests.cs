@@ -1168,4 +1168,259 @@ public class CppEmitterTests
         var tables = factory.GetWriter("", "empty").Operations.OfType<TableOperation>().ToList();
         Assert.Empty(tables);
     }
+
+    /// <summary>A function with one parameter and a non-void return type, documented by <see cref="FullDoc"/>.</summary>
+    private static readonly CppFunction DocumentedFunction = new(
+        "parse", "int", [new CppParameter("text", "const char *")], CppAccessibility.Public,
+        false, false, false, false, false, false, null, null);
+
+    /// <summary>A doc comment that fills every slot <see cref="CppEmitter.WriteDocumentation"/> writes.</summary>
+    private static readonly CppDocComment FullDoc = new("Parses text.", "More detail.", [new CppParamDoc("text", "The text.")], "The value.", "parse(\"1\");")
+    {
+        TemplateParams = [new CppParamDoc("T", "The type.")],
+        Exceptions = [new CppParamDoc("std::invalid_argument", "When the text is empty.")],
+        ReturnValues = [new CppParamDoc("-1", "Failure.")],
+        SeeAlso = ["format", "the user guide"],
+        Sections = [new CppDocSection("Warning", "Not thread-safe."), new CppDocSection("Deprecated", string.Empty)],
+    };
+
+    /// <summary>Describes a recorded write operation in one line, so tests can compare the sequence of operations.</summary>
+    /// <param name="operation">The recorded operation.</param>
+    /// <returns>A one-line description.</returns>
+    private static string Describe(MarkdownOperation operation) => operation switch
+    {
+        HeadingOperation h => $"H{h.Level} {h.Text}",
+        ParagraphOperation p => $"P {p.Text}",
+        TableOperation t => $"T {string.Join("|", t.Headers)}: {string.Join("; ", t.Rows.Select(r => string.Join("|", r)))}",
+        CodeBlockOperation c => $"C {c.Language}: {c.Code}",
+        _ => operation.ToString(),
+    };
+
+    /// <summary>
+    ///     Validates that the heading layout (gradual-disclosure pages) writes every doc slot in the shared order,
+    ///     with each table and reference section under its own heading.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_HeadingLayout_WritesSectionsInOrder()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var layout = new CppDocLayout(2, type => $"<{type}>")
+        {
+            TemplateParams = [new CppTemplateParam("T")],
+            Function = DocumentedFunction,
+        };
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, FullDoc, layout);
+
+        // Assert
+        Assert.Equal(
+            [
+                "P Parses text.",
+                "P More detail.",
+                "P > **Warning:** Not thread-safe.",
+                "P > **Deprecated**",
+                "C cpp: parse(\"1\");",
+                "H2 Template Parameters",
+                "T Parameter|Description: T|The type.",
+                "H2 Parameters",
+                "T Parameter|Type|Description: text|<const char *>|The text.",
+                "H2 Returns",
+                "P The value.",
+                "H2 Return Values",
+                "T Value|Description: -1|Failure.",
+                "H2 Exceptions",
+                "T Exception|Description: <std::invalid_argument>|When the text is empty.",
+                "H2 See Also",
+                "P - `format`\n- the user guide",
+            ],
+            writer.Operations.Select(Describe));
+    }
+
+    /// <summary>
+    ///     Validates that the inline layout (single-file sections and compact members) writes the same content in the
+    ///     same order without headings: tables headed by their columns and one-line returns and see-also entries.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_InlineLayout_WritesLabelsWithoutHeadings()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var layout = new CppDocLayout(0, CppEmitter.RenderEscapedType)
+        {
+            TemplateParams = [new CppTemplateParam("T")],
+            Function = DocumentedFunction,
+        };
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, FullDoc, layout);
+
+        // Assert
+        Assert.Empty(writer.Operations.OfType<HeadingOperation>());
+        Assert.Equal(
+            [
+                "P Parses text.",
+                "P More detail.",
+                "P > **Warning:** Not thread-safe.",
+                "P > **Deprecated**",
+                "C cpp: parse(\"1\");",
+                "T Template Parameter|Description: T|The type.",
+                "T Parameter|Type|Description: text|const char \\*|The text.",
+                "P **Returns:** The value.",
+                "T Return Value|Description: -1|Failure.",
+                "T Exception|Description: std::invalid_argument|When the text is empty.",
+                "P **See also:** `format`, the user guide",
+            ],
+            writer.Operations.Select(Describe));
+    }
+
+    /// <summary>
+    ///     Validates that a function without a <c>@return</c> text shows its rendered return type as the returns
+    ///     entry, while a constructor and a <c>void</c> function get none.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_ReturnsWithoutText_WritesRenderedTypeOnlyForValueReturningFunctions()
+    {
+        // Arrange
+        var valueWriter = new InMemoryMarkdownWriter();
+        var voidWriter = new InMemoryMarkdownWriter();
+        var ctorWriter = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("Does it.", null, [], null);
+        var voidFunction = DocumentedFunction with { ReturnTypeName = "void", Parameters = [] };
+        var constructor = DocumentedFunction with { Name = "Widget", ReturnTypeName = "Widget", Parameters = [], IsConstructor = true };
+
+        // Act
+        CppEmitter.WriteDocumentation(valueWriter, doc, new CppDocLayout(0, type => $"<{type}>") { Function = DocumentedFunction with { Parameters = [] } });
+        CppEmitter.WriteDocumentation(voidWriter, doc, new CppDocLayout(0, type => $"<{type}>") { Function = voidFunction });
+        CppEmitter.WriteDocumentation(ctorWriter, doc, new CppDocLayout(0, type => $"<{type}>") { Function = constructor });
+
+        // Assert
+        Assert.Equal(["P Does it.", "P **Returns:** <int>"], valueWriter.Operations.Select(Describe));
+        Assert.Equal(["P Does it."], voidWriter.Operations.Select(Describe));
+        Assert.Equal(["P Does it."], ctorWriter.Operations.Select(Describe));
+    }
+
+    /// <summary>
+    ///     Validates that see-also references that are C++ names (qualified, with a parameter list, or a
+    ///     comma-separated list of names) are written as code spans, and prose as written.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("S.", null, [], null)
+        {
+            SeeAlso = ["ns::Widget::resize(int)", "a, b", "~Widget", "Widget#size", "the *guide*", "see f()"],
+        };
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, doc, new CppDocLayout(0, type => type));
+
+        // Assert
+        Assert.Equal(
+            "**See also:** `ns::Widget::resize(int)`, `a`, `b`, `~Widget`, `Widget#size`, the *guide*, see f()",
+            writer.Operations.OfType<ParagraphOperation>().Last().Text);
+    }
+
+    /// <summary>
+    ///     Validates that see-also references naming templates, operators, conversion functions, and functions with
+    ///     nested parameter lists are written as code spans, with the list split only at the commas between names,
+    ///     while prose that only looks like code stays as written.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the list was split at every comma and only plain identifiers were recognized, so
+    ///     <c>std::map&lt;std::string, std::vector&lt;int&gt;&gt;</c> was cut in two and <c>operator&lt;&lt;</c> was
+    ///     written as prose.
+    /// </remarks>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("S.", null, [], null)
+        {
+            SeeAlso =
+            [
+                "std::vector<int>",
+                "std::map<std::string, std::vector<int>>, operator<<, operator()",
+                "operator[], operator,, operator bool, operator const char *, operator new[], operator\"\"_km",
+                "ns::Widget::operator==(const Widget&) const",
+                "Box<int, char>::get(int, char) const &&, f(void (*)(int)) noexcept",
+                "a < b",
+                "see f()",
+                "operator bool is used",
+                "std::vector<int",
+                "the *guide*",
+            ],
+        };
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, doc, new CppDocLayout(2, type => type));
+
+        // Assert
+        Assert.Equal(
+            "- `std::vector<int>`\n" +
+            "- `std::map<std::string, std::vector<int>>`, `operator<<`, `operator()`\n" +
+            "- `operator[]`, `operator,`, `operator bool`, `operator const char *`, `operator new[]`, `operator\"\"_km`\n" +
+            "- `ns::Widget::operator==(const Widget&) const`\n" +
+            "- `Box<int, char>::get(int, char) const &&`, `f(void (*)(int)) noexcept`\n" +
+            "- a < b\n" +
+            "- see f()\n" +
+            "- operator bool is used\n" +
+            "- std::vector<int\n" +
+            "- the *guide*",
+            writer.Operations.OfType<ParagraphOperation>().Last().Text);
+    }
+
+    /// <summary>
+    ///     Validates that a declaration without a doc comment gets only the no-description placeholder, plus the
+    ///     placeholder rows of its parameters, and that a layout without the placeholder writes nothing.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_NullDoc_WritesPlaceholderOnly()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var silent = new InMemoryMarkdownWriter();
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, null, new CppDocLayout(0, type => type));
+        CppEmitter.WriteDocumentation(silent, null, new CppDocLayout(2, type => type) { WritePlaceholder = false });
+
+        // Assert
+        Assert.Equal(["P *No description provided.*"], writer.Operations.Select(Describe));
+        Assert.Empty(silent.Operations);
+    }
+
+    /// <summary>
+    ///     Validates that exception types go through the layout's type renderer (which links them on gradual
+    ///     pages), while return values are escaped and empty descriptions get the placeholder.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_ExceptionTypes_UseTypeRenderer()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var rendered = new List<string>();
+        var doc = new CppDocComment("S.", null, [], null)
+        {
+            Exceptions = [new CppParamDoc("lib::Error", string.Empty)],
+            ReturnValues = [new CppParamDoc("*ptr", "Set.")],
+        };
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, doc, new CppDocLayout(2, type =>
+        {
+            rendered.Add(type);
+            return $"[{type}](Error.md)";
+        }));
+
+        // Assert
+        Assert.Equal(["lib::Error"], rendered);
+        var tables = writer.Operations.OfType<TableOperation>().ToList();
+        Assert.Equal(["\\*ptr", "Set."], tables[0].Rows[0]);
+        Assert.Equal(["[lib::Error](Error.md)", "*No description provided.*"], tables[1].Rows[0]);
+    }
 }

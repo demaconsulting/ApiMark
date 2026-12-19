@@ -19,7 +19,8 @@ the C++ type and expression spellings those records hold.
 | `CppAccessibility` | Enum: `Public`, `Protected`, `Private`. |
 | `CppSourceLocation` | File path and line number of a declaration. |
 | `CppParamDoc` | Documented parameter name and description. |
-| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Note, Example. |
+| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Example (members listed below). |
+| `CppDocSection` | Labeled block of a doc comment (`@note`, `@warning`, `@pre`, titled `@par`, ...): label and text. |
 | `CppBaseType` | Direct base-class display name. |
 | `CppTemplateParam` | Template parameter: name (empty when unnamed), declaration as written, pack flag. |
 | `CppEnumValue` | Enumerator name and optional doc comment. |
@@ -40,7 +41,14 @@ The members of the larger model types are:
 - `CppField`: name, type, accessibility, static/deprecated flags, location, doc, optional compile-time literal value.
 - `CppFunction`: name, return type, parameters, accessibility, static/virtual/constructor/variadic/deprecated/deleted
   flags, location, doc.
-- `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries.
+- `CppDocComment`: also `TemplateParams` (init property, default empty) for `@tparam` entries, and the init
+  properties `Exceptions` (`@throws`/`@throw`/`@exception` entries as `CppParamDoc` named by exception type),
+  `ReturnValues` (`@retval` entries named by value), `SeeAlso` (`@see`/`@sa` texts), and `Sections`
+  (`CppDocSection` labeled blocks), each default empty and in source order. `Details` holds every paragraph after
+  the summary, separated by blank lines, with Markdown list items on their own lines. All text is Markdown with
+  inline markup already converted.
+- `CppNamespaceDecl`: `Doc` holds the comment of the first documented block of the namespace in an owned header
+  (`namespace a::b` documents `b` only), or `null`.
 - `CppFunction`: also `TemplateParams` (init property, default empty) for a function template: a free function
   template, a member function template, or a constructor or conversion template.
 - `CppFunction`: also the declarator details, init properties defaulting to undeclared so existing positional
@@ -188,6 +196,17 @@ owns:
   outer delimiters kept (`Box<(1 > 2)> (*)(int)` becomes `Box<_______> (*)(int)`, `decltype(a < b)[2]` becomes
   `decltype(_____)[_]`). Any `(` left in the copy is a declarator group, a parameter list, or the opener of a type
   specifier, so the emitter and the type-link resolver search the copy and slice the original at the same offsets.
+- `ReadQualifierChain(masked, star, out chainStart)` reads, in a copy returned by `MaskNestedText`, the qualifier
+  chain that ends just before the `::*` at `star`: the class of a member pointer, as the start and end offsets of its
+  components (identifiers, each with optional template arguments, which are masked so the `<` before a `>` is theirs)
+  from the outermost (`ns`, `Box<_>`, `Inner` for `int ns::Box<_>::Inner::*`); empty when no identifier precedes the
+  `::*`. A leading global `::` is not a component.
+- `HasGlobalQualifier(masked, chainStart)` returns whether the chain starts with a global qualifier: a `::` just
+  before `chainStart` that follows no name, template-argument list, or group (`int ::Box::*`,
+  `void (::ns::Box::*)()`, but not `decltype(x)::Box::*`). clang 22 keeps a global qualifier as written in a
+  member-pointer class, and it belongs to the class, not to the type before it. The parser uses both functions to
+  write member-pointer classes relative to the enclosing scopes, and the type-link resolver to link the class of a
+  member pointer.
 - `CollapseWhitespaceOutsideLiterals(text)` returns a copy in which each whitespace run outside literals is one space
   and the runs at the ends are removed; a literal is copied whole, so the whitespace that is part of its value stays
   (`TextBox<"a  b">` is not renamed `TextBox<"a b">`). It is built in one pass with a `StringBuilder`.
@@ -217,6 +236,7 @@ N/A - self-contained immutable records with no runtime dependencies beyond the B
   grouping namespaces.
 - **CppEmitter** — reads the model to build signatures, tables, and links, and finds declarator groups
   (`MaskNestedText`) and array bounds (`FindTopLevel`) with `CppSpellingScanner`.
-- **CppTypeLinkResolver** — finds declarator groups in type spellings with `CppSpellingScanner.MaskNestedText`.
+- **CppTypeLinkResolver** — finds declarator groups and member pointers in type spellings with
+  `CppSpellingScanner.MaskNestedText` and reads the class of a member pointer with `ReadQualifierChain`.
 - **CppEmitterGradualDisclosure** — reads the model to generate multi-file output.
 - **CppEmitterSingleFile** — reads the model to generate single-file output.

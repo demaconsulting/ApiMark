@@ -59,16 +59,61 @@ public class CppAstModelTests
         Assert.Equal(doc1, doc2);
     }
 
-    /// <summary>Validates that Note and Example default to null when not provided.</summary>
+    /// <summary>
+    ///     Validates that the optional slots of a <see cref="CppDocComment"/> default to empty when not provided:
+    ///     no example (language <c>cpp</c>) and no template parameters, exceptions, return values, see-also
+    ///     references, or labeled sections.
+    /// </summary>
     [Fact]
-    public void CppDocComment_NoteAndExample_WhenNotProvided_AreNull()
+    public void CppDocComment_OptionalSlots_WhenNotProvided_AreEmpty()
     {
         // Arrange / Act
         var doc = new CppDocComment("Summary.", null, [], null);
 
         // Assert
-        Assert.Null(doc.Note);
         Assert.Null(doc.Example);
+        Assert.Equal("cpp", doc.ExampleLanguage);
+        Assert.Empty(doc.TemplateParams);
+        Assert.Empty(doc.Exceptions);
+        Assert.Empty(doc.ReturnValues);
+        Assert.Empty(doc.SeeAlso);
+        Assert.Empty(doc.Sections);
+    }
+
+    /// <summary>
+    ///     Validates that the exceptions, return values, see-also references, and labeled sections of a
+    ///     <see cref="CppDocComment"/> are stored as given, in order.
+    /// </summary>
+    [Fact]
+    public void CppDocComment_Construction_SetsStructuredSlots()
+    {
+        // Arrange / Act
+        var doc = new CppDocComment("Summary.", null, [], null, "f();")
+        {
+            Exceptions = [new CppParamDoc("std::out_of_range", "When out of range.")],
+            ReturnValues = [new CppParamDoc("0", "Success."), new CppParamDoc("-1", "Failure.")],
+            SeeAlso = ["other"],
+            Sections = [new CppDocSection("Warning", "Careful."), new CppDocSection("Note", "Noted.")],
+        };
+
+        // Assert
+        Assert.Equal("f();", doc.Example);
+        Assert.Equal(new CppParamDoc("std::out_of_range", "When out of range."), Assert.Single(doc.Exceptions));
+        Assert.Equal(["0", "-1"], doc.ReturnValues.Select(v => v.Name));
+        Assert.Equal("other", Assert.Single(doc.SeeAlso));
+        Assert.Equal(["Warning", "Note"], doc.Sections.Select(s => s.Label));
+    }
+
+    /// <summary>Validates that <see cref="CppDocSection"/> stores Label and Text correctly.</summary>
+    [Fact]
+    public void CppDocSection_Construction_SetsLabelAndText()
+    {
+        // Arrange / Act
+        var section = new CppDocSection("Precondition", "The widget is open.");
+
+        // Assert
+        Assert.Equal("Precondition", section.Label);
+        Assert.Equal("The widget is open.", section.Text);
     }
 
     /// <summary>Validates that <see cref="CppBaseType"/> stores Name correctly.</summary>

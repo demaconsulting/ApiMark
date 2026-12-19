@@ -25,6 +25,8 @@ sections:
               - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
               - ApiMarkCpp-CppEmitter-BuildParameterTypeLists
               - ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
+              - ApiMarkCpp-CppEmitter-WriteDocumentationSections
+              - ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
               - ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
               - ApiMarkCpp-CppEmitter-RepresentExternalTypeInfo
               - ApiMarkCpp-CppEmitter-RenderNamesLiterally
@@ -188,6 +190,38 @@ sections:
               unnamed parameter cannot be referred to and is left out.
             tests:
               - CppEmitter_WriteTemplateParametersSection_NamedParameters_WritesTable
+          - id: ApiMarkCpp-CppEmitter-WriteDocumentationSections
+            title: >-
+              CppEmitter shall write the documentation of a declaration in one fixed order for both output
+              formats (summary or placeholder, details, labeled sections, example, template parameters,
+              parameters, returns, return values, exceptions, see also), under headings on gradual-disclosure
+              pages and as tables and labeled lines without headings in the single file, writing code-derived
+              text (names, types, values) literally.
+            justification: |
+              Both output formats must show the same documentation; writing it in one place keeps them from
+              drifting apart, as they did when each page kind wrote its own subset.
+            tests:
+              - CppEmitter_WriteDocumentation_HeadingLayout_WritesSectionsInOrder
+              - CppEmitter_WriteDocumentation_InlineLayout_WritesLabelsWithoutHeadings
+              - CppEmitter_WriteDocumentation_ReturnsWithoutText_WritesRenderedTypeOnlyForValueReturningFunctions
+              - CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans
+              - CppEmitter_WriteDocumentation_NullDoc_WritesPlaceholderOnly
+              - CppEmitter_WriteDocumentation_ExceptionTypes_UseTypeRenderer
+          - id: ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
+            title: >-
+              CppEmitter shall write a see-also reference that is a list of C++ names, split only at the commas
+              between names, as one code span per name, where a name may be qualified with :: or Doxygen's #,
+              name a destructor, have template arguments (std::map<int, char>), be an operator or conversion
+              function name (operator<<, operator(), operator[], operator,, operator bool, operator const char *),
+              and have a parameter list (nesting allowed) with const, volatile, &, &&, and noexcept qualifiers;
+              and shall write any other reference as the Markdown it is.
+            justification: |
+              Doxygen accepts these names as references; written as prose, a template's angle brackets read as
+              an HTML tag and an operator's symbols as Markdown. Splitting at every comma cut template argument
+              lists and parameter lists in two.
+            tests:
+              - CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans
+              - CppEmitter_WriteDocumentation_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans
           - id: ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
             title: >-
               CppEmitter shall order classes, and namespace-scope variables, by name with each class or

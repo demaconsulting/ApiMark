@@ -29,6 +29,12 @@ Tests run with the standard xUnit.net test runner.
 - A free-function section shows its default arguments and the C-style variadic ellipsis, a function-pointer return
   type with the qualified name and parameters inside the declarator, and a method's qualifiers inside its return
   declarator, also with compact members; headings of variadic functions end their parameter types with `...`.
+- Every section (namespace, class, member, free function, enum, alias, concept, variable) writes the full
+  documentation of its declaration with the shared writer, without headings: a free function gets its `**Returns:**`
+  line, a member its details, labeled sections, returns, return values, exceptions, and see-also line, also as a
+  compact entry, and a namespace's comment is written under its heading without a placeholder.
+- The global namespace section is headed `(global namespace)` with unqualified signatures, and a namespace named
+  `global` keeps its own section and qualifier.
 
 ### Test Scenarios
 
@@ -199,3 +205,20 @@ code span with a two-backtick fence. Tested by
 `operator*(int *)` is `**operator\*(int \*)**`, escaped once, and its anchor is the GitHub slug of
 the raw signature. Tested by
 `CppEmitterSingleFile_Emit_CompactEscapedMembers_AnchorIsSlugOfRenderedText`.
+
+**Free-function returns**: Verifies the `**Returns:**` line right after the summary of a free function. Tested by
+`CppEmitterSingleFile_Emit_FreeFunctionWithReturn_WritesReturnsLine`.
+
+**Member doc sections**: Verifies the order of the details, warning, parameter description, returns, return values,
+exceptions, and see-also line of a method section. Tested by
+`CppEmitterSingleFile_Emit_MemberWithDocSections_WritesAllSections`.
+
+**Compact member doc sections**: Verifies that a compact member entry is followed by the same sections. Tested by
+`CppEmitterSingleFile_Emit_CompactMembersWithDocSections_WritesSectionsUnderEntry`.
+
+**Namespace comment**: Verifies the summary, details, and section under the namespace heading. Tested by
+`CppEmitterSingleFile_Emit_NamespaceDoc_WritesDocUnderHeading`.
+
+**Global namespace section**: Verifies both headings and the signatures `int c_api(int x)`, `// Widget::size`, and
+`void global::in_global()`. Tested by
+`CppEmitterSingleFile_Emit_GlobalNamespace_WritesGlobalNamespaceHeadingAndUnqualifiedSignatures`.

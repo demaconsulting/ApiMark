@@ -2222,10 +2222,10 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var factory = _fixture.PublicFactory;
 
         // Assert
-        Assert.True(factory.Writers.TryGetValue("global", out var globalPage), "Expected the global namespace page");
+        Assert.True(factory.Writers.TryGetValue("global-namespace", out var globalPage), "Expected the global namespace page");
         var cells = globalPage.Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
-        Assert.Contains(cells, cell => cell.Contains("[device_init](global/device_init.md)", StringComparison.Ordinal));
-        Assert.True(factory.Writers.ContainsKey("global/device_init"), "Expected the device_init page");
+        Assert.Contains(cells, cell => cell.Contains("[device_init](global-namespace/device_init.md)", StringComparison.Ordinal));
+        Assert.StartsWith("// device_init\n", GetSignature(factory, "global-namespace/device_init"), StringComparison.Ordinal);
         Assert.True(factory.Writers.ContainsKey("fixtures/CLinkageRecord"), "Expected the CLinkageRecord page");
     }
 
@@ -3439,5 +3439,296 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains(
             "`using DependentBase<T>::run;`",
             Assert.IsType<TableOperation>(operations[headingIndex + 1]).Rows.Select(r => r[0]));
+    }
+
+    /// <summary>Returns every paragraph text and table cell written to a page, in write order.</summary>
+    /// <param name="factory">The factory holding the page.</param>
+    /// <param name="page">The page key.</param>
+    /// <returns>The texts.</returns>
+    private static List<string> GetPageTexts(InMemoryMarkdownWriterFactory factory, string page)
+    {
+        Assert.True(factory.Writers.TryGetValue(page, out var writer), $"Expected page '{page}'");
+        return writer.Operations.SelectMany(op => op switch
+        {
+            ParagraphOperation p => [p.Text],
+            TableOperation t => t.Rows.SelectMany(r => r),
+            _ => Enumerable.Empty<string>(),
+        }).ToList();
+    }
+
+    /// <summary>
+    ///     Validates that every supported Doxygen command and inline markup of the doc-tag fixture is rendered with
+    ///     the same text on the gradual-disclosure page and in the single-file section of the function.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DocTags_GradualAndSingleFileRenderSameText()
+    {
+        // Arrange
+        var expected = new[]
+        {
+            "Parses a value `x^2` and keeps the text after the formula.",
+            "The detailed description starts here.\n\n- first item\n- second item\n\n" +
+                "Text with `TT`, `CC`, [the docs](https://example.com/doc), `documented_tags`, and the widget (`DocTagWidget`).",
+            "> **Warning:** Not thread-safe.",
+            "> **Precondition:** The value is initialized.",
+            "> **Postcondition:** The value is unchanged.",
+            "> **Deprecated:** Use DocTagWidget instead.",
+            "> **Since:** 2.0",
+            "> **Performance:** Linear in the input size.",
+            "The value to parse.",
+            "Parsing failed.",
+            "Parsing succeeded.",
+            "When the value is out of range.",
+            "When memory runs out.",
+        };
+
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/documented_tags");
+        var singleFile = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        foreach (var text in expected)
+        {
+            Assert.Contains(text, gradual);
+            Assert.Contains(text, singleFile);
+        }
+
+        Assert.Contains("The parsed value.", gradual);
+        Assert.Contains("**Returns:** The parsed value.", singleFile);
+        Assert.Contains("- `DocTagWidget`\n- `documented_tags`", gradual);
+        Assert.Contains("**See also:** `DocTagWidget`, `documented_tags`", singleFile);
+    }
+
+    /// <summary>Validates that the single-file section of a free function writes its <c>@return</c> text.</summary>
+    [Fact]
+    public void CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns()
+    {
+        // Act
+        var singleFile = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        Assert.Contains("**Returns:** The ratio of the two values.", singleFile);
+    }
+
+    /// <summary>
+    ///     Validates that a see-also list naming a template and operators (<c>std::map&lt;int, char&gt;</c>,
+    ///     <c>operator&lt;&lt;</c>, <c>operator()</c>) is written as code spans, split only at the commas between the
+    ///     names, on the gradual-disclosure page and in the single-file section.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: clang splits the text at <c>&lt;</c>, so the list read <c>std::map &lt;int, char&gt;,
+    ///     operator &lt; &lt;, operator()</c> and was written as prose.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans()
+    {
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/free_ratio");
+        var singleFile = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        Assert.Contains("- `std::map<int, char>`, `operator<<`, `operator()`", gradual);
+        Assert.Contains("**See also:** `std::map<int, char>`, `operator<<`, `operator()`", singleFile);
+    }
+
+    /// <summary>
+    ///     Validates that the doc comment of a nested namespace definition (<c>namespace fixtures::doc_tags</c>) is
+    ///     the description of that namespace in api.md and is written on its namespace page and in the single file,
+    ///     while the outer namespace keeps no description.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespaceDoc_ShownInApiIndexAndNamespacePage()
+    {
+        // Arrange
+        const string summary = "Declarations that show every supported Doxygen command.";
+
+        // Act
+        var rows = _fixture.PublicFactory.Writers["api"].Operations.OfType<TableOperation>().First().Rows;
+
+        // Assert
+        Assert.Contains(rows, r => r[0].StartsWith("[fixtures::doc_tags]", StringComparison.Ordinal) && r[2] == summary);
+        Assert.Contains(rows, r => r[0].StartsWith("[fixtures]", StringComparison.Ordinal) && r[2] == "*No description provided.*");
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags"));
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicSingleFileFactory, "api"));
+    }
+
+    /// <summary>
+    ///     Validates that a using-declaration that names a method or field of a class template base
+    ///     (<c>using DocTagBase&lt;DocTagDerived&gt;::impl;</c>) documents the member with the base member's comment.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_UsingDeclarationOfTemplateBase_TakesBaseMemberDoc()
+    {
+        // Act / Assert
+        Assert.Contains("Implements the operation for the derived class.", GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagDerived/impl"));
+        Assert.Contains("The shared count.", GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagDerived/count"));
+    }
+
+    /// <summary>
+    ///     Validates that the doc comment of an anonymous union is shown with each of its fields in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AnonymousUnionDoc_ShownWithEachField()
+    {
+        // Arrange
+        const string section = "> **Anonymous union:** The value storage, one member at a time.";
+
+        // Act / Assert
+        Assert.Contains(section, GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagWidget/i"));
+        Assert.Contains(section, GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/DocTagWidget/f"));
+        Assert.Equal(2, GetPageTexts(_fixture.PublicSingleFileFactory, "api").Count(t => t == section));
+    }
+
+    /// <summary>
+    ///     Validates that no page of either output format holds the path of the fixture headers or a clang source
+    ///     location, and that variables holding a lambda are declared <c>auto</c>.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_LambdaVariable_NoHostPathInAnyPage()
+    {
+        // Arrange
+        var includeDir = FixturePaths.GetFixtureIncludeDir().TrimEnd('/', '\\');
+        var forwardIncludeDir = includeDir.Replace('\\', '/');
+
+        // Act
+        var texts = new[] { _fixture.PublicFactory, _fixture.PublicSingleFileFactory }
+            .SelectMany(f => f.Writers.Values)
+            .SelectMany(w => w.Operations)
+            .SelectMany(op => op switch
+            {
+                HeadingOperation h => [h.Text],
+                ParagraphOperation p => [p.Text],
+                SignatureOperation sig => [sig.Code],
+                TableOperation t => t.Rows.SelectMany(r => r),
+                _ => Enumerable.Empty<string>(),
+            })
+            .ToList();
+
+        // Assert
+        Assert.DoesNotContain(texts, t => t.Contains(includeDir, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(texts, t => t.Contains(forwardIncludeDir, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(texts, t => t.Contains("lambda at", StringComparison.Ordinal));
+        Assert.Contains("inline auto on_event;", GetSignature(_fixture.PublicFactory, "fixtures.spelling/on_event"), StringComparison.Ordinal);
+        Assert.Contains("constexpr auto square;", GetSignature(_fixture.PublicFactory, "fixtures.spelling/square"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the member-pointer types of the type-spelling fixture are written relative to their
+    ///     enclosing scope, also when written with a global qualifier (<c>::fixtures::spelling::Statics::*</c>), the
+    ///     same with every clang version.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MemberPointerTypes_WrittenRelativeToScope()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Act / Assert
+        Assert.EndsWith("\nint Statics::*self_member;", GetSignature(factory, "fixtures.spelling/Statics/self_member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Statics::*qualified_member;", GetSignature(factory, "fixtures.spelling/Statics/qualified_member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Statics::*rooted_member;", GetSignature(factory, "fixtures.spelling/Statics/rooted_member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Thing::*thing_member;", GetSignature(factory, "fixtures.spelling/Statics/thing_member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Inner::*inner_member;", GetSignature(factory, "fixtures.spelling/Statics/Inner/inner_member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nT Box<T>::*box_member;", GetSignature(factory, "fixtures.spelling/Box/box_member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint Versioned::*versioned_member;", GetSignature(factory, "fixtures.spelling.v1/Versioned/versioned_member"), StringComparison.Ordinal);
+        Assert.EndsWith("\nint apply(int Statics::*member)", GetSignature(factory, "fixtures.spelling/apply"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the gradual pages of the type-spelling fixture link the class of each member-pointer type
+    ///     (also one written with a global qualifier, inside a member-function pointer alias, and in a parameter) and
+    ///     write no External Types section, and
+    ///     that the single file writes the member-pointer type as escaped text.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_MemberPointerTypes_LinkClassWithoutExternalTypes()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+        string[] pages =
+        [
+            "fixtures.spelling/Statics",
+            "fixtures.spelling/Statics/Inner",
+            "fixtures.spelling/Box",
+            "fixtures.spelling/apply",
+            "fixtures.spelling.v1/Versioned",
+        ];
+
+        // Act
+        List<string[]> Rows(string page) =>
+            factory.Writers[page].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).ToList();
+        var singleFileRows = _fixture.PublicSingleFileFactory.Writers["api"].Operations
+            .OfType<TableOperation>()
+            .SelectMany(t => t.Rows)
+            .ToList();
+
+        // Assert
+        Assert.Contains(Rows("fixtures.spelling/Statics"), r => r[0].StartsWith("[self_member]", StringComparison.Ordinal) && r[1] == @"int [Statics](Statics.md)::\*");
+        Assert.Contains(Rows("fixtures.spelling/Statics"), r => r[0].StartsWith("[rooted_member]", StringComparison.Ordinal) && r[1] == @"int [Statics](Statics.md)::\*");
+        Assert.Contains(Rows("fixtures.spelling/Statics"), r => r[0].StartsWith("[thing_member]", StringComparison.Ordinal) && r[1] == @"int [Thing](Thing.md)::\*");
+        Assert.Contains(Rows("fixtures.spelling/Statics"), r => r[0].StartsWith("[Method]", StringComparison.Ordinal) && r[1] == @"void ([Statics](Statics.md)::\*)() const");
+        Assert.Contains(Rows("fixtures.spelling/Statics/Inner"), r => r[0].StartsWith("[inner_member]", StringComparison.Ordinal) && r[1] == @"int [Inner](Inner.md)::\*");
+        Assert.Contains(Rows("fixtures.spelling/Box"), r => r[0].StartsWith("[box_member]", StringComparison.Ordinal) && r[1] == @"T [Box](Box.md)\<T\>::\*");
+        Assert.Contains(Rows("fixtures.spelling/apply"), r => r[0] == "member" && r[1] == @"int [Statics](Statics.md)::\*");
+        Assert.Contains(Rows("fixtures.spelling.v1/Versioned"), r => r[0].StartsWith("[versioned_member]", StringComparison.Ordinal) && r[1] == @"int [Versioned](Versioned.md)::\*");
+        foreach (var page in pages)
+        {
+            Assert.DoesNotContain(factory.Writers[page].Operations.OfType<HeadingOperation>(), h => h.Text == "External Types");
+        }
+
+        Assert.Contains(singleFileRows, r => r[0] == "member" && r[1] == @"int Statics::\*");
+    }
+
+    /// <summary>
+    ///     Validates that the global namespace and a namespace named <c>global</c> get separate pages and api.md rows,
+    ///     with the global namespace's declarations unqualified.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespaceNamedGlobal_SeparateFromGlobalNamespace()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Act
+        var rows = factory.Writers["api"].Operations.OfType<TableOperation>().First().Rows;
+
+        // Assert
+        Assert.Contains(rows, r => r[0] == "[(global namespace)](global-namespace.md)");
+        Assert.Contains(rows, r => r[0] == "[global](global.md)");
+        Assert.Equal("(global namespace)", factory.Writers["global-namespace"].Operations.OfType<HeadingOperation>().First().Text);
+        Assert.Equal("global Namespace", factory.Writers["global"].Operations.OfType<HeadingOperation>().First().Text);
+        Assert.StartsWith("// spelling_c_api\n", GetSignature(factory, "global-namespace/spelling_c_api"), StringComparison.Ordinal);
+        Assert.StartsWith("// global::in_namespace_global\n", GetSignature(factory, "global/in_namespace_global"), StringComparison.Ordinal);
+        Assert.Contains(
+            factory.Writers.Values.SelectMany(w => w.Operations.OfType<SignatureOperation>()),
+            s => s.Code.Contains("int spelling_c_api(int x)", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            factory.Writers.Values.SelectMany(w => w.Operations.OfType<SignatureOperation>()),
+            s => s.Code.Contains("global::spelling", StringComparison.Ordinal) || s.Code.Contains("global::device_init", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that <c>void f(Widget* widget)</c> in the namespace named <c>global</c> links the parameter type
+    ///     to <c>global::Widget</c>, the class C++ finds from that namespace, not to the global <c>Widget</c>, and
+    ///     writes no External Types section.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: clang writes the type unqualified (<c>Widget *</c>), and the global class, known by its
+    ///     plain name, won over C++ name lookup, so the cell linked <c>../global-namespace/Widget.md</c>.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType()
+    {
+        // Arrange
+        var factory = _fixture.PublicFactory;
+
+        // Act
+        var parameterRows = factory.Writers["global/f"].Operations.OfType<TableOperation>().First().Rows;
+
+        // Assert
+        Assert.Contains(parameterRows, r => r[0] == "widget" && r[1] == @"[Widget](Widget.md) \*");
+        Assert.DoesNotContain(factory.Writers["global/f"].Operations.OfType<HeadingOperation>(), h => h.Text == "External Types");
+        Assert.True(factory.Writers.ContainsKey("global/Widget"), "Expected the page of global::Widget");
+        Assert.True(factory.Writers.ContainsKey("global-namespace/Widget"), "Expected the page of the global Widget");
     }
 }

@@ -24,15 +24,14 @@ unchanged. Type links are omitted in single-file mode to prevent anchor collisio
 members share a single file. The path convention appendix is also omitted because it
 only applies to the multi-file layout.
 
-Every C++ name, signature, and type the emitter writes into Markdown is escaped with
-`MarkdownEscaper.Escape`: the namespace, type, free-function, enum, alias, concept, variable, and
-member headings (`operator\*(int \*)`, `Box\<int\>`), the member bullets, the parameter-name,
-parameter-type, and enum-value cells, and the type shown in a `**Returns:**` paragraph without a
-description. A pipe is left for the table writer, so `operator|(Flags, Flags)` is written as is.
-Using-declaration cells and the parent class of a `Nested type of` paragraph are code spans
-(`MarkdownEscaper.CodeSpan`). Doc-comment text (summaries, details, notes, parameter and return
-descriptions) is Markdown and is written as it is, and so are the configured title and description.
-Escaping does not change a heading id, so compact anchors and links stay stable.
+Every C++ name, signature, and type the emitter writes into Markdown is escaped with `MarkdownEscaper.Escape`: the
+namespace, type, free-function, enum, alias, concept, variable, and member headings (`operator\*(int \*)`,
+`Box\<int\>`), the member bullets, the parameter-name, parameter-type, and enum-value cells, and the type shown in a
+`**Returns:**` paragraph without a description. A pipe is left for the table writer, so `operator|(Flags, Flags)` is
+written as is. Using-declaration cells and the parent class of a `Nested type of` paragraph are code spans
+(`MarkdownEscaper.CodeSpan`). Doc-comment text (summaries, details, notes, parameter and return descriptions, sections,
+see-also prose) is Markdown and is written as it is, and so are the configured title and description. Escaping does not
+change a heading id, so compact anchors and links stay stable.
 
 ### Data Model
 
@@ -42,6 +41,11 @@ Escaping does not change a heading id, so compact anchors and links stay stable.
   comment extractors, and signature builders.
 - `_namespaceDecls`: `SortedDictionary<string, CppEmitter.NamespaceDeclarations>` —
   sorted map of namespace key → declarations passed in from `CppEmitter`.
+- `InlineLayout` (private static): the `CppDocLayout` of every section and compact member — section level 0 (no
+  headings) and `CppEmitter.RenderEscapedType` as the type renderer, since type links are omitted. Every section
+  writes its documentation through `CppEmitter.WriteDocumentation` with it (adding the template parameters and, for
+  a function, the function), so the single file shows the same documentation, in the same order, as the
+  gradual-disclosure pages.
 
 ### Key Methods
 
@@ -64,8 +68,10 @@ single `api.md` file.
   (`config.Title`, or `{LibraryName} API Reference` when it is `null`) unless
   `OmitTitle` is set, the optional description paragraph, and
   iterates over namespaces. Within each namespace iteration, writes an H{depth+1}
-  namespace heading (`nsDecls.DisplayName`) and an optional namespace summary
-  paragraph, then calls `WriteSingleFileClassSection`,
+  namespace heading (`nsDecls.DisplayName`, `(global namespace)` for the global namespace; declarations are
+  qualified with `nsDecls.QualifiedName`, which is empty for the global namespace, so they read unqualified) and the
+  namespace's doc comment (`WriteDocumentation` without the
+  placeholder; nothing when it has none), then calls `WriteSingleFileClassSection`,
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
   `WriteSingleFileTypeAliasSection`, `WriteSingleFileConceptSection` (concepts
   sorted by name, after the type aliases), and `WriteSingleFileVariableSection`
@@ -76,11 +82,11 @@ single `api.md` file.
 class.
 
 - Writes the class name heading, optional parent-context note for nested types,
-  signature block (when a source location is available), summary, details, note,
-  example, a compact member bullet list, H{depth+3} sections for each visible
+  signature block (when a source location is available), the documentation and template parameter table
+  (`WriteDocumentation`), a compact member bullet list, H{depth+3} sections for each visible
   member via `WriteSingleFileMemberSection`, H{depth+3} sub-entries for each
   class-scoped type alias (with the Template Parameters table of an alias template) and (through
-  `WriteSingleFileClassEnums`, with summary and values table)
+  `WriteSingleFileClassEnums`, with the documentation and values table)
   each public nested enum, an H{depth+3} Using Declarations table (through
   `WriteSingleFileClassUsingDeclarations`) of the visible dependent using-declarations as written, and peer
   H{depth+2} sections for nested classes (in `CppEmitter.OrderClasses` order, so a
@@ -88,9 +94,10 @@ class.
 
 **WriteSingleFileFreeFunctionSection** (private static): Emits an H{depth+2}
 section for a free function, including parameter types in the heading,
-a fenced-code signature block (template header first for a function template), summary, details,
-the template parameter table, and a parameters table. Class, alias, variable, and concept sections
-also write the template parameter table (`CppEmitter.WriteTemplateParametersSection` with no heading).
+a fenced-code signature block (template header first for a function template), then `WriteDocumentation` with the
+function: the documentation, the template parameter table, the parameters table, the `**Returns:**` line (which the
+section used to leave out), the return values, exceptions, and see-also line. Class, alias, variable, and concept
+sections also write the template parameter table through `WriteDocumentation`.
 The heading is the name followed by `CppEmitter.BuildParameterTypeList` (`log(const char *, int, ...)`), and the
 signature block is `CppEmitter.BuildFunctionDeclaration` with the namespace-qualified name as the declared name
 (`void (*probe::get_handler(int id))(int)`, `void probe::log(const char *fmt, int level = 0, ...)`), so a free
@@ -100,47 +107,42 @@ the ellipsis and wrote a function-pointer return type before the name; it was re
 path.
 
 **WriteSingleFileEnumSection** (private static): Emits an H{depth+2} section for
-a C++ enum, including summary and an enum values table.
+a C++ enum, including the documentation and an enum values table.
 
 **WriteSingleFileTypeAliasSection** (private static): Emits an H{depth+2} section
 for a namespace-level C++ type alias.
 
 - *Algorithm*: Writes the alias name as an H{depth+2} heading, a fenced `cpp` code block containing the qualified-name
   comment and the `CppEmitter.BuildTypeAliasDeclaration` declaration (template header first for an alias template), and
-  a summary paragraph (or the no-description placeholder when no doc comment is present). Mirrors the content produced
-  by `WriteTypeAliasPage` in gradual-disclosure mode.
+  the documentation (`WriteDocumentation`). Mirrors the content produced by `WriteTypeAliasPage` in
+  gradual-disclosure mode.
 
 **WriteSingleFileConceptSection** (private static): Emits an H{depth+2} section
 for a namespace-level C++20 concept.
 
 - *Algorithm*: Writes the concept name as an H{depth+2} heading, a fenced `cpp` code
   block containing the qualified-name comment and `CppEmitter.BuildConceptDeclaration`
-  (template header and constraint), a summary paragraph (or the no-description
-  placeholder), and the extended details when present. Mirrors the content of the
+  (template header and constraint), and the documentation (`WriteDocumentation`). Mirrors the content of the
   gradual-disclosure concept page.
 
 **WriteSingleFileVariableSection** (private static): Emits an H{depth+2} section
 for a namespace-scope variable or variable template: the name heading, a fenced `cpp`
-block with the qualified-name comment and `CppEmitter.BuildVariableDeclaration`, the
-summary paragraph (or the no-description placeholder), and the extended details when
-present. Mirrors the gradual-disclosure variable page.
+block with the qualified-name comment and `CppEmitter.BuildVariableDeclaration`, and the documentation
+(`WriteDocumentation`). Mirrors the gradual-disclosure variable page.
 
 **WriteSingleFileMemberSection** (private static): Emits an H{depth+3} section
 for a single class member (constructor, method, or field), including a fenced-code
-signature block, summary, parameters table (when applicable), Returns line (for
-non-void non-constructor methods), and example block (when present). For a field
-member, the signature is `CppEmitter.BuildFunctionDeclaration` for a function (the template header first for a
-member function template or constructor template, followed after the summary by the template parameter table),
+signature block and the documentation (`WriteDocumentation`: summary, details, labeled sections, example,
+template parameters, parameters, Returns line for non-void non-constructor methods, return values, exceptions,
+see also; fields too get their details, sections, and example, which they used to leave out). The signature is
+`CppEmitter.BuildFunctionDeclaration` for a function (the template header first for a
+member function template or constructor template),
 and for a field member, the signature line is `CppEmitter.BuildFieldDeclaration`: the field name inside
 its declarator (`void (*callback)(int);`, `int values[4];`) followed by `= {Value}` when
 `CppField.Value` is non-null (i.e. the field is a `constexpr`/literal-initialized
 constant). This is implemented by the private `WriteSingleFileFieldMemberBody` helper,
 covers compact member entries too, and mirrors `WriteFieldContent`'s gradual-disclosure
 rendering exactly.
-
-**WriteSingleFileParametersTable** (private static): Writes a Parameters table
-with columns (Parameter, Type, Description) for a function when it has at least
-one parameter.
 
 **GetMemberDisplayAndSummary** (private static): Returns the display name and
 one-line summary for a class member, the name followed by `CppEmitter.BuildParameterTypeList` (so a variadic

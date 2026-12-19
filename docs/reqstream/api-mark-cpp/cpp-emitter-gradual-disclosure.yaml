@@ -17,6 +17,9 @@ sections:
               deterministic.
             children:
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-RenderDocCommentSections
+              - ApiMarkCpp-CppEmitterGradualDisclosure-EmitGlobalNamespacePage
+              - ApiMarkCpp-CppEmitterGradualDisclosure-ResolveTypesFromDeclarationScope
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitNamespaceSummaryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-OrderSpecializationsInTypesTable
               - ApiMarkCpp-CppEmitterGradualDisclosure-EmitTypePage
@@ -36,6 +39,44 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-CompleteEveryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderNamesLiterally
             tests: [CppEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage]
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-RenderDocCommentSections
+            title: >-
+              CppEmitterGradualDisclosure shall write the full documentation of every namespace, type,
+              member, free function, enum, alias, concept, and variable page (details, labeled sections,
+              returns, return values, exceptions with linked types, and see-also references, under their own
+              headings), and the namespace's doc comment under the namespace page heading.
+            justification: |
+              Every page kind must show all of the author's documentation; a page kind that wrote only the
+              summary hid warnings, exceptions, and references from readers.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_FunctionWithDocSections_WritesExceptionsReturnValuesSeeAlsoAndLabeledBlocks
+              - CppEmitterGradualDisclosure_Emit_ClassFieldEnumAliasConceptVariableDocSections_Written
+              - CppEmitterGradualDisclosure_Emit_NamespaceWithDoc_WritesDocOnNamespacePageAndApiIndex
+              - CppEmitterGradualDisclosure_Emit_NamespaceWithoutDoc_WritesNoPlaceholderUnderHeading
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitGlobalNamespacePage
+            title: >-
+              CppEmitterGradualDisclosure shall write the global namespace on the page global-namespace.md headed
+              (global namespace), with its declarations unqualified in signature comments and type links, and a
+              namespace named global on its own page.
+            justification: |
+              The global namespace has no name or qualifier; inventing one produced signatures that do not compile and
+              made it collide with a real namespace named global.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_GlobalNamespace_WritesGlobalNamespacePageWithUnqualifiedSignatures
+              - CppEmitterGradualDisclosure_Emit_GlobalNamespaceAndNamespaceNamedGlobal_DoNotCollide
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-ResolveTypesFromDeclarationScope
+            title: >-
+              CppEmitterGradualDisclosure shall resolve the type links of every page and table row from the C++
+              scope of the declaration that names the type: the class for a type page and its member rows and member
+              pages, and the enclosing namespace or class for a free function, operator, enum, alias, concept,
+              variable, and namespace page.
+            justification: |
+              The type link resolver looks an unqualified name up from the scope it is given; without it, a page
+              resolved names from the global namespace, so Widget in namespace global linked the global Widget.
+            children:
+              - ApiMarkCpp-CppTypeLinkResolver-ResolveFromEnclosingScope
+            tests:
+              - CppEmitterGradualDisclosure_Emit_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType
           - id: ApiMarkCpp-CppEmitterGradualDisclosure-EmitApiIndexPage
             title: >-
               CppEmitterGradualDisclosure shall produce an api index page listing

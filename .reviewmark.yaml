@@ -535,6 +535,7 @@ reviews:
       - docs/design/api-mark-cpp/cpp-emitter.md
       - docs/verification/api-mark-cpp/cpp-emitter.md
       - src/ApiMark.Cpp/CppEmitter.cs
+      - src/ApiMark.Cpp/CppEmitter.Documentation.cs
       - src/ApiMark.Cpp/CppExternalTypeInfo.cs
       - test/ApiMark.Cpp.Tests/CppEmitterTests.cs
   - id: ApiMark-Cpp-CppEmitterGradualDisclosure

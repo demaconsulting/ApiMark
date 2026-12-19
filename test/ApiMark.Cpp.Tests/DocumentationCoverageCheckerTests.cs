@@ -511,4 +511,33 @@ public class DocumentationCoverageCheckerTests
         // Assert
         Assert.Contains(result.UndocumentedItems, i => i is { Kind: "UsingDeclaration", DisplayName: "fixtures::UndocumentedDependentDerived::step" });
     }
+
+    /// <summary>
+    ///     Validates that undocumented declarations of the global namespace are reported with unqualified names, as
+    ///     C++ names them, while a namespace named <c>global</c> qualifies its own.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_GlobalNamespaceFunction_ReportsUnqualifiedName()
+    {
+        // Arrange
+        var globalNs = new CppEmitter.NamespaceDeclarations(CppEmitter.GlobalNamespaceDisplayName, null, string.Empty);
+        globalNs.FreeFunctions.Add(new CppFunction("c_api", "int", [new CppParameter("x", "int")], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        globalNs.Classes.Add(new CppClass("Widget", [], [], [], [], [], [], false, false, null, null));
+        var named = new CppEmitter.NamespaceDeclarations("global");
+        named.FreeFunctions.Add(new CppFunction("in_global", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, null));
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal)
+        {
+            [CppEmitter.GlobalNamespaceKey] = globalNs,
+            ["global"] = named,
+        };
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(nsDecls, ApiVisibility.Public, includeDeprecated: false);
+
+        // Assert
+        var names = result.UndocumentedItems.Select(i => i.DisplayName).ToList();
+        Assert.Contains("c_api(int)", names);
+        Assert.Contains("Widget", names);
+        Assert.Contains("global::in_global()", names);
+    }
 }

@@ -18,8 +18,17 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <summary>Placeholder emitted in description cells when no doc comment summary is available.</summary>
     internal const string NoDescriptionPlaceholder = "*No description provided.*";
 
-    /// <summary>Reserved namespace key and heading used for declarations in the C++ global namespace.</summary>
-    internal const string GlobalNamespaceKey = "global";
+    /// <summary>
+    ///     Reserved namespace key, and so page and folder name, of the declarations in the C++ global namespace.
+    /// </summary>
+    /// <remarks>
+    ///     A C++ identifier cannot contain <c>-</c>, so the key never equals the key of a real namespace (such as
+    ///     <c>namespace global</c>), and the pages are named like the global namespace of the .NET output.
+    /// </remarks>
+    internal const string GlobalNamespaceKey = "global-namespace";
+
+    /// <summary>The heading and index name of the C++ global namespace, which has no name of its own.</summary>
+    internal const string GlobalNamespaceDisplayName = "(global namespace)";
 
     /// <summary>Configuration controlling which headers, roots, visibility, and other parse options to apply.</summary>
     private readonly CppGeneratorOptions _options;
@@ -86,6 +95,15 @@ internal sealed partial class CppEmitter : IApiEmitter
     // =========================================================================
     // Ownership and include-path helpers
     // =========================================================================
+
+    /// <summary>
+    ///     Qualifies a name with a C++ scope, leaving it unqualified in the global namespace, whose qualifier is empty.
+    /// </summary>
+    /// <param name="qualifier">The qualified scope name, such as <c>mylib::Widget</c>, or empty for the global namespace.</param>
+    /// <param name="name">The name to qualify.</param>
+    /// <returns><c>qualifier::name</c>, or <paramref name="name"/> when the qualifier is empty.</returns>
+    internal static string Qualify(string qualifier, string name) =>
+        string.IsNullOrEmpty(qualifier) ? name : $"{qualifier}::{name}";
 
     /// <summary>
     ///     Determines whether a C++ function name denotes an operator overload (<c>operator+</c>,
@@ -272,51 +290,6 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <param name="doc">The doc comment to inspect. May be null.</param>
     /// <returns>The summary string, or <see langword="null"/> when <paramref name="doc"/> is null.</returns>
     internal static string? GetSummary(CppDocComment? doc) => doc?.Summary;
-
-    /// <summary>
-    ///     Returns the extended details text from a <see cref="CppDocComment"/>.
-    /// </summary>
-    /// <param name="doc">The doc comment to inspect. May be null.</param>
-    /// <returns>The details string, or <see langword="null"/> when absent.</returns>
-    internal static string? GetDetails(CppDocComment? doc) => doc?.Details;
-
-    /// <summary>
-    ///     Extracts the <c>@note</c> text from a <see cref="CppDocComment"/>, or returns
-    ///     <see langword="null"/> when no note is present.
-    /// </summary>
-    /// <param name="doc">The doc comment to inspect. May be null.</param>
-    /// <returns>The note string, or <see langword="null"/> when absent.</returns>
-    internal static string? GetNote(CppDocComment? doc) => doc?.Note;
-
-    /// <summary>Gets the example code from a doc comment, or <see langword="null"/> when absent.</summary>
-    /// <param name="doc">The doc comment to read, or <see langword="null"/>.</param>
-    /// <returns>The example code string, or <see langword="null"/>.</returns>
-    internal static string? GetExample(CppDocComment? doc) => doc?.Example;
-
-    /// <summary>Gets the fenced-code language of the example, defaulting to <c>cpp</c>.</summary>
-    /// <param name="doc">The doc comment to read, or <see langword="null"/>.</param>
-    /// <returns>The language identifier.</returns>
-    internal static string GetExampleLanguage(CppDocComment? doc) => doc?.ExampleLanguage ?? "cpp";
-
-    /// <summary>
-    ///     Looks up the description for a named parameter in a <see cref="CppDocComment"/>.
-    /// </summary>
-    /// <param name="doc">The doc comment containing the <c>@param</c> entries. May be null.</param>
-    /// <param name="paramName">The exact parameter name to look up.</param>
-    /// <returns>The trimmed description, or <see langword="null"/> when no matching entry exists.</returns>
-    internal static string? GetParamDescription(CppDocComment? doc, string paramName)
-    {
-        return doc?.Params
-            .FirstOrDefault(p => string.Equals(p.Name, paramName, StringComparison.Ordinal))
-            ?.Description;
-    }
-
-    /// <summary>
-    ///     Returns the return description from a <see cref="CppDocComment"/>.
-    /// </summary>
-    /// <param name="doc">The doc comment to inspect. May be null.</param>
-    /// <returns>The return description, or <see langword="null"/> when absent.</returns>
-    internal static string? GetReturnDescription(CppDocComment? doc) => doc?.Returns;
 
     /// <summary>
     ///     Derives a one-line description for a namespace from its doc comment, used as the
@@ -1000,6 +973,13 @@ internal sealed partial class CppEmitter : IApiEmitter
             .Replace("basic_string", "string");
     }
 
+    /// <summary>
+    ///     Renders a C++ type for the single-file format, which has no type links: simplified and escaped.
+    /// </summary>
+    /// <param name="typeName">The type as recorded.</param>
+    /// <returns>The Markdown of the type.</returns>
+    internal static string RenderEscapedType(string typeName) => MarkdownEscaper.Escape(SimplifyTypeName(typeName));
+
     // =========================================================================
     // Shared member pages
     // =========================================================================
@@ -1069,7 +1049,7 @@ internal sealed partial class CppEmitter : IApiEmitter
 
                 case CppField field:
                     writer.WriteHeading(2, $"{MarkdownEscaper.Escape(field.Name)} (Field)");
-                    CppEmitterGradualDisclosure.WriteFieldContent(writer, nsDisplayName, cls.Name, field);
+                    CppEmitterGradualDisclosure.WriteFieldContent(writer, field, new CppFunctionWriteContext(nsDisplayName, cls.Name, cppResolver, combinedCurrentFolder, externalTypes, 3));
                     break;
             }
         }
@@ -1138,24 +1118,35 @@ internal sealed partial class CppEmitter : IApiEmitter
     internal sealed class NamespaceDeclarations
     {
         /// <summary>
-        ///     Initializes a new instance with the given display name and optional doc comment.
+        ///     Initializes a new instance with the given display name, optional doc comment, and qualified name.
         /// </summary>
         /// <param name="displayName">
-        ///     The C++ qualified namespace name (e.g. <c>mylib::rendering</c>),
-        ///     used as the Markdown page heading.
+        ///     The name shown for the namespace: its C++ qualified name (e.g. <c>mylib::rendering</c>), or
+        ///     <see cref="GlobalNamespaceDisplayName"/> for the global namespace. Used as the Markdown heading.
         /// </param>
         /// <param name="doc">
         ///     The doc comment attached to the namespace declaration, or <see langword="null"/>
         ///     when no namespace-level comment is available.
         /// </param>
-        public NamespaceDeclarations(string displayName, CppDocComment? doc = null)
+        /// <param name="qualifiedName">
+        ///     The C++ qualifier of the namespace's declarations, empty for the global namespace, or
+        ///     <see langword="null"/> when it equals <paramref name="displayName"/>.
+        /// </param>
+        public NamespaceDeclarations(string displayName, CppDocComment? doc = null, string? qualifiedName = null)
         {
             DisplayName = displayName;
             Doc = doc;
+            QualifiedName = qualifiedName ?? displayName;
         }
 
-        /// <summary>Gets the C++ qualified namespace name used as the Markdown page heading.</summary>
+        /// <summary>Gets the name shown for the namespace, used as the Markdown page heading and in api.md.</summary>
         public string DisplayName { get; }
+
+        /// <summary>
+        ///     Gets the C++ qualified namespace name that qualifies the namespace's declarations in signatures,
+        ///     comments, type links, and reports; empty for the global namespace, whose declarations are unqualified.
+        /// </summary>
+        public string QualifiedName { get; }
 
         /// <summary>Gets the doc comment attached to the namespace declaration, if any.</summary>
         public CppDocComment? Doc { get; }
@@ -1201,6 +1192,12 @@ internal sealed record CppTypePageWriteContext(
 
     /// <summary>Gets the relative link from the class page to the page of <paramref name="targetKey"/>.</summary>
     public string Link(string targetKey) => Names.Link(PageDirectory, targetKey);
+
+    /// <summary>
+    ///     Gets the C++ scope of the class's members: the class's qualified name, from which the type link resolver
+    ///     looks up the types its page names.
+    /// </summary>
+    public string Scope => CppEmitter.Qualify(NsDisplayName, Class.Name);
 }
 
 /// <summary>
@@ -1214,4 +1211,11 @@ internal sealed record CppFunctionWriteContext(
     CppTypeLinkResolver CppResolver,
     string CurrentFolder,
     ISet<CppExternalTypeInfo> ExternalTypes,
-    int ParametersHeadingLevel = 2);
+    int ParametersHeadingLevel = 2)
+{
+    /// <summary>
+    ///     Gets the C++ scope of the member: the qualified name of its class, from which the type link resolver looks
+    ///     up the types the member's documentation names.
+    /// </summary>
+    public string Scope => CppEmitter.Qualify(NsDisplayName, ClassName);
+}

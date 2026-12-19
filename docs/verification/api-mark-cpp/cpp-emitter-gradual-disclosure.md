@@ -40,6 +40,15 @@ Tests run with the standard xUnit.net test runner.
   headings and constructor and method link texts of variadic functions end their parameter types with `...`; a
   conversion function is written on the class operators page without a return type.
 - **Test Scenarios additions (see below)**: legal-name emission is verified without clang.
+- Every page kind (namespace, type, method, field, free function, enum, alias, concept, variable) writes the full
+  documentation of its declaration: details, labeled sections, returns, return values, exceptions with linked types,
+  and see-also references under their own headings; a namespace's comment is the api.md description and is written
+  under the namespace page heading, and a namespace without one gets no placeholder there.
+- The global namespace is written on `global-namespace.md` headed `(global namespace)` and listed in api.md by that
+  name, its declarations are unqualified in signature comments and linked by their plain names, and a namespace named
+  `global` keeps its own page, heading, and qualifier.
+- Every page and table row resolves its type links from the C++ scope of the declaration that names the type, so an
+  unqualified `Widget` in the namespace named `global` links `global::Widget`, not the global `Widget`.
 
 ### Test Scenarios
 
@@ -227,3 +236,32 @@ cell is a code span with a two-backtick fence. Tested by
 deriving from `Base<T>` has the heading `Derived\<T\>` and the paragraph
 `**Inherits**: Base\<T\>`. Tested by
 `CppEmitterGradualDisclosure_Emit_TemplateBase_InheritsShowsAngleBrackets`.
+
+**Function doc sections**: Verifies the order of the summary, details, note, Parameters, Returns, Return Values,
+Exceptions (with the linked exception type), and See Also on a free-function page. Tested by
+`CppEmitterGradualDisclosure_Emit_FunctionWithDocSections_WritesExceptionsReturnValuesSeeAlsoAndLabeledBlocks`.
+
+**Doc sections on every page kind**: Verifies the note, Exceptions heading, and see-also item on the class, method,
+field, enum, alias, concept, and variable pages. Tested by
+`CppEmitterGradualDisclosure_Emit_ClassFieldEnumAliasConceptVariableDocSections_Written`.
+
+**Namespace comment**: Verifies the api.md description and the summary, details, and note under the namespace page
+heading. Tested by `CppEmitterGradualDisclosure_Emit_NamespaceWithDoc_WritesDocOnNamespacePageAndApiIndex`.
+
+**Undocumented namespace**: Verifies that the namespace page of a namespace without a comment goes from its heading
+straight to its tables. Tested by
+`CppEmitterGradualDisclosure_Emit_NamespaceWithoutDoc_WritesNoPlaceholderUnderHeading`.
+
+**Global namespace page**: Verifies the heading, the unqualified signature comments of a function and a member, the
+type link of a global class, and the api.md row. Tested by
+`CppEmitterGradualDisclosure_Emit_GlobalNamespace_WritesGlobalNamespacePageWithUnqualifiedSignatures`.
+
+**Namespace named global**: Verifies the separate `global` page with its qualified signature. Tested by
+`CppEmitterGradualDisclosure_Emit_GlobalNamespaceAndNamespaceNamedGlobal_DoNotCollide`.
+
+**Types resolved from the declaration's scope**: Verifies that, with a global `Widget` and a `Widget` in the
+namespace named `global`, the parameter `Widget *` of `global::f` is `[Widget](Widget.md) \*` on its page and its
+return type is `[Widget](global/Widget.md) \*` in the `global` namespace page's Functions table, while the
+parameter `Widget` of the global `c_api` still links the global `Widget`. Regression test for the link to
+`../global-namespace/Widget.md`. Tested by
+`CppEmitterGradualDisclosure_Emit_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType`.

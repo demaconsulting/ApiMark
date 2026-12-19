@@ -70,12 +70,32 @@ users to control the exact compiler version used for parsing.
   `TemplateInstantiationPattern`; clang 18 and Apple clang do not. `ClangAstParser` therefore relies on facts that hold
   in every version: the templated member is the first member child of its `FunctionTemplateDecl`, and the `loc` of a
   variable template instantiation is the primary template's name, which no template argument list follows.
+  The members of a class template's implicit instantiations (listed inside its `ClassTemplateDecl`) carry no doc
+  comment for methods, but have the kind, name, and `loc.offset` of the template member they were instantiated from,
+  in clang 18 and 22, so a using-declaration that names one finds that member's comment.
 - **Template parameter nodes** — `ClassTemplateDecl` nodes wrap `CXXRecordDecl` children and
   carry `TemplateTypeParmDecl` and `NonTypeTemplateParmDecl` children that describe template
   parameters.
+- **Unnamed-entity and member-pointer spellings** — clang names a lambda's closure type and an unnamed type after
+  its source location, with the absolute path of the header: `ns::(lambda at C:\src\p.hpp:18:19)`; clang 18 writes
+  `(unnamed struct at ...)` where clang 22 writes `(unnamed at ...)`. clang 18 also writes the class of a member
+  pointer fully qualified without inline namespaces (`int conf::Statics::*`) where clang 22 keeps it as written
+  (`int Statics::*`); a template class (`Box<T>::*`) and a class of another namespace are the same in both.
+  `ClangAstParser` removes the locations and writes member-pointer classes relative to the enclosing scopes.
 - **Doc comment nodes** — `FullComment`, `ParagraphComment`, `BlockCommandComment`,
   `ParamCommandComment`, and `TextComment` sub-nodes within each declaration carry the
-  structured Doxygen documentation comment content.
+  structured Doxygen documentation comment content. Inline markup is `InlineCommandComment` (with `args`; `@ref x`
+  is one with name `ref`, and the quoted label of `@ref x "label"` is the start of the next `TextComment`) and
+  `HTMLStartTagComment`/`HTMLEndTagComment` (with `attrs` as `[["name", n], ["value", v]]` pairs). A formula
+  (`\f$...\f$`, `\f[...\f]`) is a `VerbatimBlockComment` named `f$`/`f[` that ends the paragraph it is
+  written in; the text after it is a new top-level `ParagraphComment`. A `NamespaceDecl` carries its comment as a
+  `FullComment` child too; for `namespace a::b` both `a` and `b` (marked `isNested`) carry the same comment.
+  A paragraph has a `TextComment` per source line, and clang also splits a line's text at `<` and `&`
+  (`std::vector<int>` is `' std::vector'`, `'<int'`, `'>'`); only a text node on a new source line carries a
+  `line` in its `loc` (see the location rule above).
+  clang 18 and 22 print these nodes identically, except that clang 22 gives the exception type of
+  `@throws`/`@exception` and the title of `@par` in the command's `args`, while clang 18 leaves them as the first
+  text of the command's paragraph (a `@par` title starts right after the command name, on its line).
 - **Comment-only invocation** — when declarations produced by macros have a doc comment above the
   macro use that clang did not attach to them, clang is run a second time with the same flags on a
   temporary header holding only those comments, each followed by a placeholder declaration, so

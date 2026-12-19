@@ -28,10 +28,12 @@ accurate type pages, member detail pages, and function signatures. Tested by
 `CppGenerator_Generate_ValidHeaders_CreatesEnumPage`, and
 `CppGenerator_Generate_TemplateClass_CreatesTypePage`.
 
-**Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen
-comment data is available on parsed declarations so ClangAstParser can render `@brief` descriptions
-as paragraphs in the output. Tested by
-`CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph`.
+**Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen comment data is
+available on parsed declarations so ClangAstParser can render `@brief` descriptions as paragraphs in the output, that
+block commands such as `@throws` carry their exception type (as a command argument in clang 22, as text in clang 18),
+and that a namespace carries its comment. Tested by `CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph`,
+`ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions`, and
+`ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc`.
 
 **Declaration source ranges locate the concept text**: Verifies that the byte offsets and token
 lengths clang reports for a concept's name and source range, including the macro expansion location,
