@@ -63,7 +63,7 @@ a wrong `help` argument; --silent hides some of them (more in
   folder; quote them so that the shell does not expand them.
 - `File not found: 'GLOB'`: A glob without wildcards names a file that does
   not exist; check its spelling and the current folder. For a folder, the
-  message says `is a folder`: write `DIR/**` to select its files. Globs
+  message says `a folder`: write `DIR/**` to select its files. Globs
   with wildcards may match nothing.
 - `is not a valid glob pattern`: Write `**` only as a whole segment and
   close each `[`; write `[[]` for a literal `[`.

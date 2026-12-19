@@ -196,7 +196,7 @@ of pages and the text of `api.md` are those of the first run (requirement
 **A source folder named without wildcards keeps the pages**: Runs the compiled tool once on a
 VHDL source, then again with a second `--source` naming an existing folder (absolute, holding a
 VHDL file) without wildcards; asserts exit code 1, output that contains `Error: File not found`
-and `is a folder; use '<folder>/**'`, no `Unexpected error`, and that the list of pages and the
+and `a folder; use '<folder>/**'`, no `Unexpected error`, and that the list of pages and the
 text of `api.md` are those of the first run (requirement `ApiMarkTool-ReportExpectedErrors`).
 This scenario is tested by `ApiMarkTool_VhdlSource_NamedFolder_FailsWithoutChangingPages`.
 
