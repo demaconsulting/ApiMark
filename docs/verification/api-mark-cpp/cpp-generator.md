@@ -15,7 +15,10 @@ Tests require the fixture headers and a system clang installation accessible on 
 `c++20` in both output formats, and once more with deprecated declarations included. It also
 generates the separate `include-macros` fixture root (`MacroPublicFactory`), whose header declares unit
 tests with the macros of the self-contained `macro-framework` header, passed as a system include path.
-`InMemoryMarkdownWriterFactory` captures output without writing files.
+`InMemoryMarkdownWriterFactory` captures output without writing files. The link-loop and
+trailing-`**` tests build their headers in a FileScope `ScratchDirectory`; the loop is a junction
+on Windows and a symbolic link elsewhere, and the test is skipped where it cannot be created
+(failed instead when `FILESCOPE_REQUIRE_LINKS=1`, as in CI).
 
 ### Acceptance Criteria
 
@@ -37,7 +40,10 @@ tests with the macros of the self-contained `macro-framework` header, passed as 
   the namespace page, and appear as sections in single-file output.
 - Deprecated concepts are left out unless `IncludeDeprecated` is set, like other deprecated declarations.
 - Gitignore-style `ApiHeaderPatterns` (include, exclude, re-include, last-match-wins) are
-  applied correctly to restrict the documented header set.
+  applied correctly to restrict the documented header set; a pattern ending in `**` selects
+  only header files.
+- An include folder holding a link loop is searched once: the run completes, each header is
+  documented once, and a warning names the link.
 - Absolute `ApiHeaderPatterns` glob patterns are forwarded directly to `GlobFileCollector`
   without WorkingDirectory resolution, allowing headers outside the project tree to be
   documented.
@@ -267,6 +273,15 @@ last-match-wins semantics. Tested by
 **Exclude without re-include permanently excludes header**: Verifies that an exclusion pattern
 without a subsequent re-include permanently removes the header from the documented set. Tested by
 `CppGenerator_Generate_ApiHeaderPatterns_ExcludeWithoutReInclude_ExcludesHeader`.
+
+**Trailing `**` pattern ignores non-header files**: Verifies that `ApiHeaderPatterns = ["include/**"]`
+with a text file that is not C++ beside the header documents the header without giving the text file
+to clang (which would fail on it). Tested by
+`CppGenerator_Generate_TrailingDoubleStarPattern_IgnoresNonHeaderFiles`.
+
+**Include folder with a link loop**: Verifies that with `include/loop` linking back to `include` and no
+`ApiHeaderPatterns`, generation completes, the class page is written once, and a warning names the
+link. Tested by `CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHeaderOnce`.
 
 **Single-file output writes one api.md**: Verifies that selecting `OutputFormat.SingleFile`
 produces exactly one writer keyed `api` containing all namespace and type documentation in a

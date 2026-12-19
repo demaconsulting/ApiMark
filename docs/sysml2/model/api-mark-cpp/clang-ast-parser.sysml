@@ -15,4 +15,8 @@ package ApiMarkCpp_ClangAstParser {
 
     // Runs clang -ast-dump=json on the public headers and reads the JSON AST it prints
     dependency ClangAstParser to OtsDependencies::Clang;
+
+    // Keeps the combined header, the comment header, and clang's output in a scratch folder of its own,
+    // removed without following links when parsing ends
+    dependency ClangAstParser to SharedPackages::FileScope;
 }

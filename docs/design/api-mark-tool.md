@@ -207,7 +207,7 @@ N/A - not a safety-classified software item.
   The generator reads only the restore graph it is pointed at, so the shared `src/ApiMark.Sbom.targets`
   stages the restore graphs of the packed project and of every project listed as an `ApiMarkSbomProject`
   item (the language libraries and `ApiMark.Core`), which puts the libraries that arrive through project
-  references (ANTLR, Mono.Cecil, FileSystemGlobbing) into the SBOM with the versions the projects restore.
+  references (ANTLR, Mono.Cecil, FileScope) into the SBOM with the versions the projects restore.
   A project that is bundled but not listed is caught by the package test that compares the shipped
   assemblies with the SBOM.
 - Output folders and files: the `--log` and `--results` files are written with plain .NET I/O,

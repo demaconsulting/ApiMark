@@ -8,6 +8,8 @@ sources written by the tests to temporary `.vhd` files, and assert on the result
 the thrown exception. The real VhdlLexer, VhdlBodySkipper, and generated VhdlDeclParser run on the ANTLR4 runtime as
 real dependencies; no mocking or stubbing is applied, so the tests verify the whole parsing pipeline as used by
 VhdlGenerator. The lexer and the body skipper also have their own unit tests (see *VhdlLexer* and *VhdlBodySkipper*).
+The parser takes the text of a file rather than reading it, so the tests read each file with a small helper
+(`ParseFile`) and pass the path and its text, as VhdlGenerator does after reading the file through its source scope.
 
 ### Test Environment
 

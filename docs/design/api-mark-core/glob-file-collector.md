@@ -8,135 +8,151 @@
 ### Purpose
 
 GlobFileCollector is a stateless utility class in ApiMarkCore that provides
-flexible, filesystem-based file discovery using gitignore-style glob patterns.
-It is shared across all ApiMark language generators that require pattern-driven
-file collection (currently C++ and VHDL). Callers supply an ordered list of
-inclusion and exclusion patterns, a set of language-specific file extensions,
-and a working directory for relative pattern resolution; the collector returns a
-sorted, deduplicated list of absolute file paths.
+filesystem-based file discovery using gitignore-style glob patterns. It is
+shared across all ApiMark language generators that require pattern-driven file
+collection (currently C++ and VHDL), so the pattern language, the treatment of
+links, and the order of the files are the same for every language. Callers
+supply an ordered list of inclusion and exclusion patterns (or, for C++ include
+folders, a list of folders), a set of language-specific file extensions, and a
+working directory for relative pattern resolution; the collector returns a
+deduplicated list of absolute file paths in a fixed order. The walk itself is
+done by the FileScope Shared Package (see *FileScope*).
 
 ### Data Model
 
 `GlobFileCollector` is a `public static class` with no instance state. All
-members are stateless and thread-safe.
+members are stateless and thread-safe; each call creates and disposes its own
+FileScope scope.
 
-Internal fields:
+Internal fields and types:
 
-- `GlobMetacharacters` (`char[]`, private static readonly): the set of glob
-  metacharacters (`*`, `?`, `[`, `{`) used to locate the boundary between the
-  static path prefix and the glob tail in absolute patterns.
+- `WalkOptions` (`GlobOptions`, private static readonly): the options of every
+  walk, the FileScope defaults spelled out: names compared ignoring case,
+  links to folders found while walking not entered, braces literal, wildcards
+  matching names that start with a dot, no depth limit.
+- `CleanPattern` (private readonly record struct): one trimmed pattern without
+  its `!` mark (`Body`, never empty) and whether it excludes (`IsExclusion`).
+
+Pattern language (provided by FileScope and documented for users in the
+*Glob Patterns* section of the user guide):
+
+- `/` separates segments (also `\` on Windows); `*` matches within one name;
+  `**` as a whole segment matches any number of folders; `?` matches one
+  character; `[abc]`, `[a-z]`, and `[!abc]` match one character of, or not of,
+  a set; `{a,b}` is literal.
+- Patterns apply in order; a leading `!` excludes; the last pattern that
+  matches a file decides.
+- Names from the first wildcard on are compared ignoring case on every
+  operating system; the folder part before the first wildcard (the literal
+  base) is opened as a path, so its case follows the operating system.
 
 ### Key Methods
 
-**GlobFileCollector.Collect** (public static): Collects files from the
-filesystem matching the specified patterns.
+**GlobFileCollector.Collect** (public static): Collects the files that an
+ordered pattern list selects.
 
 - *Parameters*:
-  - `IEnumerable<string> patterns` — ordered list of glob patterns; entries
-    prefixed with `!` are exclusion patterns (the `!` is stripped before
-    processing).
+  - `IEnumerable<string> patterns` — ordered glob patterns; entries prefixed
+    with `!` exclude; leading and trailing white space is ignored.
   - `IEnumerable<string> languageExtensions` — file extensions including the
-    leading dot (e.g. `.vhd`, `.h`) used to filter results when a pattern's
-    final segment is a bare `*`.
-  - `string workingDirectory` — absolute path used as the root for relative
-    patterns.
-- *Returns*: `IReadOnlyList<string>` — sorted, deduplicated absolute file paths.
-- *Preconditions*: `patterns`, `languageExtensions`, and `workingDirectory` must
-  not be null; `ArgumentNullException` is thrown if any is null. Empty collections
-  and an empty working directory string are valid.
+    leading dot (e.g. `.vhd`, `.h`), compared ignoring case.
+  - `string workingDirectory` — fully qualified folder that relative patterns
+    are resolved against.
+  - `IContext context` — receives the warnings of the walk.
+- *Returns*: `IReadOnlyList<string>` — the fully qualified selected files, each
+  once, every existing name in its on-disk case, sorted by ordinal comparison
+  of their forward-slash form.
+- *Preconditions*: no argument and no pattern is null.
 - *Algorithm*:
-  1. For each pattern, strip a leading `!` (marks exclusion) and trim whitespace.
-  2. Call `ParsePattern` to obtain a `(root, globTail)` pair. Relative patterns
-     use `workingDirectory` as root; absolute patterns derive their root from the
-     longest non-glob path prefix (see `SplitAbsolutePattern`).
-  3. When `globTail` is empty (no glob metacharacters in the absolute pattern),
-     treat `root` as a literal file path: if the file exists and its extension
-     appears in `languageExtensions`, add/remove it directly without directory
-     traversal, then continue to the next pattern. Skip silently if `root` does
-     not exist as a file or its extension is not in `languageExtensions`.
-     When `globTail` is non-empty and `root` does not exist as a directory,
-     skip the pattern silently.
-  4. Call `HasBareStarFinalSegment` to determine whether extension inference
-     applies (final segment is exactly `*`).
-  5. Run `Microsoft.Extensions.FileSystemGlobbing.Matcher.GetResultsInFullPath`
-     from the resolved root.
-  6. If extension inference applies, filter results to files whose extension
-     (case-insensitive) is in `languageExtensions`.
-  7. Delegate to `AccumulateResults`: inclusion patterns add matching paths to the
-     result set; exclusion patterns remove matching paths from the result set.
-  8. Return results sorted by ordinal string order.
+  1. Clean the patterns (`CleanPatterns`): trim, split off `!`, skip empty
+     patterns and a lone `!`, and drop an absolute wildcard-free pattern whose
+     extension is not a language extension (it cannot name a source file).
+  2. Return an empty list when nothing is left, without touching the file system.
+  3. Validate the cleaned patterns as written with `PatternList.Of`, so an
+     invalid pattern is reported with the text the user wrote.
+  4. Expand each include pattern whose last segment is a bare `*` or `**`
+     into one pattern per language extension (`ExpandForLanguage`:
+     `src/*` → `src/*.h`, …; `include/**` → `include/**/*.h`, …);
+     exclusions and other patterns are matched as written.
+  5. Create a trusted scope at `workingDirectory` (`Scope.Trusted`) and walk
+     once with `Scope.Glob` and `WalkOptions`.
+  6. Report the diagnostics (`ReportDiagnostics`).
+  7. Order the matches (`OrderFiles`).
 
-**GlobFileCollector.AccumulateResults** (private static): Adds or removes a set of
-matched file paths from the collected set.
+**GlobFileCollector.CollectBelow** (public static): Collects every file with a
+language extension below each given folder.
 
-- *Parameters*: `HashSet<string> collected`, `IEnumerable<string> results`,
-  `bool isExclusion`.
-- *Algorithm*: when `isExclusion` is true, calls `collected.Remove` for each
-  full path; otherwise calls `collected.Add`.
-- *Comparer*: `collected` uses `StringComparer.Ordinal`. Paths returned by
-  `Matcher.GetResultsInFullPath` reflect the actual on-disk casing (the
-  underlying OS resolves the real name), so no two distinct physical files
-  can produce identical ordinal-equal paths. Ordinal comparison is therefore
-  both correct and filesystem-agnostic: it deduplicates genuinely identical
-  paths on all platforms without incorrectly collapsing case-distinct paths
-  that are physically distinct files on case-sensitive filesystems (Linux).
-  Literal paths are normalized to on-disk casing via `ResolveOnDiskPath`
-  before being added or removed, ensuring consistency with glob results.
+- *Parameters*: `IEnumerable<string> folders` (fully qualified),
+  `IEnumerable<string> languageExtensions`, `IContext context`.
+- *Returns*: as `Collect`.
+- *Algorithm*: one pattern `**/*<ext>` per extension; each folder is the base
+  of its own trusted scope and walk, so its name is never read as a pattern
+  (a folder named `inc[1]` works) and a folder that is itself a link is
+  entered; the diagnostics of each walk are reported and the matches of all
+  walks are ordered together.
 
-**GlobFileCollector.ResolveOnDiskPath** (private static): Resolves a
-caller-supplied literal file path to its actual on-disk casing.
+**GlobFileCollector.GetPatternFolders** (public static): Returns the existing
+folders that the include patterns name before their first wildcard.
 
-- *Parameters*: `string literalPath` — the caller-supplied absolute path.
-- *Returns*: the absolute path with on-disk casing, or `null` if the file
-  does not exist or the path is malformed.
-- *Algorithm*: splits `literalPath` into directory and filename, then calls
-  `Directory.GetFiles(directory, fileName)` which asks the OS to resolve the
-  real entry name. On case-insensitive filesystems (Windows, macOS) this
-  corrects the casing to match what the OS stores; on case-sensitive
-  filesystems (Linux) it is equivalent to a guarded existence check with
-  exact case.
+- *Parameters*: `IEnumerable<string> patterns`, `string workingDirectory`.
+- *Returns*: fully qualified folders in pattern order, each once (ordinal).
+- *Algorithm*: for every cleaned include pattern, take
+  `GlobPattern.Parse(body).LiteralBase` (`src` for `src/**/*.vhd`, the file's
+  folder for a wildcard-free pattern, empty for `**/*.vhd`), resolve it against
+  `workingDirectory` unless rooted, and keep it when the folder exists.
+- *Purpose*: VhdlGenerator reads the selected sources only inside these folders.
 
-**GlobFileCollector.ParsePattern** (private static): Splits a pattern body into
-a filesystem root and a glob tail.
+**GlobFileCollector.ReportDiagnostics** (private static): Writes one
+`Warning:` line through `IContext.WriteLine` per distinct diagnostic. A link
+not entered (`LinkNotEntered`) gets a message of its own naming the full path
+of the link and how to include its files (name the folder itself before the
+first wildcard, or as an include folder); a folder reached twice, a folder that
+cannot be read, an entry refused, and a depth limit use FileScope's message.
+`NoMatch` and `MissingLiteral` are not reported, because optional folders are
+common in shared configurations.
 
-- Relative patterns: root = `workingDirectory`, tail = full pattern body.
-- Absolute patterns: delegates to `SplitAbsolutePattern` after normalizing
-  backslashes to forward slashes.
+**GlobFileCollector.OrderFiles** (private static): Normalizes each match with
+`PathHelpers.NormalizeCase` (one directory-entry cache per call), removes
+duplicates with `PathHelpers.Comparer`, and sorts by the ordinal order of the
+forward-slash form. FileScope returns the literal base of a match as the
+pattern spelled it, so the normalization keeps two spellings of one folder from
+yielding two strings for one file; sorting the forward-slash form gives the
+same order on every operating system.
 
-**GlobFileCollector.SplitAbsolutePattern** (private static): Splits a
-forward-slash-normalized absolute pattern at the boundary between the longest
-non-glob path prefix and the first glob metacharacter.
-
-- Returns `(root, tail)` where root is the longest static prefix (a real
-  directory) and tail is passed to `Matcher.AddInclude`.
-- If no metacharacter is found, returns `(pattern, "")` — no glob tail; the
-  caller treats the entire pattern as a literal file path.
-- If no `/` precedes the first metacharacter, returns `("", pattern)` — no
-  static root.
-
-**GlobFileCollector.HasBareStarFinalSegment** (private static): Returns `true`
-when the final path segment of the glob tail is exactly `*` (a bare wildcard
-with no extension), triggering language-extension filtering.
+**GlobFileCollector.ExpandForLanguage**, **GetLastSegment**, **ToFullPath**,
+**ToForwardSlashes** (private static): helpers for the steps above; the last
+segment is split on `/` and, on Windows, `\`.
 
 ### Error Handling
 
-`GlobFileCollector.Collect` throws `ArgumentNullException` immediately when
-`patterns`, `languageExtensions`, or `workingDirectory` is null. For non-null
-inputs it never throws for missing directories or empty pattern lists; non-existent
-roots are skipped silently. All other exceptions (e.g. I/O errors from
-`Matcher.GetResultsInFullPath`) propagate to the caller.
+- `ArgumentNullException` when an argument or a pattern is null.
+- `ArgumentException` (FileScope's `PathException`) when a pattern cannot be
+  parsed (`**` inside a name, an unclosed `[`, a drive-relative `C:foo.h`, a
+  root-relative `\foo.h`, `..` after a wildcard); the message names the
+  pattern. It propagates to the generator and from there to the tool, which
+  prints it as an `Error:` line. A working directory or folder that is not
+  fully qualified is reported the same way.
+- Missing folders and files select nothing without a message.
+- Links not entered, unreadable folders, and refused entries are warnings; the
+  walk continues and never throws for them.
+- I/O errors while normalizing the case of a match are handled by
+  `PathHelpers.NormalizeCase`, which keeps the spelling it was given.
 
 ### Dependencies
 
-- **Microsoft.Extensions.FileSystemGlobbing** (NuGet) — `Matcher` class used
-  for recursive glob evaluation.
+- **FileScope** (Shared Package) — `Scope.Trusted`, `Scope.Glob`, `GlobOptions`,
+  `PatternList`, `GlobPattern`, and the glob diagnostics; see *FileScope*.
+- **PathHelpers** — on-disk case of the matches and the ordinal comparer.
+- **IContext** — output channel of the warnings.
 
 ### Callers
 
-- **CppGenerator** — calls `GlobFileCollector.Collect` with C++ header
-  extensions (`.h`, `.hpp`, `.hxx`, `.h++`) and the configured
-  `ApiHeaderPatterns` to determine which headers are passed to Clang and
-  documented.
+- **CppGenerator** — calls `GlobFileCollector.CollectBelow` with C++ header
+  extensions (`.h`, `.hpp`, `.hxx`, `.h++`) and the include folders when no
+  `ApiHeaderPatterns` are given, and `GlobFileCollector.Collect` with the
+  configured `ApiHeaderPatterns` otherwise, to determine which headers are
+  passed to clang and documented.
 - **VhdlGenerator** — calls `GlobFileCollector.Collect` with VHDL extensions
   (`.vhd`, `.vhdl`) and the configured `Sources` patterns to discover which
-  VHDL files are parsed.
+  VHDL files are parsed, and `GlobFileCollector.GetPatternFolders` to find the
+  folders it may read them from.

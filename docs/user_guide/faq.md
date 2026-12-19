@@ -99,6 +99,9 @@ When `--api-headers` is not specified, ApiMark documents all headers with
 recognized extensions (`.h`, `.hpp`, `.hxx`, `.h++`) under the `--includes`
 directories. If output is empty, confirm that `--includes` points to the directory
 that actually contains the headers and that the headers use a recognized extension.
+A symbolic link or junction to a folder below an `--includes` directory is not
+searched (a warning names it); give that folder as an `--includes` directory of its
+own, or name it in an `--api-headers` pattern, to document its headers.
 
 ### How do I exclude third-party or generated headers from my docs?
 
@@ -111,7 +114,8 @@ apimark cpp \
   --api-headers "!include/third_party/**"
 ```
 
-Only headers matching the final positive pattern are documented.
+The last pattern that matches a header decides whether it is documented, so the
+headers under `include/third_party/` are left out (see *Glob Patterns*).
 
 ### My project has complex include paths or multiple build targets
 

@@ -2,17 +2,21 @@
 
 ### Verification Approach
 
-`GlobFileCollector` is verified through direct unit tests that create isolated
-temporary directories, populate them with files, invoke `Collect` with various
-pattern configurations, and assert on the returned file list. Temporary
-directories are created in `Path.GetTempPath()` with random names and are
-deleted in `finally` blocks to prevent test pollution.
+`GlobFileCollector` is verified through direct unit tests that create an isolated
+FileScope `ScratchDirectory` per test, populate it with files, folders, and links,
+invoke `Collect`, `CollectBelow`, or `GetPatternFolders`, and assert on the returned
+list and on the warnings written to an `InMemoryContext`. The real FileScope package
+is used, not a stand-in, so the tests also verify the glob features GlobFileCollector
+relies on. The scratch folder is removed after each test without following links, so a
+link loop left in it cannot break the cleanup.
 
 ### Test Environment
 
-N/A - standard .NET test runner is sufficient. No external tools or environment
-variables are required. Tests use isolated temporary directories so they are
-safe to run in parallel.
+Folder links are created with `ScratchDirectory.TryCreateLink`: a junction on Windows,
+which needs no privilege, and a symbolic link elsewhere. A test that needs a kind of
+link the machine cannot create is skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1`
+is set, as in CI. Tests use isolated scratch folders so they are safe to run in
+parallel. The Windows-only drive-root scenario returns early on other platforms.
 
 ### Acceptance Criteria
 
@@ -26,9 +30,19 @@ safe to run in parallel.
   and select exactly the named file when it exists and has a matching extension.
 - `!`-prefixed exclusion patterns remove matching files from the result.
 - Non-existent pattern roots return an empty result without throwing.
-- Overlapping patterns produce a deduplicated, sorted result.
+- Overlapping patterns produce a deduplicated, sorted result, in the ordinal order of the
+  forward-slash form whatever the order of the patterns.
+- The last matching pattern decides; an include after an exclusion brings a file back.
+- Include patterns ending in `*` or `**` select only language files; exclusions remove
+  every file they match.
+- Names from the first wildcard on match ignoring case; `?` and `[ab]` match one character.
+- A folder link found while searching is not searched and is named in a warning; a link
+  loop returns each file once; a link named in a pattern's folder part is searched.
+- `CollectBelow` takes folder names literally and searches a folder that is itself a link.
+- `GetPatternFolders` returns the existing folders the include patterns name.
+- An invalid pattern throws `ArgumentException` naming it.
 - `Collect` throws `ArgumentNullException` for null `patterns`, `languageExtensions`,
-  or `workingDirectory`.
+  `workingDirectory`, or `context`.
 
 ### Test Scenarios
 
@@ -91,3 +105,78 @@ by `GlobFileCollector_Collect_NullLanguageExtensions_ThrowsArgumentNullException
 **Null workingDirectory throws ArgumentNullException**: Verifies that passing `null`
 for the `workingDirectory` argument throws `ArgumentNullException` immediately. Tested
 by `GlobFileCollector_Collect_NullWorkingDirectory_ThrowsArgumentNullException`.
+
+**Null context throws ArgumentNullException**: Verifies that passing `null` for the
+`context` argument throws `ArgumentNullException` immediately. Tested by
+`GlobFileCollector_Collect_NullContext_ThrowsArgumentNullException`.
+
+**Relative literal file path selects exactly that file**: Verifies that `src/design.vhd`
+resolved against the working directory returns only that file. Tested by
+`GlobFileCollector_Collect_RelativeLiteralFilePath_SelectsExactFile`.
+
+**Trailing `**` selects only language files**: Verifies that `src/**` returns the `.vhd`
+and `.vhdl` files at every depth and not a `.txt` file beside them (before this change,
+every file was returned). Tested by
+`GlobFileCollector_Collect_TrailingDoubleStarInclude_SelectsOnlyLanguageFiles`.
+
+**Drive-root absolute pattern finds files (Windows)**: Verifies that a pattern spelled from
+the drive root (`C:\…\*.vhd`) is walked from its folder. Tested by
+`GlobFileCollector_Collect_AbsoluteDriveRootPattern_FindsFiles`.
+
+**Last matching pattern decides**: Verifies that `["**/*.vhd", "!tb/**", "tb/keep.vhd"]`
+returns the design file and the test bench brought back, not the other test bench. Tested
+by `GlobFileCollector_Collect_ExclusionThenInclusion_LastMatchingPatternDecides`.
+
+**Bare-star exclusion removes files of any extension**: Verifies that `!notes/*` removes a
+`.txt` file that `**/*.txt` selected. Tested by
+`GlobFileCollector_Collect_BareStarExclusion_RemovesFilesOfAnyExtension`.
+
+**Wildcard part ignores case**: Verifies that `**/*.VHD` finds `a.vhd` and `B.Vhd`, returned
+with their on-disk names. Tested by `GlobFileCollector_Collect_WildcardPart_IgnoresCase`.
+
+**Character wildcards**: Verifies that `src/[ab].vhd` and `src/?.vhdl` select `a.vhd`,
+`b.vhd`, and `d.vhdl` but not `c.vhd` or `dd.vhdl`. Tested by
+`GlobFileCollector_Collect_QuestionMarkAndCharacterClass_MatchOneCharacter`.
+
+**Order is the forward-slash ordinal order**: Verifies that `Z.vhd`, `a.vhd`, `a/b.vhd`, and
+`aB.vhd` are returned in that order for a relative and an absolute pattern given in either
+order; with native Windows separators `aB.vhd` would sort before `a\b.vhd`. Tested by
+`GlobFileCollector_Collect_MixedPatterns_ReturnsOrdinalForwardSlashOrder`.
+
+**Link loop below a pattern folder**: Verifies that with `src/loop` linking back to `src`,
+`src/**/*.vhd` completes, returns each real file once and none through the loop, and writes a
+warning naming the link. Tested by
+`GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns`.
+
+**Folder link to outside is not searched**: Verifies that a link `src/ext` to a folder outside
+`src` contributes no file and is named in a warning. Tested by
+`GlobFileCollector_Collect_FolderLinkToOutside_IsNotSearchedAndWarns`.
+
+**Pattern that names a linked folder searches it**: Verifies that `ext/**/*.vhd` with `ext` a
+link returns the file named through the link, without a warning. Tested by
+`GlobFileCollector_Collect_PatternNamesLinkedFolder_SearchesIt`.
+
+**Non-canonical literal path is normalized**: Verifies that `sub/../entity.vhd` selects the
+file and returns its normalized path. Tested by
+`GlobFileCollector_Collect_LiteralAbsoluteFilePath_NonCanonicalPath_NormalizesAndSelectsFile`.
+
+**Literal exclusion of another language is ignored**: Verifies that `!…/readme.txt` neither
+adds nor removes a file. Tested by
+`GlobFileCollector_Collect_LiteralAbsoluteExclusionPath_WrongExtension_IsNoOp`.
+
+**Invalid pattern is rejected**: Verifies that `src/a**.vhd` throws an `ArgumentException`
+whose message names the pattern. Tested by
+`GlobFileCollector_Collect_InvalidPattern_ThrowsArgumentException`.
+
+**Folder names are literal for CollectBelow**: Verifies that a folder named `inc[1]` is
+searched and only its header is returned. Tested by
+`GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles`.
+
+**Linked folder with a loop for CollectBelow**: Verifies that a folder that is itself a link is
+searched, a loop below it returns each header once, and the loop is named in a warning. Tested
+by `GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce`.
+
+**Pattern folders**: Verifies that `src/**/*.vhd`, `../lib/a.vhd`, an absolute `x/*.vhd`,
+`!tb/**`, `missing/**`, and a repeated `src/*.vhd` give `src`, `lib`, and `x`, fully
+qualified, once each and in order. Tested by
+`GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders`.

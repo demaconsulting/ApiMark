@@ -43,15 +43,6 @@ package OtsDependencies {
         }
     }
 
-    part def FileSystemGlobbing {
-        doc /* OTS: Microsoft.Extensions.FileSystemGlobbing, used for glob-based file discovery in ApiMarkCore. */
-
-        metadata info : SoftwareInfo {
-            designFiles = ("docs/design/ots/file-system-globbing.md");
-            verificationFiles = ("docs/verification/ots/file-system-globbing.md");
-            requirementFiles = ("docs/reqstream/ots/file-system-globbing.yaml");
-        }
-    }
 
     part def HelpCards {
         doc /* OTS: DemaConsulting.HelpCards, used by the Cli subsystem to serve the built-in help command from help cards embedded in the tool assembly. */

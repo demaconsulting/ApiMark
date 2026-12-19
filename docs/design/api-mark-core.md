@@ -22,7 +22,8 @@ flowchart TD
     IContext
     IMarkdownWriterFactory
     IMarkdownWriter
-    GlobFileCollector
+    GlobFileCollector --> |expands patterns through| FileScope
+    GlobFileCollector --> |warns via| IContext
     FileMarkdownWriterFactory --> |implements| IMarkdownWriterFactory
     FileMarkdownWriter --> |implements| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
@@ -49,7 +50,8 @@ ApiMarkMsbuild spawns ApiMarkTool as a child process and never calls IApiGenerat
 utility — consumed in-process by ApiMarkDotNet and ApiMarkCpp for on-disk case normalization — rather than an
 internal-only implementation detail. Output files are written, contained, checked, and deleted through the FileScope
 Shared Package (`FileMarkdownWriterFactory`, `FileMarkdownWriter`, `OutputManifest`). GlobFileCollector
-is a public static utility consumed by ApiMarkCpp and ApiMarkVhdl to discover source files using glob patterns.
+is a public static utility consumed by ApiMarkCpp and ApiMarkVhdl to discover source files using glob patterns,
+expanded with the loop-safe glob of the FileScope Shared Package.
 `IDocumentationCoverageCapable` is an optional capability interface implemented by `DotNetGenerator`, `CppGenerator`,
 and `VhdlGenerator`; ApiMarkTool tests for it via `generator is IDocumentationCoverageCapable` to keep the
 `--enforce-docs` CLI wiring language-agnostic. `OutputManifest` is a public static utility that ApiMarkTool calls
@@ -309,24 +311,26 @@ files on the filesystem using gitignore-style glob patterns.
 
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — ApiMarkCpp and ApiMarkVhdl call it to convert caller-supplied
-  `--api-headers` and `--source` patterns into a sorted, deduplicated list of absolute
-  file paths.
+  `--includes`, `--api-headers`, and `--source` inputs into a deduplicated list of absolute
+  file paths in a fixed order.
 - *Contract*: `IReadOnlyList<string> Collect(IEnumerable<string> patterns,
-  IEnumerable<string> languageExtensions, string workingDirectory)` — evaluates inclusion
-  and exclusion patterns against the filesystem and returns matching absolute paths.
-- *Constraints*: Non-existent roots are silently skipped; `!`-prefixed patterns remove
-  matching files; bare `*` final segments trigger language-extension filtering.
+  IEnumerable<string> languageExtensions, string workingDirectory, IContext context)` — evaluates
+  the ordered inclusion and exclusion patterns against the filesystem and returns the matching
+  absolute paths; `CollectBelow(folders, languageExtensions, context)` returns every language file
+  below the given folders; `GetPatternFolders(patterns, workingDirectory)` names the existing
+  folders the include patterns point at. Links to folders found while searching are not entered and
+  are reported as `Warning:` lines through the context.
+- *Constraints*: Non-existent roots are silently skipped; the last matching pattern decides and
+  `!`-prefixed patterns exclude; include patterns ending in `*` or `**` select only language files;
+  an invalid pattern throws `ArgumentException` naming it.
 
 ## Dependencies
-
-ApiMarkCore depends on `Microsoft.Extensions.FileSystemGlobbing` (OTS) via
-`GlobFileCollector`. See `docs/design/ots/file-system-globbing.md` for the
-integration and usage design of this OTS item.
 
 ApiMarkCore depends on `DemaConsulting.FileScope` (Shared Package) via
 `FileMarkdownWriterFactory`, `FileMarkdownWriter`, and `OutputManifest`, which keep page paths and
 page list entries inside the output folder, create pages and check, read, write, and delete in the
-output folder without following links inside it. See *FileScope* for the integration and
+output folder without following links inside it, and via `GlobFileCollector`, which expands the
+input patterns with FileScope's loop-safe glob. See *FileScope* for the integration and
 usage design of this Shared Package.
 
 ## Risk Control Measures

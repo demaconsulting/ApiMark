@@ -61,6 +61,13 @@ a wrong `help` argument; --silent hides some of them (more in
   GenerateDocumentationFile on.
 - `no .vhd or .vhdl files matched`: Globs are relative to the current
   folder; quote them so that the shell does not expand them.
+- `is not a valid glob pattern`: Write `**` only as a whole segment and
+  close each `[`; write `[[]` for a literal `[`.
+- `did not read FILE`: The VHDL file links to a file outside the folders
+  the --source globs name; add a glob for the folder it points into.
+- `the folder link ... was not searched` (a warning): Links to folders
+  found while searching are skipped; name the folder in a glob, or as an
+  --includes folder, to include it.
 - `Public include root not found`: An --includes folder is missing.
 - `Clang executable not found`: Install LLVM clang, also on the CI runner,
   or set --clang-path or APIMARK_CLANG_PATH to the clang program, not its

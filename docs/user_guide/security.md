@@ -43,7 +43,14 @@ the same trust as the build itself, and do not take them from an untrusted sourc
 user-supplied compiler arguments to clang.
 
 ApiMark reads the input files you name and writes the generated Markdown (and the optional `--log` and `--results`
-files) to the paths you name. In the output folder it also writes its page list, the list of the pages it wrote:
+files) to the paths you name. When it expands the C++ `--includes` and `--api-headers` and the VHDL `--source` patterns,
+it does not enter a symbolic link or junction to a folder that it finds while searching (it names each in a warning),
+so a link cannot add files from elsewhere or make the search loop; a folder you name yourself is used even when it is
+a link. It reads a VHDL source only when its real location, with links resolved, is inside a folder that an include
+`--source` pattern names before its first wildcard, deciding on the file it opened; a source that is a link to a file
+elsewhere is reported as an error and not read, so a link committed to a source tree cannot make ApiMark read, and
+echo into its error messages, a file outside the folders you named. C++ headers are read by clang, which follows
+`#include` wherever it leads. In the output folder it also writes its page list, the list of the pages it wrote:
 `.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key` (each MSBuild `ApiMarkOutput` item passes a key
 derived from its name). A key is 1 to 64 ASCII letters, digits, `-` or `_`, starting with a letter or digit, so a page
 list name can never leave the output folder; any other key is rejected. Every page and page list is written to a
@@ -82,11 +89,13 @@ shares, container overlay file systems, and other file systems that are not know
 fall back to the file names, which can race with a concurrent change. The output folder itself is the one you chose and
 is used as it is, even when it is a link. `apimark --validate` runs its self-tests in temporary folders that it deletes
 afterward without following links; when the environment variable `DEMA_KEEP_TEMP` is set to `1`, these folders are kept
-for inspection. It also writes two kinds of short-lived temporary files to the system temp folder and deletes them
-afterward: for `apimark cpp`, a combined header that `#include`s the selected headers, which is the file clang is given;
-and, when the MSBuild package passes a long reference-path list, a response file. It reads the `PATH`,
-`DOTNET_HOST_PATH`, `APIMARK_CLANG_PATH`, and `APIMARK_CLANG_TIMEOUT_MS` environment variables, and it does not modify
-the environment.
+for inspection. For `apimark cpp` it writes the files it creates for clang (a combined header that `#include`s the
+selected headers, which is the file clang is given, a header of doc comments when macros need one, and clang's output)
+into a new folder of its own in the system temp folder, readable only by you on Linux and macOS, and deletes that folder
+with everything in it when parsing ends, also after a failure, without following links (`DEMA_KEEP_TEMP=1` keeps it).
+When the MSBuild package passes a long reference-path list, it also writes a short-lived response file to the system
+temp folder and deletes it afterward. It reads the `PATH`, `DOTNET_HOST_PATH`, `APIMARK_CLANG_PATH`,
+`APIMARK_CLANG_TIMEOUT_MS`, and `DEMA_KEEP_TEMP` environment variables, and it does not modify the environment.
 
 ## Inputs Are Parsed, Not Executed
 

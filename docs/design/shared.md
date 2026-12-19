@@ -14,10 +14,12 @@ ApiMark has one Shared Package:
 
 | Shared Package | Used By | Purpose |
 | --- | --- | --- |
-| FileScope | ApiMarkCore, ApiMarkTool | Safe output-file access (*FileScope*) |
+| FileScope | ApiMarkCore, ApiMarkTool, ApiMarkCpp, ApiMarkVhdl | Output and input file access (*FileScope*) |
 
 FileScope gives ApiMark link-safe page creation, atomic page list writes, link-safe checks and deletions in
-the output folder, containment of untrusted relative paths, real paths, and scratch folders.
+the output folder, containment of untrusted relative paths, real paths, and scratch folders, and on the
+input side the loop-safe expansion of the C++ and VHDL input patterns, reads of the VHDL sources only inside
+the folders the patterns name, and a private scratch folder for the files ApiMark creates for clang.
 
 The MSBuild task (ApiMarkMsbuild) targets `netstandard2.0` and does not use FileScope, which targets
 .NET 8 and later; it bundles the tool, which carries the package.
@@ -32,7 +34,8 @@ The MSBuild task (ApiMarkMsbuild) targets `netstandard2.0` and does not use File
   verified by tests of ApiMark that exercise the features as ApiMark uses them (see *Shared Package
   Verification Evidence*).
 - **Pinned version.** The package version is pinned in the project files that reference it
-  (`ApiMark.Core` and `ApiMark.Tool`; the test projects receive it through them). Upgrading it requires
+  (`ApiMark.Core`, `ApiMark.Cpp`, `ApiMark.Vhdl`, and `ApiMark.Tool`; the test projects receive it through
+  them). Upgrading it requires
   updating every reference, re-running the tests on every operating system, and a review of the
   integration design of the package (the *FileScope* review set).
 - **Licensing.** The package is MIT licensed and ships inside the tool and the MSBuild packages, so it

@@ -29,7 +29,7 @@ single-file or gradual-disclosure Markdown output.
   resolved from `WorkingDirectory` or the process CWD when `WorkingDirectory` is
   null. Absolute patterns are forwarded directly to `GlobFileCollector` without
   WorkingDirectory resolution, allowing headers outside the project tree to be
-  selected.
+  selected. A pattern ending in `*` or `**` selects only header files.
 - `WorkingDirectory`: `string?` — optional working-directory anchor for resolving
   relative `ApiHeaderPatterns`; default `null`, which means the current process
   working directory is used.
@@ -91,14 +91,20 @@ parse-time deprecated filter, builds the known-type map, and returns a
   different casing than its on-disk spelling still resolves correctly on a
   case-sensitive file system; unlike a manual trim-then-normalize composition,
   `NormalizeCaseDirectory` never corrupts a bare filesystem root (e.g. `C:\` or `/`)
-  into an ambiguous drive-relative or empty path, and guarantees each normalized root
-  ends with exactly one trailing separator so `CollectHeaderFiles` can build its glob
-  pattern by direct string concatenation rather than a second `Path.GetFullPath` call.
+  into an ambiguous drive-relative or empty path.
   A shallow copy of the options with the normalized
   roots substituted is then used for the remainder of `Parse`, including header
   discovery and the clang invocation, so both observe identical, correctly-cased
-  roots. `CollectHeaderFiles(options)` builds the selected header set from those
-  normalized roots; a temporary combined header includes every selected file;
+  roots. `CollectHeaderFiles(options, context)` builds the selected header set: without
+  `ApiHeaderPatterns` it checks that every root exists (`DirectoryNotFoundException`
+  otherwise) and calls `GlobFileCollector.CollectBelow` with the roots and the header
+  extensions, which walks each root as the base of its own search (so a root name is
+  never read as a pattern, and a root that is itself a link is searched) without
+  entering links to folders found below it; with `ApiHeaderPatterns` it calls
+  `GlobFileCollector.Collect` with the patterns and the working directory. Each folder
+  link that is not searched is written to `context` as a `Warning:` line, so a link loop
+  cannot hang the run or document a header twice. `ClangAstParser` then writes a
+  combined header that includes every selected file;
   `ClangAstParser.Parse` returns `CppCompilationResult`; `CheckForErrors`
   separates public-header failures from system-header diagnostics;
   `CollectResultNamespace` groups declarations by namespace key (the qualified name with `::` replaced by `.`, or
@@ -163,6 +169,8 @@ design document for the scan algorithm.
   `enforceTier` is set but not a recognized `ApiVisibility` value.
 - `DirectoryNotFoundException` — thrown when a configured include root does not
   exist and default header enumeration is used.
+- `ArgumentException` — propagated from `GlobFileCollector` when an
+  `ApiHeaderPatterns` entry cannot be parsed; the message names the pattern.
 - `InvalidOperationException` — propagated when clang cannot be located, emits no
   usable JSON, or public headers produce hard parse failures; thrown by
   `CheckDocumentationCoverage` when called before `Parse`, or when neither
@@ -174,11 +182,12 @@ design document for the scan algorithm.
 - **IDocumentationCoverageCapable** — implemented from ApiMarkCore.
 - **CppAstModel** — immutable record types received from `ClangAstParser` and
   stored while building the known-type map and grouping namespaces.
-- **GlobFileCollector** — performs gitignore-style header selection.
+- **GlobFileCollector** — performs gitignore-style header selection and the link-safe
+  search below the include roots (through the FileScope Shared Package).
 - **ClangAstParser** — parses the selected headers into `CppCompilationResult`.
 - **CppEmitter** — returned by `Parse` to emit Markdown output.
 - **PathHelpers** — `NormalizeCaseDirectory` resolves each `PublicIncludeRoots` entry to
-  its actual on-disk casing before existence checks, glob patterns, and clang invocation.
+  its actual on-disk casing before existence checks, header discovery, and clang invocation.
 - **CppTypeLinkResolver** — constructed from the flattened known-type map and
   passed into `CppEmitter`.
 - **DocumentationCoverageChecker** — performs the actual documentation-coverage

@@ -192,11 +192,11 @@ internal static partial class VhdlAstParser
     }
 
     /// <summary>
-    ///     Parses the specified VHDL file and returns a <see cref="VhdlFileModel"/> containing
+    ///     Parses the text of the specified VHDL file and returns a <see cref="VhdlFileModel"/> containing
     ///     all entity, architecture, and package declarations found.
     /// </summary>
     /// <remarks>
-    ///     The file is read in three steps: <see cref="VhdlLexer"/> splits it into tokens,
+    ///     The text is parsed in three steps: <see cref="VhdlLexer"/> splits it into tokens,
     ///     <see cref="VhdlBodySkipper"/> collapses every design-unit body into one token, and the generated
     ///     <see cref="VhdlDeclParser"/> parses the remaining design-unit headers, entity generic and port
     ///     clauses, and package declarations. Statements inside bodies are not checked; only their
@@ -208,8 +208,15 @@ internal static partial class VhdlAstParser
     ///     rules nest deeper than <see cref="VhdlDeclParserBase.MaxRuleDepth"/>, so deeply nested input is
     ///     reported as an error and can never overflow the call stack.
     /// </remarks>
-    /// <param name="filePath">Absolute path to the .vhd source file.</param>
+    /// <param name="filePath">
+    ///     Absolute path of the .vhd source file; used only to name the file in error messages and in the
+    ///     returned model, never read.
+    /// </param>
+    /// <param name="sourceText">The text of the file, already read by the caller. Must not be null.</param>
     /// <returns>A <see cref="VhdlFileModel"/> with all declarations and associated doc comments.</returns>
+    /// <exception cref="ArgumentNullException">
+    ///     Thrown when <paramref name="filePath"/> or <paramref name="sourceText"/> is null.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when the file has a syntax error in the declaration structure of a part that is parsed, an
     ///     invalid character or an unterminated block comment, a design unit that is not closed, parentheses
@@ -218,9 +225,13 @@ internal static partial class VhdlAstParser
     ///     <see cref="MaxReportedErrors"/> errors in the order found, followed by the number of errors not
     ///     listed.
     /// </exception>
-    internal static VhdlFileModel Parse(string filePath)
+    internal static VhdlFileModel Parse(string filePath, string sourceText)
     {
-        var sourceText = File.ReadAllText(filePath);
+        // The caller reads the file (through the scope that decides which files may be read), so the
+        // parser never touches the file system
+        ArgumentNullException.ThrowIfNull(filePath);
+        ArgumentNullException.ThrowIfNull(sourceText);
+
         // Normalize all line-ending conventions (CRLF, LF, CR) to LF so that
         // line-index lookups in VhdlVisitor are consistent regardless of the
         // file's original encoding

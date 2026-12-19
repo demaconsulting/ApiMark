@@ -48,7 +48,6 @@ DemaConsulting.FileScope                   Copyright DEMA Consulting
 DemaConsulting.HelpCards                   Copyright DEMA Consulting
 DemaConsulting.TestResults                 Copyright DEMA Consulting
 Mono.Cecil                                 Jb Evain
-Microsoft.Extensions.FileSystemGlobbing    (c) Microsoft Corporation. All rights reserved.
 ```
 
 The MIT License text is available at <https://licenses.nuget.org/MIT>.

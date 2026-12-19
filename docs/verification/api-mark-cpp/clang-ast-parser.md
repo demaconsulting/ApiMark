@@ -41,6 +41,12 @@ temporary copy of the output. The full-disk test makes every write to the tempor
 test seam `SpoolStreamOverrideForTests`, which replaces the stream that clang's stdout is copied into. The
 large-include test generates headers with thousands of declarations and parses them with real clang.
 
+The scratch-folder tests work in a FileScope `ScratchDirectory` of their own and replace clang with a stand-in script
+that records the last argument it is given (the file ApiMark gives clang) in a file of the test, then copies that file,
+plants a folder link next to it (a junction on Windows, which needs no privilege, and a symbolic link elsewhere), or
+fails without output; they run without clang. They assume `DEMA_KEEP_TEMP` is not `1`, which would keep the scratch
+folder.
+
 ### Acceptance Criteria
 
 - `Parse` rejects `null` headers with `ArgumentNullException`.
@@ -186,6 +192,9 @@ large-include test generates headers with thousands of declarations and parses t
   `int Inner::*`, `T Box<T>::*`, and `int Versioned::*` inside an inline namespace. A global qualifier written before
   the class (`int ::conf::Statics::*`, `int ::Thing::*`) is removed in every scope, including the global namespace,
   giving clang 18's `int Statics::*` and `int Thing::*`.
+- The file clang is given is in a new `apimark_clang_` folder directly under the system temporary folder, and that
+  folder no longer exists after `Parse` returns or throws; a folder link left in it is removed without deleting the
+  files of the folder it points to.
 
 ### Test Scenarios
 
@@ -896,6 +905,19 @@ stand-in for clang prints 64 MiB (far more than a pipe holds, so it blocks once 
 throws an `InvalidOperationException` saying that clang's JSON output could not be written to the temporary file, naming
 the `apimark_ast_` file and the disk-full message, with the `IOException` as its inner exception, rather than the
 timeout error. Tested by `ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException`.
+
+**clang files in a folder of their own**: Verifies that the file a stand-in for clang is given is in a folder named
+`apimark_clang_…` directly under the system temporary folder, that it was the combined header including the supplied
+header while clang ran, and that the folder no longer exists after `Parse` returns. Tested by
+`ClangAstParser_Parse_ClangFiles_AreInOwnTemporaryFolderRemovedAfterParse`.
+
+**Scratch folder removed after a failure**: Verifies that when the stand-in for clang fails without output, `Parse`
+throws `InvalidOperationException` and the folder of the file it was given no longer exists. Tested by
+`ClangAstParser_Parse_ClangFailsWithoutOutput_RemovesTemporaryFolder`.
+
+**Link left in the scratch folder**: Verifies that a folder link that the stand-in for clang plants next to the file it
+is given, pointing to a folder of the test, is removed with the scratch folder while the file in the linked folder is
+kept. Tested by `ClangAstParser_Parse_LinkLeftInTemporaryFolder_RemovesLinkAndKeepsTarget`.
 
 **Memory and run time (characterization, not a requirement)**: The bounded memory of the streaming parse is a design
 property (see *ClangAstParser Design*), so no test asserts memory or time. It is characterized by hand: generate

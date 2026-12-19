@@ -13,6 +13,7 @@ sections:
           VHDL Doxygen-compatible annotation format supported by HDL documentation toolchains.
         children:
           - ApiMarkVhdl-VhdlGenerator-AcceptSourceGlobPatterns
+          - ApiMarkVhdl-VhdlGenerator-ReadSourcesInsidePatternFolders
           - ApiMarkVhdl-VhdlAstModel
           - ApiMarkVhdl-VhdlAstParser-ParseEntity
           - ApiMarkVhdl-VhdlAstParser-ParseArchitecture

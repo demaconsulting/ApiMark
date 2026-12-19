@@ -15,8 +15,9 @@ Markdown output defined by the Core interfaces. The system contains the
 following units:
 
 - **VhdlGenerator** — accepts `VhdlGeneratorOptions` specifying source file glob
-  patterns, invokes `GlobFileCollector` to enumerate VHDL source files, delegates
-  parsing to `VhdlAstParser`, and returns a `VhdlEmitter` that writes the complete
+  patterns, invokes `GlobFileCollector` to enumerate VHDL source files, reads each
+  one only inside the folders the patterns name (through a FileScope scope),
+  delegates parsing to `VhdlAstParser`, and returns a `VhdlEmitter` that writes the complete
   Markdown documentation.
 - **VhdlAstModel** — group of immutable record types (`VhdlEntityDecl`,
   `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl`, `VhdlConstantDecl`,
@@ -58,6 +59,9 @@ following units:
 ```mermaid
 flowchart TD
     VhdlGenerator --> VhdlAstParser["VhdlAstParser (internal)"]
+    VhdlGenerator --> GlobFileCollector["GlobFileCollector (ApiMarkCore)"]
+    GlobFileCollector --> FileScope["FileScope (Shared Package)"]
+    VhdlGenerator --> |reads sources through| FileScope
     VhdlGenerator --> VhdlEmitter
     VhdlAstParser --> VhdlLexer["VhdlLexer (generated from VhdlLexer.g4)"]
     VhdlAstParser --> VhdlBodySkipper
@@ -139,6 +143,10 @@ IDocumentationCoverageCapable from ApiMarkCore.
   (`VhdlLexer.g4`, `VhdlDeclParser.g4`, written by DEMA Consulting, MIT license);
   used by VhdlLexer, VhdlBodySkipper, and VhdlAstParser. See the ANTLR4 OTS design
   document.
+- **FileScope** (Shared Package): expands the `--source` patterns through
+  `GlobFileCollector` without entering links to folders found while searching, and
+  gives VhdlGenerator the read-only within-mode scope through which it reads the
+  sources; see *FileScope*.
 
 ## Risk Control Measures
 
@@ -151,11 +159,15 @@ N/A - not a safety-classified software item.
    `VhdlGenerator.Parse(context)` to obtain a `VhdlEmitter`. The caller then
    passes an IMarkdownWriterFactory and an EmitConfig to
    `VhdlEmitter.Emit(factory, config, context)`.
-2. VhdlGenerator calls `GlobFileCollector.Collect(_options.Sources, vhdlExtensions, cwd)`
-   to build the selected-file set. If no files are matched, an error is emitted via
-   `context.WriteError` and an empty `VhdlEmitter` is returned.
-3. VhdlGenerator calls `VhdlAstParser.Parse(filePath)` for each file.
-   `VhdlAstParser` reads the file as text, pre-processes source lines to build
+2. VhdlGenerator calls `GlobFileCollector.Collect(_options.Sources, vhdlExtensions, cwd, context)`
+   to build the selected-file set (each folder link not searched becomes a warning).
+   If no files are matched, an error is emitted via `context.WriteError` and an empty
+   `VhdlEmitter` is returned.
+3. VhdlGenerator reads each file through a read-only FileScope scope in the within
+   link mode rooted at the real paths of the folders the include patterns name; a file
+   whose real location is outside them is reported via `context.WriteError` and not
+   read. It then calls `VhdlAstParser.Parse(filePath, sourceText)` for each file read.
+   `VhdlAstParser` pre-processes the source lines to build
    a line-number-to-comment mapping, tokenizes the file with VhdlLexer,
    collapses the design-unit bodies with VhdlBodySkipper, parses the remaining
    declarations with the generated VhdlDeclParser, and walks the parse tree to
@@ -191,6 +203,9 @@ N/A - not a safety-classified software item.
 ## Design Constraints
 
 - Platform: .NET class library.
+- Input reads: a source file is read only when its real location is inside a folder
+  that an include `--source` pattern names before its first wildcard; links to folders
+  found while expanding the patterns are not searched.
 - Parse environment: VhdlLexer keeps comments on a separate channel that the
   parser does not see; doc comment extraction is performed by pre-processing
   source lines independently of the parse step.

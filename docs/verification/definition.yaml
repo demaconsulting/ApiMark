@@ -65,7 +65,6 @@ input-files:
   - docs/verification/ots/mono-cecil.md
   - docs/verification/ots/clang.md
   - docs/verification/ots/antlr4.md
-  - docs/verification/ots/file-system-globbing.md
   - docs/verification/ots/dema-consulting-test-results.md
   - docs/verification/ots/help-cards.md
   - docs/verification/ots/tools/buildmark.md

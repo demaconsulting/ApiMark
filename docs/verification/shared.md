@@ -13,7 +13,7 @@ this repository, and the ReqStream trace matrix records the mapping.
 
 | Shared Package | Verification Approach |
 | --- | --- |
-| FileScope | Tests of ApiMarkCore and ApiMarkTool that use its features in scratch folders |
+| FileScope | Tests of ApiMarkCore, ApiMarkCpp, ApiMarkVhdl, and ApiMarkTool that use its features in scratch folders |
 
 The FileScope tests write pages and page lists, check and delete stale pages, and create scratch folders,
 with real hard links, junctions, and symbolic links.

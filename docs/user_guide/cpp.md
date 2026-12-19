@@ -39,9 +39,13 @@ Large C++ projects with a slow clang invocation can raise the default via `--cla
 
 ### Temporary Space for Clang Output
 
-ApiMark writes clang's output to a file in the temporary folder (`TEMP` on Windows, `TMPDIR` on
-Linux and macOS) and reads it from there, so memory use stays small however much clang prints.
-The file is deleted when parsing ends. Most headers need a few hundred megabytes at most, but a
+ApiMark writes the files it creates for clang (a header that includes every selected header, and
+clang's output) into a new folder of its own, named `apimark_clang_…`, in the temporary folder
+(`TEMP` on Windows, `TMPDIR` on Linux and macOS), and reads clang's output from there, so memory
+use stays small however much clang prints. On Linux and macOS only you can read the folder. It is
+deleted with everything in it when parsing ends, also after a failure, without following a link
+inside it; set the environment variable `DEMA_KEEP_TEMP` to `1` to keep it for inspection. Most
+headers need a few hundred megabytes at most, but a
 header that includes a large framework can need more: a test file that includes GoogleTest needs
 about 1 GB with `--cpp-standard c++20`. When the temporary folder runs out of space, the tool
 reports an error that names the file; free some space, or point `TEMP` or `TMPDIR` at a folder
@@ -120,19 +124,23 @@ in the generated documentation.
 
 Passed to Clang as `-I` paths so `#include` statements in headers can be resolved.
 Also serves as the default search root when `--api-headers` is not specified. Accepts
-absolute or relative directory paths. At least one `--includes` is required.
+absolute or relative directory paths. At least one `--includes` is required. The folder name
+is taken literally (a folder named `inc[1]` is not a pattern), and a folder that is itself a
+link is searched. Below it, links to folders are not searched (see *Glob Patterns*).
 
 ### `--api-headers <pattern>` (repeatable, optional)
 
-Glob patterns that determine which header files appear in the generated documentation.
+Glob patterns that determine which header files appear in the generated documentation. The
+full pattern rules are in *Glob Patterns*.
 
 - Patterns may be **absolute** (e.g. `/usr/local/include/**/*.h`, `C:\SDK\include\**\*`)
   or **relative** (resolved from the current working directory).
-- Patterns ending with a bare `*` (no extension) automatically select recognized C++ header
+- Patterns ending with `*` or `**` (no extension) select only recognized C++ header
   extensions: `.h`, `.hpp`, `.hxx`, `.h++`.
 - Patterns ending with a specific extension (e.g. `**/*.h`) select only that extension.
-- Prefix a pattern with `!` to exclude matching files. All include patterns are applied
-  first to build the file set; exclusion patterns then remove files from the result.
+- Prefix a pattern with `!` to exclude matching files. Patterns apply in order and the last
+  pattern that matches a file decides, so a later include brings an excluded header back.
+- Links to folders found while searching are not entered; each is named in a `Warning:`.
 - When `--api-headers` is not specified, all recognized header files under every
   `--includes` directory are documented.
 
@@ -160,7 +168,7 @@ apimark cpp \
 
 | Pattern | Effect |
 | --- | --- |
-| `include/**` | Include all headers under `include/` |
+| `include/**` | Include all headers (`.h`, `.hpp`, `.hxx`, `.h++`) under `include/` |
 | `!include/detail/**` | Exclude all headers under `include/detail/` |
 
 ## Documented Constructs

@@ -67,10 +67,14 @@ matches (example: [[#no-match]]).
 - --library-description TEXT: The text at the top of api.md.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
---source may be repeated. Globs are relative to the current folder, and a
-`!` pattern removes files from those that the other patterns select. A glob
-ending in a bare `*` selects .vhd and .vhdl files. Quote globs so that the
-shell does not expand them.
+--source may be repeated. Globs are relative to the current folder and
+apply in order: the last one that matches a file decides, and `!` excludes.
+A glob ending in `*` or `**` selects .vhd and .vhdl files. Names match
+ignoring case; `?` and `[abc]` match one character. Links to folders found
+while searching are skipped with a warning. A file is read only inside the
+folders the globs name before their first wildcard: a link to a file
+elsewhere is an error and is not read. Quote globs so that the shell does
+not expand them.
 
 ## Comments
 

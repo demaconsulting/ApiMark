@@ -8,11 +8,14 @@ this Shared Package are defined in the FileScope Shared Package Requirements doc
 
 FileScope is verified by its own repository. Here, each advertised feature that ApiMark relies on is
 proven through the tests of the ApiMark units that use it, with the real package: the
-`OutputManifestTests`, `FileMarkdownWriterFactoryTests`, and `FileMarkdownWriterTests` of ApiMarkCore,
-and the `ValidationTests`, `ValidationWorkspaceTests`, and `IntegrationTests` of ApiMarkTool. The tests
-prove that ApiMark gets what it needs from the package (a page created in a checked folder, an atomic page
-list, a link that is never written or deleted through, a proven absence, a contained path); they do not
-re-verify the internals of the package.
+`OutputManifestTests`, `FileMarkdownWriterFactoryTests`, `FileMarkdownWriterTests`, and
+`GlobFileCollectorTests` of ApiMarkCore, the `ClangAstParserTests` and `CppGeneratorTests` of ApiMarkCpp,
+the `VhdlGeneratorTests` of ApiMarkVhdl, and the `ValidationTests`, `ValidationWorkspaceTests`, and
+`IntegrationTests` of ApiMarkTool. The tests prove that ApiMark gets what it needs from the package (a page
+created in a checked folder, an atomic page list, a link that is never written or deleted through, a proven
+absence, a contained path, an ordered and loop-safe pattern walk, a source read only inside the folders the
+user named, a scratch folder removed without following links); they do not re-verify the internals of the
+package.
 
 ### Test Environment
 
@@ -32,7 +35,9 @@ too, and are skipped only where the file can still be read (for example when the
 All scenarios below pass on Windows, Linux, and macOS. A page or page list that is visible half
 written, a page or page list written through a link, a page read or deleted through a linked folder, a missing
 entry taken for an inaccessible one (or the reverse), a page path that leaves the output folder, or a
-scratch folder whose cleanup follows a link, is a failure.
+scratch folder whose cleanup follows a link, is a failure. So is a pattern walk that hangs on a link loop,
+returns a file twice or through a link it found, or ignores the order of the patterns, and a VHDL source
+read through a link to a file outside the folders the patterns name.
 
 ### Test Scenarios
 
@@ -41,7 +46,10 @@ below the resolved output folder, an output folder reached through a link is use
 and a relative and an absolute spelling of one folder are resolved alike. Tested by
 `FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile`,
 `OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`, and
-`OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer`.
+`OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer`; relative patterns are
+expanded against the base folder of a trusted scope, and a folder whose name holds pattern characters is
+searched as the base of its own scope. Tested by `GlobFileCollector_Collect_RelativeVhdPattern_FindsVhdFiles`
+and `GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles`.
 
 **Atomic Replace** (`FileScope-Write-AtomicReplace`): a page list is written whole, and one whose write is
 refused before the replacement leaves the earlier list byte for byte and no temporary file. Tested by
@@ -71,7 +79,8 @@ through the tool, and nothing is written where the link leads. Tested by
 
 **Allow Hard Links** (`FileScope-Scope-AllowHardLinks`): an unchanged stale page with a second hard link
 outside the output folder is hashed and deleted as one name, and the other name keeps its content.
-Tested by `OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`.
+Tested by `OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`; a VHDL source with a second
+hard link outside its folder is read. Tested by `VhdlGenerator_Parse_SourceWithSecondHardLink_IsRead`.
 
 **Answers and Refusals** (`FileScope-Query-AnswersAndRefusals`): a file, a folder, a missing entry, a
 missing parent folder, and a file used as a parent folder are told apart; `NotFound` is the only fault
@@ -123,11 +132,49 @@ folder writes in its target. Tested by
 `OutputManifest_FindPeerSharingFolder_FoldersDifferingOnlyInCase_FollowsPlatformRule`,
 `OutputManifest_FindPeerSharingFolder_ShortName_ReturnsPeer` (Windows),
 `ApiMarkTool_PageListPeer_SameFolderThroughLink_FailsBeforeWriting`, and
-`FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget`.
+`FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget`; a VHDL source folder named
+through a link is resolved to its target, whose sources are read. Tested by
+`VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources`.
 
 **Scratch Workspace** (`FileScope-Scratch-Workspace`): a validation workspace (a scratch folder with the
 prefix the self-validation uses) is removed on disposal with everything in it, and a folder link left
 inside it (a junction on Windows, a symbolic link elsewhere) is removed as the link while the folder it
 points to and the file in it are left alone; the self-validation runs every self-test in such a folder
-and passes. Tested by `ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget` and
-`Validation_Run_WithValidContext_ExitsZero`.
+and passes; the files ApiMark creates for clang are in a scratch folder of their own under the temporary
+folder, removed when parsing ends or fails, a folder link left in it removed as the link. Tested by
+`ValidationWorkspace_Dispose_LinkInside_RemovesFolderAndKeepsLinkTarget`, `Validation_Run_WithValidContext_ExitsZero`,
+`ClangAstParser_Parse_ClangFiles_AreInOwnTemporaryFolderRemovedAfterParse`,
+`ClangAstParser_Parse_ClangFailsWithoutOutput_RemovesTemporaryFolder`, and
+`ClangAstParser_Parse_LinkLeftInTemporaryFolder_RemovesLinkAndKeepsTarget`.
+
+**Ordered Patterns** (`FileScope-Glob-OrderedPatterns`): the last pattern that matches a file decides, so an
+include after an exclusion brings a file back; names from the first wildcard on match ignoring case; `?` and
+`[ab]` match one character; and a malformed pattern is refused with an error that names it. Tested by
+`GlobFileCollector_Collect_ExclusionThenInclusion_LastMatchingPatternDecides`,
+`GlobFileCollector_Collect_WildcardPart_IgnoresCase`,
+`GlobFileCollector_Collect_QuestionMarkAndCharacterClass_MatchOneCharacter`, and
+`GlobFileCollector_Collect_InvalidPattern_ThrowsArgumentException`.
+
+**Loop-Safe Traversal** (`FileScope-Glob-LoopSafeTraversal`): a link loop below a pattern folder or an
+include folder (also one that is itself a link) is not entered and each file is returned once; a link to a
+folder outside is not searched; a link a pattern names before its first wildcard is searched; a C++ include
+folder holding a loop documents each header once. Tested by
+`GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns`,
+`GlobFileCollector_Collect_FolderLinkToOutside_IsNotSearchedAndWarns`,
+`GlobFileCollector_Collect_PatternNamesLinkedFolder_SearchesIt`,
+`GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce`, and
+`CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHeaderOnce`.
+
+**Glob Diagnostics** (`FileScope-Glob-ReportDiagnostics`): a link not entered is reported (and becomes a
+warning), a pattern whose folder does not exist matches nothing without an error or a message, and
+overlapping patterns return each file once. Tested by
+`GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns`,
+`GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing`, and
+`GlobFileCollector_Collect_OverlappingPatterns_ReturnsSortedDeduplicated`.
+
+**Within Links** (`FileScope-Scope-WithinLinks`): a VHDL source that is a symbolic link to a file outside
+the folders the patterns name is refused and its content never read, while a link to a file inside them and
+a pattern folder that is itself a link are read. Tested by
+`VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading`,
+`VhdlGenerator_Parse_SourceFileLinkInsidePatternFolder_IsRead`, and
+`VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources`.

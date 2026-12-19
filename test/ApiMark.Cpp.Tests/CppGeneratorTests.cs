@@ -3,6 +3,7 @@ using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.Cpp;
 using ApiMark.Cpp.CppAst;
+using DemaConsulting.FileScope;
 using Xunit;
 
 namespace ApiMark.Cpp.Tests;
@@ -191,6 +192,82 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         {
             Directory.Delete(tempParent, recursive: true);
         }
+    }
+
+    /// <summary>
+    ///     Validates that an include folder holding a link back to itself is searched once, without
+    ///     hanging or documenting a header twice, and that the link is named in a warning.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHeaderOnce()
+    {
+        // Arrange: include/loop points back at include
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var include = scratch.CreateFolder("include");
+        scratch.WriteText("include/loopy/widget.h", "#pragma once\nnamespace loopy {\n/// A widget.\nclass Widget {};\n}\n");
+        CreateFolderLink(scratch, "include/loop", "include");
+        var options = new CppGeneratorOptions { LibraryName = "Loopy", PublicIncludeRoots = [include] };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new CppGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: one page for the class, and a warning naming the link
+        Assert.Single(factory.Writers.Keys, k => k.EndsWith("Widget", StringComparison.Ordinal));
+        Assert.Contains(context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("loop", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a header pattern ending in <c>**</c> selects only the header files below the
+    ///     folder, so a text file there is not given to clang.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TrailingDoubleStarPattern_IgnoresNonHeaderFiles()
+    {
+        // Arrange: a header and a text file that is not C++ below include
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var include = scratch.CreateFolder("include");
+        scratch.WriteText("include/starry/widget.h", "#pragma once\nnamespace starry {\n/// A widget.\nclass Widget {};\n}\n");
+        scratch.WriteText("include/notes.txt", "These are notes, not C++ { at all.\n");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Starry",
+            PublicIncludeRoots = [include],
+            ApiHeaderPatterns = ["include/**"],
+            WorkingDirectory = scratch.Path,
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new CppGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: the header is documented
+        Assert.Contains(factory.Writers.Keys, k => k.EndsWith("Widget", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Creates a link to a folder below a scratch folder: a junction on Windows, which needs no
+    ///     privilege, and a symbolic link elsewhere. Skips the test when the machine cannot create it
+    ///     (and fails it when the run requires links with <c>FILESCOPE_REQUIRE_LINKS=1</c>).
+    /// </summary>
+    /// <param name="scratch">The scratch folder.</param>
+    /// <param name="linkRelative">The link, relative to the scratch folder.</param>
+    /// <param name="targetRelative">The existing target folder, relative to the scratch folder.</param>
+    private static void CreateFolderLink(ScratchDirectory scratch, string linkRelative, string targetRelative)
+    {
+        var kind = OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
+        try
+        {
+            scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        Assert.True(scratch.TryCreateLink(kind, linkRelative, targetRelative, out _, out var reason), reason);
     }
 
     /// <summary>Recursively copies every file and subdirectory from <paramref name="sourceDir"/> to <paramref name="destDir"/>.</summary>

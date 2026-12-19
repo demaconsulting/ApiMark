@@ -142,14 +142,14 @@ include folder is documented, and each folder must exist (example:
 - --clang-path PATH: The clang to run.
 - --clang-timeout-ms MS: Time limit for clang, at least 1000.
 - --clang-arg ARG: An argument for clang, such as `--target=arm-none-eabi`;
-  may be repeated.
+  repeatable.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --includes and --api-headers may be repeated. --api-headers globs are
-relative to the current folder; a `!` pattern removes files from those that
-the other patterns select (example: [[#api-headers]]). A glob ending in a
-bare `*` selects only header files. Quote globs so the shell does not expand
-them.
+relative to the current folder; the last one that matches a file decides,
+and `!` excludes (example: [[#api-headers]]). A glob ending in `*` or `**`
+selects only header files. Folder links found while searching are
+skipped. Quote globs.
 
 ## Arguments for clang
 
@@ -194,8 +194,8 @@ documented.
 
 ## Finding clang
 
-The tool runs --clang-path, else the APIMARK_CLANG_PATH environment
-variable, else `clang` on the PATH, else `xcrun clang` on macOS, else on
+The tool runs --clang-path, else the APIMARK_CLANG_PATH variable, else
+`clang` on the PATH, else `xcrun clang` on macOS, else on
 Windows the LLVM clang of Visual Studio, then
 `C:\Program Files\LLVM\bin\clang.exe`. --clang-path and APIMARK_CLANG_PATH
 name clang itself, not its folder; a missing path is an error. On the PATH, only `clang` is found, so name `clang-18`

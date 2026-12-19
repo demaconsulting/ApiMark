@@ -1,5 +1,6 @@
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
+using DemaConsulting.FileScope;
 using Xunit;
 
 namespace ApiMark.Vhdl.Tests;
@@ -320,5 +321,163 @@ public class VhdlGeneratorTests
         {
             Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    // =========================================================================
+    // Source reading through the source folders
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that a source file that is a symbolic link to a file outside every folder the
+    ///     <c>--source</c> patterns name is reported as an error and not read, while the other files are.
+    /// </summary>
+    /// <remarks>
+    ///     The outside file is valid VHDL with a distinctive entity name, so a read would show as a page
+    ///     or as that name in a message; neither may appear.
+    /// </remarks>
+    [Fact]
+    public void VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading()
+    {
+        // Arrange: src holds a real source and a link to a file outside src
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("src/good.vhd", EntityText("good_unit"));
+        scratch.WriteText("outside/secret.vhd", EntityText("secret_marker"));
+        CreateLink(scratch, LinkKind.SymbolicLinkFile, "src/evil.vhd", "outside/secret.vhd");
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = scratch.Path, Sources = ["src/*.vhd"] };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new VhdlGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: one error names the link, nothing of the outside file is read, and the real source is documented
+        var error = Assert.Single(context.Errors);
+        Assert.StartsWith("Error: did not read", error, StringComparison.Ordinal);
+        Assert.Contains("evil.vhd", error, StringComparison.Ordinal);
+        Assert.DoesNotContain(context.Errors.Concat(context.Lines), m => m.Contains("secret_marker", StringComparison.Ordinal));
+        Assert.DoesNotContain(factory.Writers.Keys, k => k.Contains("secret_marker", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(factory.Writers.Keys, k => k.Contains("good_unit", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    ///     Validates that a source file that is a symbolic link to a file inside a folder the patterns name
+    ///     is read.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Parse_SourceFileLinkInsidePatternFolder_IsRead()
+    {
+        // Arrange: src/alias.vhd points at a file deeper in src that the pattern itself does not select
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("src/lib/e.vhd", EntityText("aliased_unit"));
+        CreateLink(scratch, LinkKind.SymbolicLinkFile, "src/alias.vhd", "src/lib/e.vhd");
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = scratch.Path, Sources = ["src/*.vhd"] };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new VhdlGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: the entity is documented without an error
+        Assert.Empty(context.Errors);
+        Assert.Contains(factory.Writers.Keys, k => k.Contains("aliased_unit", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    ///     Validates that sources in a folder that a pattern names and that is itself a link are read.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources()
+    {
+        // Arrange: ip points at a folder elsewhere that holds a source
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("outside/ip/core.vhd", EntityText("ip_core"));
+        CreateLink(scratch, FolderLinkKind, "ip", "outside/ip");
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = scratch.Path, Sources = ["ip/**/*.vhd"] };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new VhdlGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: the entity is documented without an error
+        Assert.Empty(context.Errors);
+        Assert.Contains(factory.Writers.Keys, k => k.Contains("ip_core", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    ///     Validates that a link loop below a source folder neither hangs the run nor parses a file twice,
+    ///     and that it is reported as a warning rather than an error.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Parse_LinkLoopBelowSourceFolder_ParsesEachFileOnce()
+    {
+        // Arrange: src/loop points back at src
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("src/a.vhd", EntityText("unit_a"));
+        scratch.WriteText("src/sub/b.vhd", EntityText("unit_b"));
+        CreateLink(scratch, FolderLinkKind, "src/loop", "src");
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = scratch.Path, Sources = ["src/**/*.vhd"] };
+        var context = new InMemoryContext();
+
+        // Act
+        new VhdlGenerator(options).Parse(context);
+
+        // Assert: two files parsed once each, a warning about the link, and no error
+        Assert.Equal(2, context.Lines.Count(l => l.StartsWith("Parsing ", StringComparison.Ordinal)));
+        Assert.Contains(context.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("loop", StringComparison.Ordinal));
+        Assert.Empty(context.Errors);
+    }
+
+    /// <summary>
+    ///     Validates that a source file with a second hard link elsewhere is read.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Parse_SourceWithSecondHardLink_IsRead()
+    {
+        // Arrange: src/h.vhd is a second name of a file outside src
+        using var scratch = ScratchDirectory.Create("ApiMarkVhdlTests_");
+        scratch.WriteText("outside/h.vhd", EntityText("hard_unit"));
+        CreateLink(scratch, LinkKind.HardLink, "src/h.vhd", "outside/h.vhd");
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = scratch.Path, Sources = ["src/*.vhd"] };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new VhdlGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: the entity is documented without an error
+        Assert.Empty(context.Errors);
+        Assert.Contains(factory.Writers.Keys, k => k.Contains("hard_unit", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The kind of folder link that needs no privilege: a junction on Windows, a symbolic link elsewhere.</summary>
+    private static LinkKind FolderLinkKind => OperatingSystem.IsWindows() ? LinkKind.Junction : LinkKind.SymbolicLinkFolder;
+
+    /// <summary>Returns the text of a minimal documented entity.</summary>
+    /// <param name="name">The entity name.</param>
+    /// <returns>VHDL source text.</returns>
+    private static string EntityText(string name) =>
+        $"--! @brief The {name} entity.\nENTITY {name} IS\n    PORT (\n        clk : IN BIT --! Clock.\n    );\nEND ENTITY {name};\n";
+
+    /// <summary>
+    ///     Creates a link below a scratch folder, skipping the test when this machine cannot create the
+    ///     kind (and failing it when the run requires links with <c>FILESCOPE_REQUIRE_LINKS=1</c>).
+    /// </summary>
+    /// <param name="scratch">The scratch folder.</param>
+    /// <param name="kind">The kind of link.</param>
+    /// <param name="linkRelative">The link, relative to the scratch folder.</param>
+    /// <param name="targetRelative">The target, relative to the scratch folder.</param>
+    private static void CreateLink(ScratchDirectory scratch, LinkKind kind, string linkRelative, string targetRelative)
+    {
+        try
+        {
+            scratch.RequireLink(kind);
+        }
+        catch (LinkUnavailableException ex)
+        {
+            Assert.Skip(ex.Message);
+        }
+
+        Assert.True(scratch.TryCreateLink(kind, linkRelative, targetRelative, out _, out var reason), reason);
     }
 }

@@ -52,22 +52,23 @@ public sealed class CppGeneratorOptions
     ///         headers outside any include root or on other drives to be included directly.
     ///     </para>
     ///     <para>
-    ///         Patterns whose final segment is a bare <c>*</c> (e.g. <c>include/**/*</c>,
-    ///         <c>C:\sdk\include\**\*</c>) automatically discover recognized C++ header
+    ///         Include patterns whose final segment is a bare <c>*</c> or <c>**</c> (e.g.
+    ///         <c>include/**</c>, <c>C:\sdk\include\**\*</c>) select only recognized C++ header
     ///         extensions (<c>.h</c>, <c>.hpp</c>, <c>.hxx</c>, <c>.h++</c>).
     ///         Patterns with an explicit extension (e.g. <c>**/*.hpp</c>) select only files
     ///         matching that extension.
     ///     </para>
     ///     <para>
-    ///         Entries prefixed with <c>!</c> are exclusion patterns (the <c>!</c> is stripped
-    ///         before glob matching). Inclusion patterns build the result set; exclusion patterns
-    ///         subtract from it. Example — include all headers except a detail subtree with a
-    ///         re-include: <c>["**/*", "!**/detail/**/*", "**/detail/public.h"]</c>.
+    ///         Entries prefixed with <c>!</c> are exclusion patterns. Patterns apply in order and
+    ///         the last pattern that matches a file decides. Example — include all headers except a
+    ///         detail subtree with a re-include: <c>["**/*", "!**/detail/**", "**/detail/public.h"]</c>.
+    ///         Links to folders found while searching are not entered (see
+    ///         <see cref="ApiMark.Core.GlobFileCollector"/>).
     ///     </para>
     ///     <para>
     ///         When this list is empty, all headers under <see cref="PublicIncludeRoots"/> with
-    ///         recognized C++ header extensions are included — equivalent to specifying a
-    ///         <c>/**/*</c> pattern for each configured root.
+    ///         recognized C++ header extensions are included, each root searched as a folder (its
+    ///         name is never read as a pattern).
     ///     </para>
     /// </remarks>
     public IList<string> ApiHeaderPatterns { get; set; } = new List<string>();

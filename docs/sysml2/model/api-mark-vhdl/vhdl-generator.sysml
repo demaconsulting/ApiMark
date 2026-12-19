@@ -12,4 +12,11 @@ package ApiMarkVhdl_VhdlGenerator {
             requirementFiles = ("docs/reqstream/api-mark-vhdl/vhdl-generator.yaml");
         }
     }
+
+    // Expands the --source patterns and names the folders they point at
+    dependency VhdlGenerator to ApiMarkCore_GlobFileCollector::GlobFileCollector;
+
+    // Reads each selected source through a read-only within-mode scope rooted at the real paths of
+    // those folders, so a link to a file elsewhere is not read
+    dependency VhdlGenerator to SharedPackages::FileScope;
 }

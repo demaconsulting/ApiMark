@@ -9,8 +9,12 @@ captures emitted output without performing file-system I/O.
 
 ### Test Environment
 
-Standard .NET test runner (`dotnet test`). No external tools, services, or privileged
-configuration are required.
+Standard .NET test runner (`dotnet test`). No external tools or services are required. The
+source-reading tests build their sources in a FileScope `ScratchDirectory` and create the links
+with `ScratchDirectory.TryCreateLink`: folder links are junctions on Windows (no privilege) and
+symbolic links elsewhere; the file-link tests need symbolic links to files, which Windows allows
+only with Developer Mode or as an administrator. A test whose kind of link cannot be created is
+skipped, or fails when `FILESCOPE_REQUIRE_LINKS=1` is set, as in CI.
 
 ### Acceptance Criteria
 
@@ -25,6 +29,13 @@ configuration are required.
   including entity pages, a package page, and no standalone architecture pages.
 - When one source file contains invalid VHDL, `Parse` reports an error via `context.WriteError`
   and continues processing remaining valid files, which still produce output.
+- A source file that is a symbolic link to a file outside the folders the `--source` patterns
+  name is reported as one `Error: did not read` naming it, its content appears in no message and
+  no page, and the other sources are documented.
+- A symbolic link to a file inside a pattern folder, a pattern folder that is itself a link, and
+  a source with a second hard link elsewhere are read without an error.
+- A link loop below a source folder parses each file once and is reported as a warning, not an
+  error.
 
 ### Test Scenarios
 
@@ -66,3 +77,27 @@ the source file set contains one invalid VHDL file and one valid VHDL file, the 
 reports an error via `context.WriteError` for the invalid file and still emits output for
 the valid file.
 This scenario is tested by `VhdlGenerator_Parse_InvalidVhdlFile_EmitsErrorAndSkipsFile`.
+
+**Source file linked to outside is not read**: Verifies that with `src/evil.vhd` a symbolic
+link to `outside/secret.vhd` (a valid entity named `secret_marker`) and the pattern `src/*.vhd`,
+exactly one error starting with `Error: did not read` names `evil.vhd`, no message and no page
+mentions `secret_marker`, and the real source in `src` is documented.
+This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkToOutside_ReportsErrorWithoutReading`.
+
+**Source file linked inside a pattern folder is read**: Verifies that `src/alias.vhd`, a symbolic
+link to `src/lib/e.vhd`, is read through the pattern `src/*.vhd` and its entity documented without
+an error.
+This scenario is tested by `VhdlGenerator_Parse_SourceFileLinkInsidePatternFolder_IsRead`.
+
+**Pattern folder that is a link is read**: Verifies that with `ip` a folder link to `outside/ip`,
+the pattern `ip/**/*.vhd` documents the entity in it without an error.
+This scenario is tested by `VhdlGenerator_Parse_SourceFolderIsLink_ReadsSources`.
+
+**Link loop below a source folder**: Verifies that with `src/loop` linking back to `src`, the
+pattern `src/**/*.vhd` parses each of the two files once, writes a warning naming the loop, and
+writes no error.
+This scenario is tested by `VhdlGenerator_Parse_LinkLoopBelowSourceFolder_ParsesEachFileOnce`.
+
+**Source with a second hard link is read**: Verifies that `src/h.vhd`, a hard link to a file
+outside `src`, is read and documented without an error.
+This scenario is tested by `VhdlGenerator_Parse_SourceWithSecondHardLink_IsRead`.

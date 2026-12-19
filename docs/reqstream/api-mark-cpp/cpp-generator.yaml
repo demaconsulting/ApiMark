@@ -334,6 +334,19 @@ sections:
               - CppGenerator_Generate_ApiHeaderPatterns_ExcludePattern_ExcludesMatchingFiles
               - CppGenerator_Generate_ApiHeaderPatterns_ReInclude_GitignoreSemantics_IncludesReIncludedHeader
               - CppGenerator_Generate_ApiHeaderPatterns_ExcludeWithoutReInclude_ExcludesHeader
+              - CppGenerator_Generate_TrailingDoubleStarPattern_IgnoresNonHeaderFiles
+          - id: ApiMarkCpp-CppGenerator-SearchIncludeFoldersWithoutFollowingFoundLinks
+            title: >-
+              CppGenerator shall, when ApiHeaderPatterns is empty, document the headers below each include
+              folder once, searching an include folder that is itself a symbolic link or junction but not
+              the links to folders found below it, and shall write a warning naming each link not searched.
+            justification: |
+              A link loop below an include folder must not hang a run or document a header twice, and a link
+              to a folder elsewhere must not pull headers that are not part of the library into its reference.
+              Include folders are named explicitly, so one that is a link (for example to a vendored SDK) is
+              searched.
+            tests:
+              - CppGenerator_Generate_IncludeFolderWithLinkLoop_DocumentsEachHeaderOnce
           - id: ApiMarkCpp-CppGenerator-SupportAbsoluteHeaderPatterns
             title: >-
               CppGenerator shall support absolute ApiHeaderPatterns glob patterns

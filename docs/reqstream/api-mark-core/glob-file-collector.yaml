@@ -6,17 +6,22 @@ sections:
       - title: GlobFileCollector Requirements
         requirements:
           - id: ApiMarkCore-GlobFileCollector-CollectFilesViaGlobPatterns
-            title: GlobFileCollector shall collect files from the filesystem using an ordered list of glob patterns, returning a sorted deduplicated list of absolute file paths.
+            title: GlobFileCollector shall collect files from the filesystem using an ordered list of glob patterns, returning a deduplicated list of absolute file paths, each named as stored on disk, in ordinal order of their forward-slash form.
             justification: |
               ApiMark language generators (C++ and VHDL) need a single reusable
               utility to discover source files based on caller-supplied glob patterns
-              without duplicating pattern-evaluation logic across generators.
+              without duplicating pattern-evaluation logic across generators. A
+              forward-slash ordinal order gives the same file order, and so the same
+              output, on every operating system.
             children:
-              - FileSystemGlobbing-Matcher-MatchIncludePatterns
+              - FileScope-Glob-OrderedPatterns
+              - FileScope-Scope-TrustedScope
             tests:
               - GlobFileCollector_Collect_EmptyPatterns_ReturnsEmptyList
               - GlobFileCollector_Collect_RelativeVhdPattern_FindsVhdFiles
+              - GlobFileCollector_Collect_RelativeLiteralFilePath_SelectsExactFile
               - GlobFileCollector_Collect_OverlappingPatterns_ReturnsSortedDeduplicated
+              - GlobFileCollector_Collect_MixedPatterns_ReturnsOrdinalForwardSlashOrder
           - id: ApiMarkCore-GlobFileCollector-SupportAbsolutePatterns
             title: GlobFileCollector shall support absolute path patterns so that callers can discover files outside the current working directory.
             justification: |
@@ -24,32 +29,41 @@ sections:
               filesystem, including paths on different drives or mount points. Absolute
               pattern support gives callers full filesystem reach without requiring a
               working-directory change.
-            tests: [GlobFileCollector_Collect_AbsolutePattern_FindsFiles]
+            tests:
+              - GlobFileCollector_Collect_AbsolutePattern_FindsFiles
+              - GlobFileCollector_Collect_AbsoluteDriveRootPattern_FindsFiles
           - id: ApiMarkCore-GlobFileCollector-InferExtensionsFromBareStar
-            title: GlobFileCollector shall filter results to the configured language extensions when a pattern's final path segment is a bare wildcard (*) with no extension.
+            title: GlobFileCollector shall select only files with the configured language extensions when an include pattern's final path segment is a bare wildcard (* or **), and an exclusion pattern shall remove every file it matches.
             justification: |
-              Users who write patterns like src/** or ** want all files of the relevant
-              language type without needing to enumerate each extension explicitly.
-              Extension inference from a bare * provides a natural default.
+              Users who write patterns like src/* or include/** want all files of the
+              relevant language without enumerating each extension, and never a text
+              file or a file of another language handed to the language parser.
+              Exclusions remove what they name, so a bare-star exclusion removes a whole
+              folder.
             tests:
               - GlobFileCollector_Collect_BareStarWithVhdlExtensions_FiltersToVhdlOnly
+              - GlobFileCollector_Collect_TrailingDoubleStarInclude_SelectsOnlyLanguageFiles
+              - GlobFileCollector_Collect_BareStarExclusion_RemovesFilesOfAnyExtension
           - id: ApiMarkCore-GlobFileCollector-SupportExclusionPatterns
-            title: GlobFileCollector shall remove files matched by exclusion patterns (entries prefixed with !) from the accumulated inclusion result.
+            title: GlobFileCollector shall apply the patterns in order, the last pattern that matches a file deciding whether it is selected, with patterns prefixed with ! excluding.
             justification: |
               Callers need to exclude subsets of files (e.g., test benches, detail
-              headers) from an otherwise broad inclusion pattern. Exclusion support
-              allows this without requiring callers to enumerate every included path.
-            tests: [GlobFileCollector_Collect_ExclusionPattern_RemovesMatchedFiles]
+              headers) from an otherwise broad inclusion pattern, and to bring single
+              files back after a broad exclusion, without enumerating every included
+              path.
             children:
-              - FileSystemGlobbing-Matcher-ApplyExclusionPatterns
+              - FileScope-Glob-OrderedPatterns
+            tests:
+              - GlobFileCollector_Collect_ExclusionPattern_RemovesMatchedFiles
+              - GlobFileCollector_Collect_ExclusionThenInclusion_LastMatchingPatternDecides
           - id: ApiMarkCore-GlobFileCollector-SkipNonExistentRoots
-            title: GlobFileCollector shall return an empty result when a pattern's root directory does not exist, without throwing an exception.
+            title: GlobFileCollector shall return an empty result when a pattern's root directory does not exist, without throwing an exception or writing a message.
             justification: |
               Callers may supply patterns for directories that do not yet exist on the
               current machine (e.g., optional SDK paths). Silent skipping prevents
               spurious failures and allows partial results from other patterns.
             children:
-              - FileSystemGlobbing-Matcher-HandleNonExistentRoot
+              - FileScope-Glob-ReportDiagnostics
             tests:
               - GlobFileCollector_Collect_NonExistentRoot_ReturnsEmptyWithoutThrowing
           - id: ApiMarkCore-GlobFileCollector-SupportLiteralAbsolutePaths
@@ -61,8 +75,10 @@ sections:
             tests:
               - GlobFileCollector_Collect_LiteralAbsoluteFilePath_SelectsExactFile
               - GlobFileCollector_Collect_LiteralAbsoluteExclusionPath_RemovesExactFile
+              - GlobFileCollector_Collect_LiteralAbsoluteFilePath_NonCanonicalPath_NormalizesAndSelectsFile
+              - GlobFileCollector_Collect_LiteralAbsoluteExclusionPath_WrongExtension_IsNoOp
           - id: ApiMarkCore-GlobFileCollector-RejectNullArguments
-            title: GlobFileCollector.Collect shall throw ArgumentNullException when patterns, languageExtensions, or workingDirectory is null.
+            title: GlobFileCollector.Collect shall throw ArgumentNullException when patterns, languageExtensions, workingDirectory, or context is null.
             justification: |
               Null arguments indicate a programming error in the caller. Rejecting them
               immediately with a clear diagnostic prevents a deferred NullReferenceException
@@ -71,3 +87,70 @@ sections:
               - GlobFileCollector_Collect_NullPatterns_ThrowsArgumentNullException
               - GlobFileCollector_Collect_NullLanguageExtensions_ThrowsArgumentNullException
               - GlobFileCollector_Collect_NullWorkingDirectory_ThrowsArgumentNullException
+              - GlobFileCollector_Collect_NullContext_ThrowsArgumentNullException
+          - id: ApiMarkCore-GlobFileCollector-DoNotFollowFoundLinks
+            title: GlobFileCollector shall not search a symbolic link or junction to a folder found while expanding a pattern, shall search each folder once, shall write a warning naming each link not searched, and shall search a link named in the folder part of a pattern.
+            justification: |
+              A link loop under a source folder must not hang a run or select a file
+              twice, and a link to a folder elsewhere must not pull files from outside
+              the folders the user named into the documentation. Naming the link in a
+              pattern is the explicit way to include its files, and the warning tells
+              the user it exists.
+            children:
+              - FileScope-Glob-LoopSafeTraversal
+              - FileScope-Glob-ReportDiagnostics
+            tests:
+              - GlobFileCollector_Collect_LinkLoopBelowPatternFolder_ReturnsEachFileOnceAndWarns
+              - GlobFileCollector_Collect_FolderLinkToOutside_IsNotSearchedAndWarns
+              - GlobFileCollector_Collect_PatternNamesLinkedFolder_SearchesIt
+          - id: ApiMarkCore-GlobFileCollector-IgnoreCaseInWildcardPart
+            title: GlobFileCollector shall match names from the first wildcard of a pattern on ignoring case on every operating system.
+            justification: |
+              A pattern committed to a shared configuration must select the same files
+              on Windows, Linux, and macOS, whatever the case of the file extensions.
+            children:
+              - FileScope-Glob-OrderedPatterns
+            tests:
+              - GlobFileCollector_Collect_WildcardPart_IgnoresCase
+          - id: ApiMarkCore-GlobFileCollector-SupportCharacterWildcards
+            title: GlobFileCollector shall match ? as one character, and [abc], [a-z], and [!abc] as one character of, or not of, a set.
+            justification: |
+              Users select families of files that differ in one character (for example
+              versioned register maps) without listing every name; these are the usual
+              wildcards of gitignore-style patterns.
+            children:
+              - FileScope-Glob-OrderedPatterns
+            tests:
+              - GlobFileCollector_Collect_QuestionMarkAndCharacterClass_MatchOneCharacter
+          - id: ApiMarkCore-GlobFileCollector-CollectBelowFolders
+            title: GlobFileCollector shall collect every file with a language extension below each given folder, taking the folder name literally, searching a folder that is itself a link, and not searching links to folders found below it.
+            justification: |
+              C++ include folders are given without patterns; their names may contain
+              characters that are wildcards in a pattern, and an include folder may be a
+              link (for example to a vendored SDK), while a loop below it must still
+              not hang the run.
+            children:
+              - FileScope-Scope-TrustedScope
+              - FileScope-Glob-LoopSafeTraversal
+            tests:
+              - GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles
+              - GlobFileCollector_CollectBelow_FolderIsLinkWithLoopInside_ReturnsEachFileOnce
+          - id: ApiMarkCore-GlobFileCollector-NamePatternFolders
+            title: GlobFileCollector shall name the existing folders that the include patterns name before their first wildcard, fully qualified and each once.
+            justification: |
+              A generator that reads the selected files allows reads only inside the
+              folders the user pointed at, so a link committed in a source folder cannot
+              make it read a file elsewhere; it needs those folders from the same
+              patterns.
+            tests:
+              - GlobFileCollector_GetPatternFolders_IncludePatterns_ReturnsExistingNamedFolders
+          - id: ApiMarkCore-GlobFileCollector-RejectInvalidPatterns
+            title: GlobFileCollector shall throw ArgumentException naming a pattern that cannot be parsed, before any folder is searched.
+            justification: |
+              A malformed pattern (for example ** inside a name or an unclosed [) would
+              otherwise silently select nothing; reporting it names the mistake so the
+              user can correct it.
+            children:
+              - FileScope-Glob-OrderedPatterns
+            tests:
+              - GlobFileCollector_Collect_InvalidPattern_ThrowsArgumentException

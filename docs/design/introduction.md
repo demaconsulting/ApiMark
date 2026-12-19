@@ -14,11 +14,13 @@ Several OTS items provide library support: Mono.Cecil for the DotNet system, cla
 `clang -ast-dump=json`) for the Cpp system, DemaConsulting.TestResults for the SelfTest
 subsystem, DemaConsulting.HelpCards for the built-in help of the Cli subsystem,
 Antlr4.Runtime.Standard for the Vhdl system (it executes the lexer and parser generated from
-ApiMark's own VHDL grammars, which are local code, not OTS), and
-Microsoft.Extensions.FileSystemGlobbing for glob-based file discovery in ApiMarkCore.
+ApiMark's own VHDL grammars, which are local code, not OTS).
 One Shared Package, DemaConsulting.FileScope (produced by another repository of the same program),
 gives ApiMarkCore and ApiMarkTool link-safe output-folder access: page creation, atomic page list
-writes, checks and deletions in the output folder, path containment, real paths, and scratch folders.
+writes, checks and deletions in the output folder, path containment, real paths, and scratch folders;
+it also expands the C++ and VHDL input patterns in ApiMarkCore without following links to folders it
+finds, reads the VHDL sources of ApiMarkVhdl only inside the folders the patterns name, and holds the
+files ApiMarkCpp creates for clang in a private scratch folder.
 OTS tools (BuildMark,
 CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SonarMark,
 SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and YamlLint) build, test,
@@ -44,7 +46,6 @@ OTS items:
 - **DemaConsulting.HelpCards**: integration and usage design.
 - **Antlr4.Runtime.Standard**: integration and usage design, including the ANTLR4 code generation from
   ApiMark's own VHDL grammars.
-- **Microsoft.Extensions.FileSystemGlobbing**: integration and usage design.
 - **OTS tools**: integration and usage design for each tool of the Toolchain.
 
 Shared Packages:

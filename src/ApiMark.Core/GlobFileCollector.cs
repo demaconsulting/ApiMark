@@ -1,367 +1,407 @@
-// cspell:ignore Metacharacters metacharacter metacharacters
-using Microsoft.Extensions.FileSystemGlobbing;
+using DemaConsulting.FileScope;
 
 namespace ApiMark.Core;
 
-/// <summary>Collects files from the filesystem using gitignore-style glob patterns.</summary>
+/// <summary>Collects source files from the file system with gitignore-style glob patterns.</summary>
 /// <remarks>
-///     Supports absolute and relative patterns, exclusions via <c>!</c> prefixes, and
-///     automatic extension filtering when a pattern's final segment is a bare <c>*</c>.
-///     This utility is shared across all ApiMark language generators that require
-///     flexible, filesystem-based file discovery. All members are stateless and thread-safe.
+///     <para>
+///         Shared by the language generators that select their inputs with patterns (the C++
+///         <c>--api-headers</c> and <c>--includes</c> options and the VHDL <c>--source</c> option), so the
+///         pattern language, the treatment of links, and the order of the files are the same for every
+///         language. The patterns are matched by DemaConsulting.FileScope's glob, walked through a trusted
+///         scope, with these rules:
+///     </para>
+///     <list type="bullet">
+///         <item>Patterns apply in order, a leading <c>!</c> excludes, and the last pattern that matches a
+///         file decides whether it is selected.</item>
+///         <item><c>*</c> matches within one name, <c>**</c> (a whole segment) matches any number of
+///         folders, <c>?</c> matches one character, and <c>[abc]</c>, <c>[a-z]</c>, and <c>[!abc]</c> match
+///         one character of, or not of, a set; braces are literal.</item>
+///         <item>Names from the first wildcard on are compared ignoring case on every operating system; the
+///         folder part before it is opened as a path, so its case follows the operating system.</item>
+///         <item>An include pattern whose last segment is <c>*</c> or <c>**</c> selects only files with a
+///         language extension; an exclusion removes every file it matches.</item>
+///         <item>A symbolic link or junction to a folder found while walking is not entered (each is
+///         reported as a warning), so a link loop cannot hang the walk or select a file twice; a link
+///         named in the folder part of a pattern, or given as a folder to <see cref="CollectBelow"/>, is
+///         used.</item>
+///         <item>A pattern that names nothing (a missing folder or file) selects nothing, silently.</item>
+///     </list>
+///     <para>
+///         All members are stateless and thread-safe; each call creates and disposes its own scope.
+///     </para>
 /// </remarks>
 public static class GlobFileCollector
 {
-    private static readonly char[] GlobMetacharacters = ['*', '?', '[', '{'];
+    /// <summary>The glob options used for every walk: the FileScope defaults, spelled out here.</summary>
+    /// <remarks>
+    ///     Names are compared ignoring case (a committed pattern selects the same files on every operating
+    ///     system), links to folders found while walking are not entered (loop-safe, and a link cannot pull
+    ///     in files from elsewhere), braces are literal, wildcards match names that start with a dot (as
+    ///     they always did), and the depth is not limited.
+    /// </remarks>
+    private static readonly GlobOptions WalkOptions = new()
+    {
+        CaseSensitive = false,
+        FollowLinks = false,
+        Braces = false,
+        DotEntriesLiteralOnly = false,
+        MaxDepth = null,
+    };
 
     /// <summary>
-    ///     Collects files from the filesystem matching the specified glob patterns,
-    ///     filtered to files with extensions in <paramref name="languageExtensions"/>.
+    ///     Collects the files that an ordered list of glob patterns selects, for a language whose files
+    ///     have the given extensions.
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         Each pattern is evaluated directly against the filesystem. Patterns prefixed
-    ///         with <c>!</c> are exclusion patterns — they remove matching files from the
-    ///         accumulated result set. All other patterns are inclusion patterns that add
-    ///         matching files to the result set. Patterns are processed in order: inclusions
-    ///         build the set, then exclusions subtract from it.
+    ///         Relative patterns are resolved against <paramref name="workingDirectory"/>; absolute patterns
+    ///         walk from their own folder part. The last pattern that matches a file decides: an include
+    ///         selects it, a <c>!</c> exclusion removes it, and a later include brings it back. Empty
+    ///         patterns, and a lone <c>!</c>, are skipped.
     ///     </para>
     ///     <para>
-    ///         Relative patterns are resolved against <paramref name="workingDirectory"/>.
-    ///         Absolute patterns determine their own filesystem root from the longest
-    ///         non-glob path prefix; the remainder becomes the glob tail passed to
-    ///         <see cref="Matcher"/>.
+    ///         An include pattern whose last segment is <c>*</c> or <c>**</c> (for example <c>src/*</c> or
+    ///         <c>include/**</c>) selects only files whose extension appears in
+    ///         <paramref name="languageExtensions"/>; any other pattern is taken as written. An absolute
+    ///         pattern without wildcards whose extension is not a language extension is ignored.
     ///     </para>
     ///     <para>
-    ///         When the final path segment of the glob tail is exactly <c>*</c> (a bare
-    ///         wildcard with no extension), results are filtered to files whose extension
-    ///         (case-insensitive) appears in <paramref name="languageExtensions"/>. When the
-    ///         final segment specifies an explicit extension (e.g. <c>*.vhd</c>,
-    ///         <c>**/*.h</c>), all results are taken as-is without additional filtering.
-    ///     </para>
-    ///     <para>
-    ///         When an absolute pattern contains no glob metacharacters it is treated as a
-    ///         literal file path: if the file exists and its extension appears in
-    ///         <paramref name="languageExtensions"/> it is added to or removed from the result
-    ///         set directly, without any directory traversal. Non-existent literal paths and
-    ///         non-existent pattern roots are silently skipped; the method never throws for
-    ///         missing files or directories.
+    ///         A symbolic link or junction to a folder found while walking is not entered, and one
+    ///         <c>Warning:</c> line per link is written to <paramref name="context"/> through
+    ///         <see cref="IContext.WriteLine"/>; folders that cannot be read, folders reached twice, and
+    ///         entries that are refused are reported the same way. A missing folder or file selects
+    ///         nothing, without a message. Reads the file system; writes nothing.
     ///     </para>
     /// </remarks>
     /// <param name="patterns">
-    ///     Ordered list of glob patterns. Entries prefixed with <c>!</c> are exclusion patterns.
-    ///     Relative patterns are resolved against <paramref name="workingDirectory"/>.
+    ///     Ordered glob patterns; entries prefixed with <c>!</c> exclude. Must not be null; leading and
+    ///     trailing white space of each entry is ignored.
     /// </param>
     /// <param name="languageExtensions">
-    ///     File extensions — including the leading dot (e.g. <c>.vhd</c>, <c>.h</c>) — used
-    ///     to filter results when a pattern's final segment is a bare <c>*</c>.
+    ///     The extensions of the language's files, with the leading dot (e.g. <c>.vhd</c>, <c>.h</c>),
+    ///     compared ignoring case. Must not be null.
     /// </param>
     /// <param name="workingDirectory">
-    ///     Absolute path used as the root for relative patterns. Must be an absolute path.
+    ///     The fully qualified folder relative patterns are resolved against. Must not be null.
     /// </param>
+    /// <param name="context">Receives the warnings of the walk. Must not be null.</param>
     /// <returns>
-    ///     Sorted, deduplicated list of absolute file paths that match the accumulated
-    ///     inclusion patterns and are not removed by any exclusion pattern.
+    ///     The fully qualified paths of the selected files, each once, every existing name in its on-disk
+    ///     case, sorted by ordinal comparison of their forward-slash form, so the order is the same on
+    ///     every operating system.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     ///     Thrown when <paramref name="patterns"/>, <paramref name="languageExtensions"/>,
-    ///     or <paramref name="workingDirectory"/> is null. Empty collections and an empty
-    ///     working directory string are valid; null references are not.
+    ///     <paramref name="workingDirectory"/>, <paramref name="context"/>, or a pattern is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when a pattern cannot be parsed (for example <c>**</c> inside a name, an unclosed
+    ///     <c>[</c>, or a drive-relative <c>C:foo.h</c>), with a message that names the pattern, or when
+    ///     <paramref name="workingDirectory"/> is not fully qualified while a pattern is given; the caller
+    ///     reports it to the user, who corrects the pattern.
     /// </exception>
     public static IReadOnlyList<string> Collect(
         IEnumerable<string> patterns,
         IEnumerable<string> languageExtensions,
-        string workingDirectory)
+        string workingDirectory,
+        IContext context)
     {
         // Guard against null arguments — empty patterns and extensions are valid
-        // but null references indicate a programming error in the caller
         ArgumentNullException.ThrowIfNull(patterns);
         ArgumentNullException.ThrowIfNull(languageExtensions);
         ArgumentNullException.ThrowIfNull(workingDirectory);
+        ArgumentNullException.ThrowIfNull(context);
 
-        var extensions = new HashSet<string>(languageExtensions, StringComparer.OrdinalIgnoreCase);
+        // Clean the patterns as written and refuse an invalid one before anything is walked, so the
+        // error names the pattern the user wrote rather than an expanded form of it
+        var extensions = languageExtensions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var written = CleanPatterns(patterns, extensions);
+        if (written.Count == 0)
+        {
+            return [];
+        }
 
-        // Ordinal comparison is correct here because every path added to `collected` carries
-        // on-disk casing: glob paths come from Matcher.GetResultsInFullPath (which returns the
-        // real filesystem entry name) and literal paths go through ResolveOnDiskPath (which uses
-        // Directory.GetFiles to obtain the same on-disk name). Two patterns that refer to the
-        // same physical file will therefore produce identical strings, so Ordinal deduplication
-        // is exact on both case-sensitive (Linux) and case-insensitive (Windows/macOS) filesystems.
-        var collected = new HashSet<string>(StringComparer.Ordinal);
+        _ = PatternList.Of(written.Select(p => p.ToString()));
 
+        // Expand the include patterns that end in a bare wildcard into one pattern per extension
+        var expanded = written.SelectMany(p => ExpandForLanguage(p, extensions)).ToList();
+
+        // Walk once through a trusted scope based on the working directory
+        using var scope = Scope.Trusted(workingDirectory);
+        var result = scope.Glob(PatternList.Of(expanded), WalkOptions);
+        ReportDiagnostics(result, workingDirectory, context);
+        return OrderFiles(result.Matches.Select(m => m.FullPath));
+    }
+
+    /// <summary>
+    ///     Collects every file with a language extension below each of the given folders.
+    /// </summary>
+    /// <remarks>
+    ///     Used for include folders given without patterns (C++ <c>--includes</c>). Each folder is the base
+    ///     of its own walk, so its name is taken literally even when it contains <c>[</c>, <c>*</c>, or
+    ///     <c>?</c>, and a folder that is itself a symbolic link or junction is entered. Below it, the walk
+    ///     follows the rules of <see cref="Collect"/>: links to folders are not entered and each is reported
+    ///     as a <c>Warning:</c> line through <see cref="IContext.WriteLine"/>. A missing folder selects
+    ///     nothing (callers check existence first when that is an error). Reads the file system; writes
+    ///     nothing.
+    /// </remarks>
+    /// <param name="folders">Fully qualified folders to search. Must not be null or contain null.</param>
+    /// <param name="languageExtensions">
+    ///     The extensions of the language's files, with the leading dot, compared ignoring case. Must not
+    ///     be null.
+    /// </param>
+    /// <param name="context">Receives the warnings of the walk. Must not be null.</param>
+    /// <returns>
+    ///     The fully qualified paths of the files found, each once, every existing name in its on-disk case,
+    ///     sorted by ordinal comparison of their forward-slash form.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    ///     Thrown when <paramref name="folders"/>, <paramref name="languageExtensions"/>,
+    ///     <paramref name="context"/>, or a folder is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">Thrown when a folder is not fully qualified.</exception>
+    public static IReadOnlyList<string> CollectBelow(
+        IEnumerable<string> folders,
+        IEnumerable<string> languageExtensions,
+        IContext context)
+    {
+        // Guard against null arguments
+        ArgumentNullException.ThrowIfNull(folders);
+        ArgumentNullException.ThrowIfNull(languageExtensions);
+        ArgumentNullException.ThrowIfNull(context);
+
+        // One pattern per extension selects the language files at any depth below the base folder
+        var extensions = languageExtensions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (extensions.Count == 0)
+        {
+            return [];
+        }
+
+        var patterns = PatternList.Of(extensions.Select(ext => "**/*" + ext));
+
+        // Walk each folder from itself as the base, so its name is never read as a pattern
+        var files = new List<string>();
+        foreach (var folder in folders)
+        {
+            if (folder is null)
+            {
+                throw new ArgumentNullException(nameof(folders), "A folder is null.");
+            }
+
+            using var scope = Scope.Trusted(folder);
+            var result = scope.Glob(patterns, WalkOptions);
+            ReportDiagnostics(result, folder, context);
+            files.AddRange(result.Matches.Select(m => m.FullPath));
+        }
+
+        return OrderFiles(files);
+    }
+
+    /// <summary>
+    ///     Returns the existing folders that the include patterns name before their first wildcard.
+    /// </summary>
+    /// <remarks>
+    ///     These are the folders a user pointed at: for <c>src/**/*.vhd</c> the folder <c>src</c>, for a
+    ///     pattern without wildcards the folder of the file it names, and for <c>**/*.vhd</c> the working
+    ///     directory itself. A caller that reads the selected files can allow reads only inside these
+    ///     folders, so a link that points elsewhere is not read. Exclusions, empty patterns, and folders
+    ///     that do not exist are left out. Reads only whether each folder exists.
+    /// </remarks>
+    /// <param name="patterns">The patterns, as given to <see cref="Collect"/>. Must not be null.</param>
+    /// <param name="workingDirectory">
+    ///     The fully qualified folder relative patterns are resolved against. Must not be null.
+    /// </param>
+    /// <returns>
+    ///     The fully qualified folders, in the order their patterns are given, each once (ordinal
+    ///     comparison).
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    ///     Thrown when <paramref name="patterns"/>, <paramref name="workingDirectory"/>, or a pattern is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">Thrown when a pattern cannot be parsed, naming the pattern.</exception>
+    public static IReadOnlyList<string> GetPatternFolders(IEnumerable<string> patterns, string workingDirectory)
+    {
+        // Guard against null arguments
+        ArgumentNullException.ThrowIfNull(patterns);
+        ArgumentNullException.ThrowIfNull(workingDirectory);
+
+        var folders = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pattern in CleanPatterns(patterns, extensions: null).Where(p => !p.IsExclusion))
+        {
+            // The literal base is the folder part before the first wildcard, in forward-slash form
+            var literalBase = GlobPattern.Parse(pattern.Body).LiteralBase;
+            var folder = Path.IsPathRooted(literalBase)
+                ? Path.GetFullPath(literalBase)
+                : Path.GetFullPath(Path.Join(workingDirectory, literalBase));
+            if (Directory.Exists(folder) && seen.Add(folder))
+            {
+                folders.Add(folder);
+            }
+        }
+
+        return folders;
+    }
+
+    /// <summary>
+    ///     Trims the patterns, skips the empty ones, and drops an absolute wildcard-free pattern whose
+    ///     extension is not a language extension.
+    /// </summary>
+    /// <remarks>
+    ///     A pattern such as <c>C:/sdk/readme.txt</c> cannot name a source file of the language, so it is
+    ///     ignored rather than passed on to the parser of the language.
+    /// </remarks>
+    /// <param name="patterns">The patterns as given. Must not contain null.</param>
+    /// <param name="extensions">The language extensions, or <see langword="null"/> to keep every pattern.</param>
+    /// <returns>The cleaned patterns, in order.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when a pattern is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when a pattern cannot be parsed, naming the pattern.</exception>
+    private static List<CleanPattern> CleanPatterns(IEnumerable<string> patterns, IReadOnlyCollection<string>? extensions)
+    {
+        var cleaned = new List<CleanPattern>();
         foreach (var pattern in patterns)
         {
-            ProcessPattern(pattern, workingDirectory, extensions, collected);
-        }
-
-        return collected.OrderBy(f => f, StringComparer.Ordinal).ToList();
-    }
-
-    /// <summary>
-    ///     Processes a single glob pattern (inclusion or exclusion), updating
-    ///     <paramref name="collected"/> in place with the matching files.
-    /// </summary>
-    /// <param name="pattern">The raw pattern, possibly prefixed with <c>!</c> for exclusion.</param>
-    /// <param name="workingDirectory">Absolute path used as the root for relative patterns.</param>
-    /// <param name="extensions">Extensions used to filter bare-star matches and literal paths.</param>
-    /// <param name="collected">The mutable set of collected file paths to update in-place.</param>
-    private static void ProcessPattern(
-        string pattern,
-        string workingDirectory,
-        HashSet<string> extensions,
-        HashSet<string> collected)
-    {
-        // Parse the exclusion prefix and trim the pattern body
-        var isExclusion = pattern.StartsWith('!');
-        var patternBody = isExclusion ? pattern.Substring(1).Trim() : pattern.Trim();
-
-        if (patternBody.Length == 0)
-        {
-            return;
-        }
-
-        // Determine the filesystem root and the glob tail for this pattern
-        var (root, globTail) = ParsePattern(patternBody, workingDirectory);
-
-        if (globTail.Length == 0)
-        {
-            // No glob portion — root is a literal path
-            ProcessLiteralPattern(root, extensions, collected, isExclusion);
-            return;
-        }
-
-        if (!Directory.Exists(root))
-        {
-            return;
-        }
-
-        ProcessGlobPattern(root, globTail, extensions, collected, isExclusion);
-    }
-
-    /// <summary>
-    ///     Resolves a literal (non-glob) absolute pattern root, adding or removing it from
-    ///     <paramref name="collected"/> when its extension matches <paramref name="extensions"/>.
-    /// </summary>
-    /// <param name="root">The literal absolute file path.</param>
-    /// <param name="extensions">Extensions used to filter the literal path.</param>
-    /// <param name="collected">The mutable set of collected file paths to update in-place.</param>
-    /// <param name="isExclusion">When <see langword="true"/>, removes the resolved path instead of adding it.</param>
-    private static void ProcessLiteralPattern(
-        string root,
-        HashSet<string> extensions,
-        HashSet<string> collected,
-        bool isExclusion)
-    {
-        // Resolve on-disk casing so the path key is consistent with paths returned by
-        // Matcher.GetResultsInFullPath
-        if (!extensions.Contains(Path.GetExtension(root)))
-        {
-            return;
-        }
-
-        var onDisk = ResolveOnDiskPath(root);
-        if (onDisk != null)
-        {
-            AccumulateResults(collected, [onDisk], isExclusion);
-        }
-    }
-
-    /// <summary>
-    ///     Runs the glob matcher for a pattern that has a non-empty glob tail, adding or
-    ///     removing the matching files from <paramref name="collected"/>.
-    /// </summary>
-    /// <param name="root">The resolved, existing filesystem root directory.</param>
-    /// <param name="globTail">The glob tail to pass to <see cref="Matcher"/>.</param>
-    /// <param name="extensions">Extensions used to filter bare-star matches.</param>
-    /// <param name="collected">The mutable set of collected file paths to update in-place.</param>
-    /// <param name="isExclusion">When <see langword="true"/>, removes the matched files instead of adding them.</param>
-    private static void ProcessGlobPattern(
-        string root,
-        string globTail,
-        HashSet<string> extensions,
-        HashSet<string> collected,
-        bool isExclusion)
-    {
-        // Determine whether extension inference is needed (bare-star final segment)
-        var needsExtensionFilter = HasBareStarFinalSegment(globTail);
-
-        // Run the glob matcher against the resolved filesystem root
-        var matcher = new Matcher(StringComparison.OrdinalIgnoreCase);
-        matcher.AddInclude(globTail.Replace('\\', '/'));
-        var results = matcher.GetResultsInFullPath(root);
-
-        // Apply language-extension filter when the final segment is a bare wildcard
-        if (needsExtensionFilter)
-        {
-            results = results.Where(f => extensions.Contains(Path.GetExtension(f)));
-        }
-
-        // Accumulate: include patterns add files; exclusion patterns remove them
-        AccumulateResults(collected, results, isExclusion);
-    }
-
-    /// <summary>
-    ///     Adds or removes the fully-qualified paths from <paramref name="results"/> in
-    ///     <paramref name="collected"/> depending on whether the originating pattern was
-    ///     an exclusion.
-    /// </summary>
-    /// <param name="collected">The mutable set of collected file paths to update in-place.</param>
-    /// <param name="results">Glob result paths to incorporate or remove.</param>
-    /// <param name="isExclusion">
-    ///     When <see langword="true"/>, each matching file is removed from
-    ///     <paramref name="collected"/>; when <see langword="false"/>, it is added.
-    /// </param>
-    private static void AccumulateResults(HashSet<string> collected, IEnumerable<string> results, bool isExclusion)
-    {
-        if (isExclusion)
-        {
-            foreach (var file in results)
+            if (pattern is null)
             {
-                collected.Remove(Path.GetFullPath(file));
+                throw new ArgumentNullException(nameof(patterns), "A pattern is null.");
             }
-        }
-        else
-        {
-            foreach (var file in results)
+
+            // Split off the exclusion mark and skip what is empty after it
+            var trimmed = pattern.Trim();
+            var isExclusion = trimmed.StartsWith('!');
+            var body = isExclusion ? trimmed[1..].Trim() : trimmed;
+            if (body.Length == 0)
             {
-                collected.Add(Path.GetFullPath(file));
+                continue;
+            }
+
+            // Ignore an absolute file path of another language
+            if (extensions is not null &&
+                Path.IsPathFullyQualified(body) &&
+                !GlobPattern.Parse(body).HasWildcard &&
+                !extensions.Contains(Path.GetExtension(body), StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            cleaned.Add(new CleanPattern(body, isExclusion));
+        }
+
+        return cleaned;
+    }
+
+    /// <summary>
+    ///     Expands an include pattern whose last segment is a bare <c>*</c> or <c>**</c> into one pattern
+    ///     per language extension; returns any other pattern unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     <c>src/*</c> becomes <c>src/*.h</c>, <c>src/*.hpp</c>, …; <c>include/**</c> becomes
+    ///     <c>include/**/*.h</c>, …, so "everything in this folder" means every file of the language and
+    ///     never a text file or a source file of another language.
+    /// </remarks>
+    /// <param name="pattern">The cleaned pattern.</param>
+    /// <param name="extensions">The language extensions.</param>
+    /// <returns>The patterns to match, as <see cref="PatternList"/> text.</returns>
+    private static IEnumerable<string> ExpandForLanguage(CleanPattern pattern, IReadOnlyList<string> extensions)
+    {
+        // Exclusions and patterns with an explicit last segment are matched as written
+        var lastSegment = GetLastSegment(pattern.Body);
+        if (pattern.IsExclusion || lastSegment is not ("*" or "**"))
+        {
+            return [pattern.ToString()];
+        }
+
+        // "*" keeps its folder and gains the extension; "**" gains a "*.ext" segment below it
+        return lastSegment == "*"
+            ? extensions.Select(ext => pattern.Body + ext)
+            : extensions.Select(ext => pattern.Body + "/*" + ext);
+    }
+
+    /// <summary>Returns the last segment of a pattern, splitting on <c>/</c> and, on Windows, <c>\</c>.</summary>
+    /// <param name="body">The pattern without its exclusion mark.</param>
+    /// <returns>The text after the last separator, or the whole pattern when it has none.</returns>
+    private static string GetLastSegment(string body)
+    {
+        var lastSeparator = Path.DirectorySeparatorChar == '\\'
+            ? body.LastIndexOfAny(['/', '\\'])
+            : body.LastIndexOf('/');
+        return body[(lastSeparator + 1)..];
+    }
+
+    /// <summary>
+    ///     Writes one <c>Warning:</c> line for each thing the walk could not do, ignoring patterns that
+    ///     matched nothing.
+    /// </summary>
+    /// <remarks>
+    ///     A link not entered gets a message of its own that tells the user how to include its files; the
+    ///     other kinds (a folder reached twice, a folder that cannot be read, an entry refused, a depth
+    ///     limit) use FileScope's message. A pattern or literal path without a match is not reported,
+    ///     because optional folders are common in shared configurations. Each message is written once.
+    /// </remarks>
+    /// <param name="result">The outcome of the walk.</param>
+    /// <param name="baseDirectory">The base folder of the walk, to turn relative diagnostic paths into full paths.</param>
+    /// <param name="context">Receives the warnings.</param>
+    private static void ReportDiagnostics(GlobResult result, string baseDirectory, IContext context)
+    {
+        var written = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var diagnostic in result.Diagnostics.Where(d => d.Kind is not (PathDiagnosticKind.NoMatch or PathDiagnosticKind.MissingLiteral)))
+        {
+            var message = diagnostic.Kind == PathDiagnosticKind.LinkNotEntered
+                ? $"Warning: the folder link '{ToFullPath(diagnostic.Path, baseDirectory)}' was not searched: links " +
+                  "found while expanding file patterns are not followed. To include its files, name the folder " +
+                  "itself (in a pattern before its first wildcard, or as an include folder)."
+                : $"Warning: {diagnostic.Message}";
+            if (written.Add(message))
+            {
+                context.WriteLine(message);
             }
         }
     }
 
-    /// <summary>
-    ///     Resolves the on-disk path for a literal file path, correcting the casing to
-    ///     match the actual filesystem entry.
-    /// </summary>
-    /// <remarks>
-    ///     On case-insensitive filesystems (Windows, macOS) the caller-supplied casing may
-    ///     differ from the entry stored on disk. Using
-    ///     <see cref="Directory.GetFiles(string, string)"/> asks the OS to resolve the real
-    ///     name, producing a path whose casing is consistent with the paths returned by
-    ///     <see cref="Matcher.GetResultsInFullPath"/>. On case-sensitive filesystems (Linux)
-    ///     this is equivalent to a guarded existence check with exact case.
-    /// </remarks>
-    /// <param name="literalPath">The caller-supplied absolute file path to resolve.</param>
-    /// <returns>
-    ///     The absolute path with on-disk casing when the file exists;
-    ///     <see langword="null"/> when the file does not exist or the path is malformed.
-    /// </returns>
-    private static string? ResolveOnDiskPath(string literalPath)
-    {
-        var directory = Path.GetDirectoryName(literalPath);
-        var fileName = Path.GetFileName(literalPath);
-        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(fileName))
-        {
-            return null;
-        }
-
-        if (!Directory.Exists(directory))
-        {
-            return null;
-        }
-
-        var matches = Directory.GetFiles(directory, fileName);
-        return matches.Length > 0 ? matches[0] : null;
-    }
-
-    /// <remarks>
-    ///     The final segment is determined by splitting the glob tail on both forward and
-    ///     backward slashes. A segment of <c>**</c> or <c>*.ext</c> does not trigger
-    ///     extension inference; only the bare single-star <c>*</c> does.
-    /// </remarks>
-    /// <param name="globTail">The glob tail string to inspect (may use any directory separator).</param>
-    /// <returns><see langword="true"/> when the final path segment is exactly <c>*</c>.</returns>
-    private static bool HasBareStarFinalSegment(string globTail)
-    {
-        // Split on both separators to find the final path segment
-        var lastSeparator = globTail.LastIndexOfAny(['/', '\\']);
-        var lastSegment = lastSeparator >= 0
-            ? globTail.Substring(lastSeparator + 1)
-            : globTail;
-        return lastSegment == "*";
-    }
+    /// <summary>Turns the path of a diagnostic into a full native path.</summary>
+    /// <param name="diagnosticPath">The forward-slash path relative to the base folder, or a full path.</param>
+    /// <param name="baseDirectory">The base folder of the walk.</param>
+    /// <returns>The fully qualified path with native separators.</returns>
+    private static string ToFullPath(string diagnosticPath, string baseDirectory) =>
+        Path.GetFullPath(Path.IsPathFullyQualified(diagnosticPath)
+            ? diagnosticPath
+            : Path.Join(baseDirectory, diagnosticPath));
 
     /// <summary>
-    ///     Splits a pattern body into a filesystem root and a glob tail to pass to
-    ///     <see cref="Matcher"/>.
+    ///     Normalizes the matched paths to their on-disk case, removes duplicates, and sorts them by the
+    ///     ordinal order of their forward-slash form.
     /// </summary>
     /// <remarks>
-    ///     For fully-qualified absolute patterns the root is the longest non-glob path prefix —
-    ///     segments are included until the first one containing a glob metacharacter (<c>*</c>,
-    ///     <c>?</c>, <c>[</c>, <c>{</c>). The remainder from the last directory separator
-    ///     before the first glob metacharacter to the end is the glob tail.
-    ///     For all other patterns (relative, or rooted-but-not-fully-qualified such as
-    ///     <c>C:foo.h</c> or <c>\foo.h</c> on Windows) the root is <paramref name="workingDirectory"/>
-    ///     and the entire pattern body is the glob tail, so they resolve against the working directory.
+    ///     FileScope returns the folder part of a match as the pattern spelled it, so two patterns that
+    ///     spell one folder in different case would otherwise yield two strings for one file. Sorting the
+    ///     forward-slash form gives the same order on every operating system.
     /// </remarks>
-    /// <param name="patternBody">The pattern with any leading <c>!</c> prefix already stripped.</param>
-    /// <param name="workingDirectory">Absolute path used as the root for relative patterns.</param>
-    /// <returns>
-    ///     A tuple of (root, globTail) where root is an absolute filesystem path and
-    ///     globTail is the pattern string to pass to <see cref="Matcher"/>.
-    /// </returns>
-    private static (string Root, string GlobTail) ParsePattern(string patternBody, string workingDirectory)
+    /// <param name="fullPaths">The full paths of the matches.</param>
+    /// <returns>The ordered, distinct, normalized paths.</returns>
+    private static List<string> OrderFiles(IEnumerable<string> fullPaths)
     {
-        if (Path.IsPathFullyQualified(patternBody))
-        {
-            // Normalize backslashes to forward slashes for uniform metacharacter scanning
-            return SplitAbsolutePattern(patternBody.Replace('\\', '/'));
-        }
-
-        // Relative or rooted-but-not-fully-qualified pattern — resolve against workingDirectory
-        return (workingDirectory, patternBody);
+        var directoryEntryCache = new Dictionary<string, string[]>(PathHelpers.Comparer);
+        return fullPaths
+            .Select(path => PathHelpers.NormalizeCase(Path.GetFullPath(path), directoryEntryCache))
+            .Distinct(PathHelpers.Comparer)
+            .OrderBy(ToForwardSlashes, StringComparer.Ordinal)
+            .ToList();
     }
 
-    /// <summary>
-    ///     Splits a normalized (forward-slash) absolute pattern into a static root prefix
-    ///     and a glob tail by locating the first glob metacharacter.
-    /// </summary>
-    /// <remarks>
-    ///     The root is everything up to (but not including) the last <c>/</c> before the
-    ///     first glob metacharacter. The tail is everything after that separator. When
-    ///     there is no <c>/</c> before the first glob, the root is empty and the tail is
-    ///     the entire pattern. A leading <c>/</c> at position zero is preserved as the
-    ///     root for Unix absolute paths such as <c>/opt/sdk/include/**/*.h</c>. The
-    ///     trailing slash of a Windows drive root (<c>C:/</c>) is likewise preserved so
-    ///     that <c>C:/*.vhd</c> resolves to the drive root rather than the
-    ///     drive-relative path <c>C:</c>.
-    /// </remarks>
-    /// <param name="normalizedPattern">
-    ///     Absolute pattern with all backslashes replaced by forward slashes.
-    /// </param>
-    /// <returns>
-    ///     A (root, globTail) tuple where root is the longest static directory prefix and
-    ///     globTail is the portion to pass to <see cref="Matcher.AddInclude"/>.
-    /// </returns>
-    private static (string Root, string GlobTail) SplitAbsolutePattern(string normalizedPattern)
+    /// <summary>Returns a path with the Windows separator replaced by <c>/</c>; unchanged elsewhere.</summary>
+    /// <param name="path">A native path.</param>
+    /// <returns>The forward-slash form used as the sort key.</returns>
+    private static string ToForwardSlashes(string path) =>
+        Path.DirectorySeparatorChar == '\\' ? path.Replace('\\', '/') : path;
+
+    /// <summary>One cleaned pattern: its text without the exclusion mark, and whether it excludes.</summary>
+    /// <param name="Body">The pattern text, trimmed, without a leading <c>!</c>; never empty.</param>
+    /// <param name="IsExclusion">Whether the pattern was written with a leading <c>!</c>.</param>
+    private readonly record struct CleanPattern(string Body, bool IsExclusion)
     {
-        // Find the index of the first glob metacharacter in the pattern
-        var firstGlob = normalizedPattern.IndexOfAny(GlobMetacharacters);
-
-        if (firstGlob < 0)
-        {
-            // No glob metacharacters — the entire pattern is a static path; nothing to glob
-            return (normalizedPattern, string.Empty);
-        }
-
-        // Locate the last '/' strictly before the first glob metacharacter
-        var prefix = normalizedPattern.Substring(0, firstGlob);
-        var lastSlash = prefix.LastIndexOf('/');
-
-        if (lastSlash < 0)
-        {
-            // No separator precedes the first glob — cannot derive a static root
-            return (string.Empty, normalizedPattern);
-        }
-
-        // Preserve the trailing slash when the slash is a filesystem root boundary:
-        //   lastSlash == 0 → Unix absolute root '/'  (e.g. "/*.vhd" → root "/")
-        //   lastSlash == 2 && [1] == ':' → Windows drive root 'C:/' (e.g. "C:/*.vhd" → root "C:/")
-        // Without the slash the result would be "" or "C:" — both are drive-relative, not absolute.
-        var isRootBoundary = lastSlash == 0 || (lastSlash == 2 && normalizedPattern[1] == ':');
-        var root = isRootBoundary ? normalizedPattern.Substring(0, lastSlash + 1) : normalizedPattern.Substring(0, lastSlash);
-        var tail = normalizedPattern.Substring(lastSlash + 1);
-
-        return (root, tail);
+        /// <summary>Returns the pattern as <see cref="PatternList"/> text, with its exclusion mark.</summary>
+        /// <returns>The pattern text.</returns>
+        public override string ToString() => IsExclusion ? "!" + Body : Body;
     }
 }

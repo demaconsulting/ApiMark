@@ -68,7 +68,9 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <remarks>
     ///     Execution steps:
     ///     <list type="number">
-    ///       <item>Enumerate candidate header files under each <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry.</item>
+    ///       <item>Enumerate candidate header files under each <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry,
+    ///         or those selected by <see cref="CppGeneratorOptions.ApiHeaderPatterns"/>, writing a warning for each
+    ///         folder link that is not searched.</item>
     ///       <item>Run clang with <c>-ast-dump=json</c> on all candidate headers via <see cref="ClangAstParser"/>.</item>
     ///       <item>Log any clang diagnostic errors from system headers via the context output channel.</item>
     ///       <item>Walk the parsed namespaces, applying the deprecated filter.</item>
@@ -85,6 +87,10 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     /// <exception cref="DirectoryNotFoundException">
     ///     Thrown when <see cref="CppGeneratorOptions.ApiHeaderPatterns"/> is empty and a
     ///     path in <see cref="CppGeneratorOptions.PublicIncludeRoots"/> does not exist on disk.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when a pattern in <see cref="CppGeneratorOptions.ApiHeaderPatterns"/> cannot be parsed;
+    ///     the message names the pattern.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when clang cannot be located or exits with an error and produces no JSON output.
@@ -117,7 +123,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
         var normalizedOptions = _options.WithPublicIncludeRoots(normalizedRoots);
 
         // Collect candidate header files from all configured public include roots
-        var headerFiles = CollectHeaderFiles(normalizedOptions);
+        var headerFiles = CollectHeaderFiles(normalizedOptions, context);
 
         // Run clang -ast-dump=json on all headers and parse the resulting AST
         var result = ClangAstParser.Parse(headerFiles, normalizedOptions);
@@ -221,56 +227,51 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///     a sorted, deduplicated list ready for clang processing.
     /// </summary>
     /// <returns>
-    ///     A sorted, deduplicated list of absolute header file paths with recognized C++
-    ///     header extensions (<c>.h</c>, <c>.hpp</c>, <c>.hxx</c>, <c>.h++</c>) selected
-    ///     by the configured pattern list.
+    ///     A sorted, deduplicated list of absolute header file paths selected by the configured
+    ///     include folders or pattern list; in the default mode, and for patterns ending in
+    ///     <c>*</c> or <c>**</c>, only files with recognized C++ header extensions (<c>.h</c>,
+    ///     <c>.hpp</c>, <c>.hxx</c>, <c>.h++</c>).
     /// </returns>
     /// <remarks>
     ///     <para>
     ///         When <see cref="CppGeneratorOptions.ApiHeaderPatterns"/> is empty, each
     ///         <see cref="CppGeneratorOptions.PublicIncludeRoots"/> entry is validated to
-    ///         exist and a <c>**/*</c> pattern is synthesized for it. The bare-star final
-    ///         segment triggers extension inference in <see cref="GlobFileCollector"/>,
-    ///         which restricts results to files with recognized C++ header extensions.
-    ///         <paramref name="options"/> is expected to already carry normalized
-    ///         (on-disk-cased) roots produced by <see cref="PathHelpers.NormalizeCaseDirectory"/>,
-    ///         each already ending with exactly one directory separator and fully qualified —
-    ///         so this existence check is reliable on a case-sensitive file system even when
-    ///         the caller originally supplied a differently-cased root, and the glob pattern is
-    ///         built by direct string concatenation rather than a second
-    ///         <see cref="Path.GetFullPath(string)"/> call, which would otherwise silently
-    ///         resolve a bare filesystem root (e.g. <c>"C:"</c>, produced by naively trimming
-    ///         <c>"C:\"</c>'s trailing separator) against the current directory instead of the
-    ///         drive root.
+    ///         exist and every header file below it is collected with
+    ///         <see cref="GlobFileCollector.CollectBelow"/>, which takes the folder name literally
+    ///         (a folder named <c>inc[1]</c> is not a pattern), enters a folder that is itself a
+    ///         link, and does not enter links to folders found below it (each is reported as a
+    ///         warning through <paramref name="context"/>), so a link loop cannot hang the run or
+    ///         document a header twice. <paramref name="options"/> is expected to already carry
+    ///         normalized (on-disk-cased), fully qualified roots produced by
+    ///         <see cref="PathHelpers.NormalizeCaseDirectory"/>, so this existence check is reliable
+    ///         on a case-sensitive file system even when the caller originally supplied a
+    ///         differently-cased root.
     ///     </para>
     ///     <para>
-    ///         When patterns are provided, they are forwarded directly to
-    ///         <see cref="GlobFileCollector"/>, which resolves relative patterns against
-    ///         <see cref="CppGeneratorOptions.WorkingDirectory"/> and resolves absolute patterns
-    ///         from their own root prefix.
+    ///         When patterns are provided, they are forwarded to
+    ///         <see cref="GlobFileCollector.Collect"/>, which resolves relative patterns against
+    ///         <see cref="CppGeneratorOptions.WorkingDirectory"/> and walks absolute patterns from
+    ///         their own folder part, with the same link rules.
     ///     </para>
     /// </remarks>
     /// <exception cref="DirectoryNotFoundException">
     ///     Thrown when <see cref="CppGeneratorOptions.ApiHeaderPatterns"/> is empty and a
     ///     configured public include root does not exist on disk.
     /// </exception>
+    /// <exception cref="ArgumentException">Thrown when a header pattern cannot be parsed, naming the pattern.</exception>
     /// <param name="options">
     ///     The generator options to use, with <see cref="CppGeneratorOptions.PublicIncludeRoots"/>
     ///     already normalized to actual on-disk casing by <see cref="Parse"/>.
     /// </param>
-    private static List<string> CollectHeaderFiles(CppGeneratorOptions options)
+    /// <param name="context">Receives the warnings about links that were not searched.</param>
+    private static List<string> CollectHeaderFiles(CppGeneratorOptions options, IContext context)
     {
         var headerExtensions = new[] { ".h", ".hpp", ".hxx", ".h++" };
-        var cwd = Path.GetFullPath(options.WorkingDirectory ?? Directory.GetCurrentDirectory());
-
-        List<string> patterns;
 
         if (options.ApiHeaderPatterns.Count == 0)
         {
-            // Default mode: validate each root exists, then synthesize per-root wildcard patterns.
-            // The bare-star final segment causes GlobFileCollector to filter by language extensions.
-            // Roots already end with a separator (NormalizeCaseDirectory's guarantee), so the
-            // pattern is built by direct concatenation rather than re-deriving the full path.
+            // Default mode: validate each root exists, then collect every header below each root,
+            // with the root as the base of its own walk so its name is never read as a pattern
             var missingRoot = options.PublicIncludeRoots.FirstOrDefault(r => !Directory.Exists(r));
             if (missingRoot is not null)
             {
@@ -278,18 +279,13 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
                     $"Public include root not found: '{missingRoot}'");
             }
 
-            patterns = options.PublicIncludeRoots
-                .Select(r => r + "**/*")
-                .ToList();
-        }
-        else
-        {
-            // Explicit patterns: pass directly to GlobFileCollector, which resolves relative
-            // patterns against cwd and absolute patterns from their own root prefix.
-            patterns = [.. options.ApiHeaderPatterns];
+            return GlobFileCollector.CollectBelow(options.PublicIncludeRoots, headerExtensions, context).ToList();
         }
 
-        return GlobFileCollector.Collect(patterns, headerExtensions, cwd).ToList();
+        // Explicit patterns: relative patterns resolve against the working directory, absolute
+        // patterns walk from their own folder part
+        var cwd = Path.GetFullPath(options.WorkingDirectory ?? Directory.GetCurrentDirectory());
+        return GlobFileCollector.Collect(options.ApiHeaderPatterns, headerExtensions, cwd, context).ToList();
     }
 
     // =========================================================================

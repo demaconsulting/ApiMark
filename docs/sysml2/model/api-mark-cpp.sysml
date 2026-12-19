@@ -8,6 +8,7 @@ package ApiMarkCpp {
     public import ApiMarkCpp_CppTypeLinkResolver::*;
     public import ApiMarkCpp_DocumentationCoverageChecker::*;
     private import OtsDependencies::*;
+    private import SharedPackages::*;
     private import SoftwareItemMetadata::*;
 
 
@@ -33,6 +34,7 @@ package ApiMarkCpp {
         part cppEmitterSingleFile : CppEmitterSingleFile;
         part cppTypeLinkResolver : CppTypeLinkResolver;
         part clang : Clang;
+        part fileScope : FileScope;
         part documentationCoverageChecker : DocumentationCoverageChecker;
     }
 }

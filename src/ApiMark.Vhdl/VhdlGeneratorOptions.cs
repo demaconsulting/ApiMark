@@ -21,16 +21,19 @@ public sealed class VhdlGeneratorOptions
     ///         Absolute patterns determine their own root from the non-glob path prefix.
     ///     </para>
     ///     <para>
-    ///         Patterns whose final segment is a bare <c>*</c> (e.g. <c>**/*</c>,
-    ///         <c>src/*</c>) automatically discover <c>.vhd</c> and <c>.vhdl</c> files.
+    ///         Include patterns whose final segment is a bare <c>*</c> or <c>**</c> (e.g.
+    ///         <c>**/*</c>, <c>src/**</c>) select only <c>.vhd</c> and <c>.vhdl</c> files.
     ///         Patterns with an explicit extension (e.g. <c>**/*.vhd</c>) select only files
     ///         matching that extension.
     ///     </para>
     ///     <para>
-    ///         Entries prefixed with <c>!</c> are exclusion patterns (the <c>!</c> is stripped
-    ///         before glob matching). Inclusion patterns build the result set; exclusion patterns
-    ///         subtract from it. An empty list or a list containing only exclusion patterns
-    ///         produces an error; no output files are written.
+    ///         Entries prefixed with <c>!</c> are exclusion patterns. Patterns apply in order and
+    ///         the last pattern that matches a file decides, so a later include brings an excluded
+    ///         file back. Links to folders found while searching are not entered (see
+    ///         <see cref="ApiMark.Core.GlobFileCollector"/>), and a selected file is read only when its real
+    ///         location is inside a folder that an include pattern names before its first wildcard.
+    ///         An empty list or a list containing only exclusion patterns produces an error; no
+    ///         output files are written.
     ///     </para>
     /// </remarks>
     public IList<string> Sources { get; set; } = new List<string>();

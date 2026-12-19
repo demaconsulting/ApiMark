@@ -2,7 +2,7 @@ package ApiMarkCore_GlobFileCollector {
     private import SoftwareItemMetadata::*;
 
     part def GlobFileCollector {
-        doc /* GlobFileCollector is a stateless utility that discovers source files from glob patterns for filesystem-based generators. */
+        doc /* GlobFileCollector is a stateless utility that discovers source files from ordered gitignore-style glob patterns, and every language file below given folders, for filesystem-based generators, without following links to folders found while searching. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/ApiMark.Core/GlobFileCollector.cs");
@@ -13,6 +13,10 @@ package ApiMarkCore_GlobFileCollector {
         }
     }
 
-    // Matches the include and exclude glob patterns with the Microsoft.Extensions.FileSystemGlobbing matcher
-    dependency GlobFileCollector to OtsDependencies::FileSystemGlobbing;
+    // Expands the ordered include and exclude glob patterns with a loop-safe walk through a trusted scope
+    // that does not enter links to folders it finds, and names the folders the patterns point at
+    dependency GlobFileCollector to SharedPackages::FileScope;
+
+    // Reports the links it did not search as warnings through the output channel
+    dependency GlobFileCollector to ApiMarkCore_IContext::IContext;
 }
