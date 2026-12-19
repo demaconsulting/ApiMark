@@ -490,8 +490,8 @@ tuple.
   `()` is left out (`CrefSignatureClass.Create<TResult>`), matching the identifier-based label, since Roslyn writes no
   parentheses for such a method. Two conversion operators from the same source type therefore get different labels
   (`OperatorsStruct.implicit operator double(OperatorsStruct)` and
-  `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). Angle brackets are escaped when the result is not
-  placed in a code span. Constructor crefs (instance and static) do not use the resolved path. A `P:` or `E:` cref
+  `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). The label is raw, for the code span it is shown
+  in. Constructor crefs (instance and static) do not use the resolved path. A `P:` or `E:` cref
   that resolves to a property or event explicitly implementing an interface member is labeled from metadata the same
   way, `{Type}.{DotNetEmitter.GetMemberDisplayName}` (`ExplicitIndexerClass.IIndexerSource.Item`), because its
   identifier spells the interface in the escaped form (`ApiMark#DotNet#Fixtures#IIndexerSource#Item`); other
@@ -503,7 +503,7 @@ tuple.
   (`ref int[]`, `ref byte*`): the identifier cannot tell `out`, `in`, `ref readonly`, and `ref` apart, and `ref` is the
   general by-reference spelling. `System.Nullable{X}` renders as `X?` at any nesting depth (`List<double?>`, `long?[]`).
   An empty parameter type is how the compiler writes a function pointer (`M:T.Invoke(,System.Int32)`); its signature is
-  not in the identifier, so it is labeled `delegate*` (`FunctionPointerCrefLabel`, escaped as `delegate\*` in prose),
+  not in the identifier, so it is labeled `delegate*` (`FunctionPointerCrefLabel`),
   giving `T.Invoke(delegate*, int)`. A resolved cref to such a method is labeled from metadata like any other method, so
   it shows the full C# function pointer types. The `~Return` suffix that a conversion operator identifier carries
   (`op_Implicit(T)~System.Double`) is split off by `FormatCref` before parsing (`null` when there is no `~`, empty for a
@@ -543,8 +543,8 @@ tuple.
   such as `T65` can repeat (`B<T65>.Go<T65, T66>(T65)`). An arity too large for an
   `int` (`` `2147483648 ``) counts as no arity. A position that is not a plain number
   that fits in an `int` (``` ``-1 ```, `` `+0 ``, `` `99999999999 ``) is not a
-  position at all: it keeps its raw identifier text, with its
-  backticks escaped in prose, rather than borrowing a real position's name.
+  position at all: it keeps its raw identifier text rather than borrowing a
+  real position's name.
   `FormatCrefParameterType` maps `` `i `` to position `i` and ``` ``j ``` to
   position type arity + `j`; `FormatMemberReference` names the method's own type
   arguments from position type arity onward; `FormatCrefOperatorName` names a
@@ -609,47 +609,38 @@ The following are deliberately left unwrapped:
 
 `FormatTypeArity` renders a generic arity marker as angle-bracket
 type-parameter placeholder notation (e.g. the one-type-parameter marker
-becomes `List<T>`). By default the angle brackets are backslash-escaped
-(rendered as `List\<T\>`) because the result is normally embedded directly in
-prose, where an unescaped angle-bracket pair would otherwise be parsed as an
-(invalid) HTML tag by a Markdown renderer. A `bool forCodeSpan` parameter
-(default `false`), threaded through the full call chain `FormatCref` →
-`FormatMemberReference` → `FormatTypeName` → `FormatTypeArity`, switches this
-off and returns the raw, unescaped form instead, because a code span's
-content is rendered literally — the escaping backslash would otherwise
-appear as a stray visible character in the output (rendering as
-`List\<T\>.Add()` instead of the intended `List<T>.Add()`).
+becomes `List<T>`). The whole label chain `FormatCref` →
+`FormatMemberReference` → `FormatTypeName` → `FormatTypeArity` (and the
+parameter, operator, and explicit-interface helpers it calls) returns this raw,
+unescaped form, because a label that `ShouldWrapInCodeSpan` marks for wrapping
+is shown in a code span, whose content is rendered literally — an escaping
+backslash would otherwise appear as a stray visible character (rendering as
+`List\<T\>.Add()` instead of the intended `List<T>.Add()`). A caller that
+writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
+(see *FormatCrefForCell* below).
 
-- `GetInlineReferenceText` passes `forCodeSpan: true` into `FormatCref`,
-  since a type or member cref's result is always subsequently wrapped in a
-  code span (see "Member and type-only cref inline code span wrapping" above)
-  when `ShouldWrapInCodeSpan` is `true`.
-- Each layer of the call chain makes its own locally-correct decision about
-  whether `forCodeSpan` actually applies to the branch it is in, rather than
-  blindly forwarding the caller's request:
-  - `FormatCref`'s type-only (`T:`) branch forwards the caller's
-    `forCodeSpan` value unchanged into `FormatTypeName`, because a type-only
-    cref's result is now always wrapped in a code span by
-    `GetInlineReferenceText`.
-  - `FormatMemberReference`'s constructor (`#ctor`) branch requests the raw
-    type name (`forCodeSpan: true`) and escapes it with the shared
-    `MarkdownText.EscapeInline` rule (see *MarkdownText*), because a
-    constructor cref collapses to the bare type name, which is never wrapped
-    and is written as prose: a name such as `_Builder<T>` becomes
+- `GetInlineReferenceText` wraps a type or member cref's raw label in a code
+  span (see "Member and type-only cref inline code span wrapping" above) when
+  `ShouldWrapInCodeSpan` is `true`.
+- The two results that are never wrapped are escaped where they are made:
+  - `FormatMemberReference`'s constructor (`#ctor`) branch escapes the raw
+    type name with the shared `MarkdownText.EscapeInline` rule (see
+    *MarkdownText*), because a constructor cref collapses to the bare type
+    name, which is written as prose: a name such as `_Builder<T>` becomes
     `\_Builder\<T\>`, not only its angle brackets escaped.
   - `FormatCref`'s fallback branch, for an unresolved (`!:`) or unknown-kind
-    cref, returns the raw text escaped with `MarkdownText.EscapeInline`,
-    because it is never wrapped either: `!:M(delegate*<int, void>)` reads
-    `M(delegate\*\<int, void\>)` instead of turning the `*` into emphasis.
-  - Every other `FormatMemberReference`/`FormatTypeName` branch forwards the
-    caller's `forCodeSpan` value unchanged.
-  - This resolves the chicken-and-egg problem that `FormatCref` cannot know
-    in advance whether a given `M:` cref will turn out to be a constructor
-    (and thus unwrapped) until it is already inside `FormatMemberReference`.
+    cref, returns the raw text escaped with `MarkdownText.EscapeInline`:
+    `!:M(delegate*<int, void>)` reads `M(delegate\*\<int, void\>)` instead of
+    turning the `*` into emphasis.
+- This resolves the chicken-and-egg problem that `FormatCref` cannot know
+  in advance whether a given `M:` cref will turn out to be a constructor
+  (and thus unwrapped) until it is already inside `FormatMemberReference`.
+- The explicit-label branch of `GetInlineReferenceText` calls `FormatCref`
+  only for its `ShouldWrapInCodeSpan` classification and discards the label.
 
 **FormatCrefForCell** (private static): Formats the `cref` of an exception table row as the
-type cell. The cell is prose, so it requests the raw label (`forCodeSpan: true`) and escapes it
-once with `MarkdownText.EscapeInline`; a constructor or unresolved cref, which `FormatCref`
+type cell. The cell is prose, so it escapes the raw label `FormatCref` returns once with
+`MarkdownText.EscapeInline`; a constructor or unresolved cref, which `FormatCref`
 already returns escaped, is used as it is. A type such as `_Fault<T>` reads `\_Fault\<T\>`.
 
 **DedentCode** (private static): Removes common leading whitespace
@@ -811,8 +802,8 @@ degrades to `null`/empty identically to a purely local miss.
   `null`) and no resolver is given to the constructor, so these are not hard
   dependencies. The resolver also feeds the resolved method label through the
   display-only context.
-- **DotNetEmitter** (static display helpers only) — `BuildTypeDisplayName`, `BuildMethodDisplayName`, and
-  `EscapeMarkdownHeading` build the resolved method label, so a cref label and the heading it points at share one
+- **DotNetEmitter** (static display helpers only) — `BuildTypeDisplayName` and `BuildMethodDisplayName` build the
+  resolved method label, so a cref label and the heading it points at share one
   formatter; `GetOperatorSymbol` and `GetConversionOperatorKeywords` name an unresolved operator cref. These are pure
   static functions, the same pattern `CrefTargetResolver` already follows with `BuildMemberId`; no emitter or model
   instance is referenced.

@@ -1769,13 +1769,12 @@ public sealed partial class XmlDocReader
         var cref = element.Attribute("cref")?.Value;
         if (!string.IsNullOrWhiteSpace(cref))
         {
-            // Request the code-span (unescaped) rendering since the result is about to be
-            // wrapped in backticks, where escaped angle brackets would show literal backslashes
-            // — see FormatCref's forCodeSpan parameter. Only the constructor-cref and unresolved
-            // (!:) results ignore this request and return the escaped, prose-safe form internally,
-            // since they are the only cases never wrapped. The context's targets (also present on
-            // a display-only context) let a method cref read like the heading of the method it names.
-            var (text, shouldWrapInCodeSpan) = FormatCref(cref, linkContext?.Targets, forCodeSpan: true);
+            // A label to be wrapped in backticks comes back raw, because escaped angle brackets
+            // would show literal backslashes inside a code span; only the constructor-cref and
+            // unresolved (!:) results, which are never wrapped, come back escaped for prose. The
+            // context's targets (also present on a display-only context) let a method cref read
+            // like the heading of the method it names.
+            var (text, shouldWrapInCodeSpan) = FormatCref(cref, linkContext?.Targets);
             if (!shouldWrapInCodeSpan || text.Length == 0)
             {
                 return text;
@@ -1849,18 +1848,18 @@ public sealed partial class XmlDocReader
     ///     exception table.
     /// </summary>
     /// <remarks>
-    ///     The cell is prose, not a code span, so the label is requested raw and then escaped once
-    ///     with the shared rule (see <see cref="MarkdownText.EscapeInline"/>), so a name such as
-    ///     <c>_Fault</c> or <c>List&lt;T&gt;</c> renders literally. A result that is never wrapped in a
-    ///     code span (a constructor, or an unresolved <c>!:</c> cref) is already escaped by
-    ///     <see cref="FormatCref"/> and is used as it is.
+    ///     The cell is prose, not a code span, so the raw label <see cref="FormatCref"/> returns for a
+    ///     code span is escaped once with the shared rule (see <see cref="MarkdownText.EscapeInline"/>),
+    ///     and a name such as <c>_Fault</c> or <c>List&lt;T&gt;</c> renders literally. A result that is
+    ///     never wrapped in a code span (a constructor, or an unresolved <c>!:</c> cref) is already
+    ///     escaped by <see cref="FormatCref"/> and is used as it is.
     /// </remarks>
     /// <param name="cref">The raw <c>cref</c> attribute value, including its kind prefix.</param>
     /// <param name="targets">Optional <c>cref</c>-target index; see <see cref="FormatCref"/>.</param>
     /// <returns>The escaped display text of the reference.</returns>
     private static string FormatCrefForCell(string cref, CrefTargetResolver? targets)
     {
-        var (text, isCodeLabel) = FormatCref(cref, targets, forCodeSpan: true);
+        var (text, isCodeLabel) = FormatCref(cref, targets);
         return isCodeLabel ? MarkdownText.EscapeInline(text) : text;
     }
 
@@ -1875,24 +1874,19 @@ public sealed partial class XmlDocReader
     ///     <see cref="FormatMemberReference"/>); when <see langword="null"/> or unresolved, the
     ///     label is built from the identifier text alone.
     /// </param>
-    /// <param name="forCodeSpan">
-    ///     When <see langword="true"/>, requests the unescaped, code-span-safe rendering of any
-    ///     generic angle-bracket notation (e.g. <c>List&lt;T&gt;</c> rather than the prose-escaped
-    ///     <c>List\&lt;T\&gt;</c>) for results that will be wrapped in an inline Markdown code span
-    ///     by the caller. This request only takes effect for branches whose <c>ShouldWrapInCodeSpan</c>
-    ///     result is <see langword="true"/> — the constructor branch and an unresolved or unknown-kind
-    ///     cref (<c>!:</c>) are never wrapped, so they always return the prose form, escaped with
-    ///     <see cref="MarkdownText.EscapeInline"/>, regardless of this flag.
-    /// </param>
     /// <returns>
     ///     A concise display name (e.g. <c>ArgumentNullException</c> or <c>Bar.Go()</c>) together with
     ///     <see langword="true"/> unless the cref refers to a constructor — the single source of
     ///     truth <see cref="GetInlineReferenceText"/> uses to decide whether to wrap the text in an
     ///     inline code span. A type-only cref (e.g. <c>ArgumentValidator</c>) is wrapped the same as a
     ///     member reference, so an inline reference always reads as code regardless of whether it
-    ///     targets a type or one of its members.
+    ///     targets a type or one of its members. A name to be wrapped is raw, with unescaped generic
+    ///     angle brackets (<c>List&lt;T&gt;</c>), because a code span shows its content literally; a
+    ///     caller that writes it as prose escapes it once (see <see cref="FormatCrefForCell"/>). The
+    ///     constructor branch and an unresolved or unknown-kind cref (<c>!:</c>) are never wrapped, so
+    ///     they are returned already escaped for prose with <see cref="MarkdownText.EscapeInline"/>.
     /// </returns>
-    private static (string Text, bool ShouldWrapInCodeSpan) FormatCref(string cref, CrefTargetResolver? targets, bool forCodeSpan = false)
+    private static (string Text, bool ShouldWrapInCodeSpan) FormatCref(string cref, CrefTargetResolver? targets)
     {
         var separatorIndex = cref.IndexOf(':');
         var kind = separatorIndex > 0 ? cref[0] : '\0';
@@ -1930,8 +1924,8 @@ public sealed partial class XmlDocReader
 
         return kind switch
         {
-            'T' => (FormatTypeName(memberTarget, forCodeSpan), true),
-            'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMember, forCodeSpan),
+            'T' => (FormatTypeName(memberTarget), true),
+            'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMember),
             // An unresolved (!:) or unknown-kind cref is written as prose, so its raw text is escaped
             _ => (MarkdownText.EscapeInline(target), false),
         };
@@ -1984,24 +1978,20 @@ public sealed partial class XmlDocReader
     ///     the cref names, or <see langword="null"/> when the cref names a constructor, any other member,
     ///     or could not be resolved.
     /// </param>
-    /// <param name="forCodeSpan">
-    ///     See <see cref="FormatCref"/>. Applied only to the member-reference result (the result
-    ///     returned with <see langword="true"/>) — the constructor branch below always returns
-    ///     the escaped, prose-safe form since it is never wrapped in a code span.
-    /// </param>
     /// <returns>
     ///     A concise display string suitable for inline documentation text, together with
     ///     <see langword="true"/> unless <paramref name="kind"/> is <c>M</c> and
     ///     <paramref name="target"/> names a constructor (<c>#ctor</c>), in which case the type name
-    ///     alone is returned with <see langword="false"/>.
+    ///     alone is returned with <see langword="false"/>. The member-reference result is raw, for a
+    ///     code span; the constructor result is never wrapped in a code span, so it is escaped for
+    ///     prose (see <see cref="FormatCref"/>).
     /// </returns>
     private static (string Text, bool ShouldWrapInCodeSpan) FormatMemberReference(
         char kind,
         string target,
         string parameters,
         string? returnType,
-        IMemberDefinition? resolvedMember,
-        bool forCodeSpan = false)
+        IMemberDefinition? resolvedMember)
     {
         var lastDot = target.LastIndexOf('.');
         if (lastDot < 0)
@@ -2016,7 +2006,7 @@ public sealed partial class XmlDocReader
         {
             // Never wrapped in a code span (ShouldWrapInCodeSpan is false here), so the raw name is
             // escaped for prose with the shared rule, not only its angle brackets
-            return (MarkdownText.EscapeInline(FormatTypeName(typeName, forCodeSpan: true)), false);
+            return (MarkdownText.EscapeInline(FormatTypeName(typeName)), false);
         }
 
         // A resolved method reads exactly like its own heading, so the reader sees the same
@@ -2028,7 +2018,7 @@ public sealed partial class XmlDocReader
                 ? BuildResolvedMethodName(resolvedMethod)
                 : DotNetEmitter.GetMemberDisplayName(resolvedMember);
             var label = $"{DotNetEmitter.BuildTypeDisplayName(resolvedMember.DeclaringType)}.{name}";
-            return (forCodeSpan ? label : DotNetEmitter.EscapeMarkdownHeading(label), true);
+            return (label, true);
         }
 
         // Identifier positions count every enclosing type's type parameters (`0..`n-1, outermost
@@ -2043,21 +2033,20 @@ public sealed partial class XmlDocReader
         // escaped form (Ns#IFoo{System#Int32}#Bar). Reversing the escape ('#' to '.', '{}' to '<>'
         // by the parameter-type formatter) names the interface in C# syntax before the member, as
         // the member's own heading does
-        var (explicitInterface, simpleMemberName) = SplitCrefExplicitInterface(memberName, typeArity, methodArity, forCodeSpan);
+        var (explicitInterface, simpleMemberName) = SplitCrefExplicitInterface(memberName, typeArity, methodArity);
 
         // The declaring type name is always included for M/P/F/E member references — a bare
         // member name (e.g. "Go" instead of "Bar.Go") is ambiguous to a reader who does not
         // already know which type declares the referenced member.
-        var formattedTypeName = FormatTypeName(typeName, forCodeSpan, placeholderCount);
+        var formattedTypeName = FormatTypeName(typeName, placeholderCount);
         var formattedMemberName = PrefixExplicitInterface(
             explicitInterface,
-            (kind == 'M' ? FormatCrefOperatorName(simpleMemberName, returnType, typeArity, methodArity, forCodeSpan) : null) ?? StripArity(simpleMemberName),
+            (kind == 'M' ? FormatCrefOperatorName(simpleMemberName, returnType, typeArity, methodArity) : null) ?? StripArity(simpleMemberName),
             kind == 'M' && DotNetEmitter.GetConversionOperatorKeywords(simpleMemberName) != null && returnType != null);
         if (methodArity > 0)
         {
             formattedMemberName += FormatGenericArguments(
-                Enumerable.Range(typeArity, methodArity).Select(i => GetTypeParameterPlaceholder(i, placeholderCount)),
-                forCodeSpan);
+                Enumerable.Range(typeArity, methodArity).Select(i => GetTypeParameterPlaceholder(i, placeholderCount)));
         }
 
         var memberDisplay = $"{formattedTypeName}.{formattedMemberName}";
@@ -2065,7 +2054,7 @@ public sealed partial class XmlDocReader
         // Keep the parameter types so a reader (and the link target) can tell overloads apart
         if (kind == 'M' && parameters.Length > 0)
         {
-            return ($"{memberDisplay}({FormatCrefParameters(parameters, typeArity, methodArity, forCodeSpan)})", true);
+            return ($"{memberDisplay}({FormatCrefParameters(parameters, typeArity, methodArity)})", true);
         }
 
         return (memberDisplay, true);
@@ -2089,12 +2078,11 @@ public sealed partial class XmlDocReader
     /// <param name="memberName">The raw member name from the cref, after the declaring type's dot.</param>
     /// <param name="typeArity">The total generic arity of every type in the declaring-type chain.</param>
     /// <param name="methodArity">The generic arity of the method.</param>
-    /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
     /// <returns>
     ///     The interface display name (empty when the member is not an explicit implementation) and
     ///     the member name without the interface.
     /// </returns>
-    private static (string Interface, string MemberName) SplitCrefExplicitInterface(string memberName, int typeArity, int methodArity, bool forCodeSpan)
+    private static (string Interface, string MemberName) SplitCrefExplicitInterface(string memberName, int typeArity, int methodArity)
     {
         var interfaceEnd = memberName.LastIndexOf('#');
         if (interfaceEnd <= 0)
@@ -2102,7 +2090,7 @@ public sealed partial class XmlDocReader
             return (string.Empty, memberName);
         }
 
-        var interfaceName = FormatCrefParameterType(memberName[..interfaceEnd].Replace('#', '.'), typeArity, methodArity, forCodeSpan);
+        var interfaceName = FormatCrefParameterType(memberName[..interfaceEnd].Replace('#', '.'), typeArity, methodArity);
         return (interfaceName, memberName[(interfaceEnd + 1)..]);
     }
 
@@ -2175,28 +2163,21 @@ public sealed partial class XmlDocReader
     ///     The generic arity of the method (zero for any operator C# can declare); passed so the
     ///     target type is named by the same placeholder sequence as the rest of the label.
     /// </param>
-    /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
     /// <returns>The operator's C# name, or <see langword="null"/> for any other method.</returns>
-    private static string? FormatCrefOperatorName(string memberName, string? returnType, int typeArity, int methodArity, bool forCodeSpan)
+    private static string? FormatCrefOperatorName(string memberName, string? returnType, int typeArity, int methodArity)
     {
         // Conversion operators are named by their target type, like their headings
         var conversionKeywords = DotNetEmitter.GetConversionOperatorKeywords(memberName);
         if (conversionKeywords != null)
         {
             return returnType != null
-                ? $"{conversionKeywords} {FormatCrefParameterType(returnType, typeArity, methodArity, forCodeSpan)}"
+                ? $"{conversionKeywords} {FormatCrefParameterType(returnType, typeArity, methodArity)}"
                 : null;
         }
 
-        // Every other operator is named by its C# symbol, escaped like a heading in prose
+        // Every other operator is named by its C# symbol
         var symbol = DotNetEmitter.GetOperatorSymbol(memberName);
-        if (symbol == memberName)
-        {
-            return null;
-        }
-
-        var name = $"operator {symbol}";
-        return forCodeSpan ? name : DotNetEmitter.EscapeMarkdownHeading(name);
+        return symbol == memberName ? null : $"operator {symbol}";
     }
 
     /// <summary>Returns the generic arity encoded in a method name such as <c>Go``2</c>, or zero.</summary>
@@ -2295,14 +2276,11 @@ public sealed partial class XmlDocReader
     private static bool TryParseCrefPosition(string text, out int position) =>
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out position);
 
-    /// <summary>Formats generic arguments as <c>&lt;A, B&gt;</c>, escaping the brackets for prose when not in a code span.</summary>
+    /// <summary>Formats generic arguments as <c>&lt;A, B&gt;</c>, with raw brackets for a code span.</summary>
     /// <param name="arguments">The already-formatted argument names.</param>
-    /// <param name="forCodeSpan">Whether the result is placed in a code span (raw brackets) or prose (escaped).</param>
     /// <returns>The bracketed argument list.</returns>
-    private static string FormatGenericArguments(IEnumerable<string> arguments, bool forCodeSpan) =>
-        forCodeSpan
-            ? $"<{string.Join(", ", arguments)}>"
-            : $"\\<{string.Join(", ", arguments)}\\>";
+    private static string FormatGenericArguments(IEnumerable<string> arguments) =>
+        $"<{string.Join(", ", arguments)}>";
 
     /// <summary>
     ///     Formats the parameter list of a method cref (for example <c>(System.String,System.Func{``0})</c>)
@@ -2314,9 +2292,8 @@ public sealed partial class XmlDocReader
     ///     references; see <see cref="GetTypeArity"/>).
     /// </param>
     /// <param name="methodArity">The generic arity of the method (names <c>``N</c> references).</param>
-    /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
     /// <returns>The comma-separated short parameter types.</returns>
-    private static string FormatCrefParameters(string parameters, int typeArity, int methodArity, bool forCodeSpan)
+    private static string FormatCrefParameters(string parameters, int typeArity, int methodArity)
     {
         var inner = parameters.Trim();
         if (inner.StartsWith('(') && inner.EndsWith(')'))
@@ -2324,7 +2301,7 @@ public sealed partial class XmlDocReader
             inner = inner[1..^1];
         }
 
-        return string.Join(", ", SplitTopLevel(inner).Select(p => FormatCrefParameterType(p.Trim(), typeArity, methodArity, forCodeSpan)));
+        return string.Join(", ", SplitTopLevel(inner).Select(p => FormatCrefParameterType(p.Trim(), typeArity, methodArity)));
     }
 
     /// <summary>
@@ -2412,7 +2389,7 @@ public sealed partial class XmlDocReader
     ///     position (<c>`N</c> of the declaring types, <c>``N</c> of the method) is named from the
     ///     single placeholder sequence of <see cref="GetTypeParameterPlaceholder"/>, the method's
     ///     positions following all of the declaring types'; a position that is not a plain number
-    ///     (such as <c>``-1</c>) keeps its raw identifier text, with its backticks escaped in prose.
+    ///     (such as <c>``-1</c>) keeps its raw identifier text.
     ///     A constructed nested type, which the
     ///     identifier writes with each type's own arguments (<c>Ns.Outer{`0}.Inner{`1}</c>), is
     ///     shown from its first generic type onward with every type's arguments in place
@@ -2422,9 +2399,8 @@ public sealed partial class XmlDocReader
     /// <param name="type">The raw type text (for example <c>System.Func{``0}</c> or <c>System.Int32[]</c>).</param>
     /// <param name="typeArity">The total generic arity of every type in the declaring-type chain.</param>
     /// <param name="methodArity">The generic arity of the method.</param>
-    /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
     /// <returns>The short type name, prefixed with <c>ref </c> for a by-reference parameter.</returns>
-    private static string FormatCrefParameterType(string type, int typeArity, int methodArity, bool forCodeSpan)
+    private static string FormatCrefParameterType(string type, int typeArity, int methodArity)
     {
         // By-reference parameters carry a trailing '@'; the exact keyword is not recoverable from
         // the identifier, so show the general by-reference keyword rather than drop it
@@ -2466,7 +2442,7 @@ public sealed partial class XmlDocReader
         {
             // The compiler writes nothing for a function pointer type, so its signature is not
             // recoverable from the identifier; name the kind of type, as the reader would see it
-            name = forCodeSpan ? FunctionPointerCrefLabel : FunctionPointerCrefLabel.Replace("*", "\\*", StringComparison.Ordinal);
+            name = FunctionPointerCrefLabel;
         }
         else if (firstGenericSegment >= 0 && firstGenericSegment < segments.Count - 1)
         {
@@ -2475,16 +2451,16 @@ public sealed partial class XmlDocReader
             // onward so no type's arguments are lost or merged into another's
             name = string.Join(
                 ".",
-                segments.Skip(firstGenericSegment).Select(s => FormatCrefTypeSegment(s, typeArity, methodArity, forCodeSpan)));
+                segments.Skip(firstGenericSegment).Select(s => FormatCrefTypeSegment(s, typeArity, methodArity)));
         }
         else if (open >= 0 && type.EndsWith('}'))
         {
-            var arguments = SplitTopLevel(type[(open + 1)..^1]).Select(a => FormatCrefParameterType(a.Trim(), typeArity, methodArity, forCodeSpan)).ToList();
+            var arguments = SplitTopLevel(type[(open + 1)..^1]).Select(a => FormatCrefParameterType(a.Trim(), typeArity, methodArity)).ToList();
 
             // Nullable value types read as "X?", the spelling the member signatures use
             name = type[..open] == "System.Nullable" && arguments.Count == 1
                 ? $"{arguments[0]}?"
-                : FormatTypeName(type[..open], forCodeSpan) + FormatGenericArguments(arguments, forCodeSpan);
+                : FormatTypeName(type[..open]) + FormatGenericArguments(arguments);
         }
         else if (type.StartsWith('`'))
         {
@@ -2499,12 +2475,12 @@ public sealed partial class XmlDocReader
             }
             else
             {
-                name = forCodeSpan ? type : type.Replace("`", "\\`", StringComparison.Ordinal);
+                name = type;
             }
         }
         else
         {
-            name = FormatTypeName(type, forCodeSpan);
+            name = FormatTypeName(type);
         }
 
         return refPrefix + name + pointer + suffix;
@@ -2524,9 +2500,8 @@ public sealed partial class XmlDocReader
     /// <param name="segment">One dot-separated segment of the raw type text; never contains a top-level dot.</param>
     /// <param name="typeArity">The total generic arity of every type in the declaring-type chain.</param>
     /// <param name="methodArity">The generic arity of the method.</param>
-    /// <param name="forCodeSpan">See <see cref="FormatCref"/>.</param>
     /// <returns>The segment's simple name followed by its formatted generic arguments, if any.</returns>
-    private static string FormatCrefTypeSegment(string segment, int typeArity, int methodArity, bool forCodeSpan)
+    private static string FormatCrefTypeSegment(string segment, int typeArity, int methodArity)
     {
         var open = segment.IndexOf('{');
         if (open < 0 || !segment.EndsWith('}'))
@@ -2534,8 +2509,8 @@ public sealed partial class XmlDocReader
             return StripArity(segment);
         }
 
-        var arguments = SplitTopLevel(segment[(open + 1)..^1]).Select(a => FormatCrefParameterType(a.Trim(), typeArity, methodArity, forCodeSpan));
-        return StripArity(segment[..open]) + FormatGenericArguments(arguments, forCodeSpan);
+        var arguments = SplitTopLevel(segment[(open + 1)..^1]).Select(a => FormatCrefParameterType(a.Trim(), typeArity, methodArity));
+        return StripArity(segment[..open]) + FormatGenericArguments(arguments);
     }
 
     /// <summary>
@@ -2543,10 +2518,6 @@ public sealed partial class XmlDocReader
     ///     aliases for well-known <c>System.*</c> types and stripping the namespace from all others.
     /// </summary>
     /// <param name="typeName">Fully-qualified CLR type name, e.g. <c>System.Int32</c> or <c>My.Namespace.Foo</c>.</param>
-    /// <param name="forCodeSpan">
-    ///     See <see cref="FormatCref"/>; forwarded to <see cref="FormatTypeArity"/> to control
-    ///     whether generic angle-bracket notation is escaped for prose or left raw for a code span.
-    /// </param>
     /// <param name="placeholderCount">
     ///     The number of type parameters in the label's placeholder sequence (see
     ///     <see cref="GetTypeParameterPlaceholder"/>), forwarded to <see cref="FormatTypeArity"/>;
@@ -2554,7 +2525,7 @@ public sealed partial class XmlDocReader
     ///     chain is counted.
     /// </param>
     /// <returns>A C# keyword alias (e.g. <c>int</c>) or the unqualified simple name (e.g. <c>Foo</c>).</returns>
-    private static string FormatTypeName(string typeName, bool forCodeSpan = false, int placeholderCount = 0)
+    private static string FormatTypeName(string typeName, int placeholderCount = 0)
     {
         return typeName switch
         {
@@ -2574,7 +2545,7 @@ public sealed partial class XmlDocReader
             "System.UInt32" => "uint",
             "System.UInt64" => "ulong",
             "System.Void" => "void",
-            _ => FormatTypeArity(typeName, forCodeSpan, placeholderCount),
+            _ => FormatTypeArity(typeName, placeholderCount),
         };
     }
 
@@ -2609,21 +2580,12 @@ public sealed partial class XmlDocReader
     ///     parameter of one of its members is given.
     /// </remarks>
     /// <param name="typeName">Raw (possibly qualified, possibly nested) type name that may contain backtick arity suffixes.</param>
-    /// <param name="forCodeSpan">
-    ///     When <see langword="true"/>, returns raw (unescaped) angle brackets, suitable for
-    ///     content that will be wrapped in an inline Markdown code span — where backslash escapes
-    ///     are literal characters, not Markdown escapes, so an escaped result would display stray
-    ///     backslashes (e.g. <c>List\&lt;T\&gt;</c> instead of <c>List&lt;T&gt;</c>). When
-    ///     <see langword="false"/> (the default), angle brackets are escaped for bare Markdown
-    ///     prose, where an unescaped <c>&lt;T&gt;</c> would otherwise be parsed as an HTML tag and
-    ///     stripped or hidden by Markdown renderers.
-    /// </param>
     /// <param name="placeholderCount">
     ///     The number of type parameters in the label's placeholder sequence, or zero to count only
     ///     <paramref name="typeName"/>'s own declaring-type chain; the larger of the two is used.
     /// </param>
     /// <returns>The simple name with angle-bracket placeholder notation, or the simple name if no arity marker is present.</returns>
-    private static string FormatTypeArity(string typeName, bool forCodeSpan = false, int placeholderCount = 0)
+    private static string FormatTypeArity(string typeName, int placeholderCount = 0)
     {
         // Only the innermost type is shown; its enclosing types decide where its own parameters
         // start in the placeholder sequence
@@ -2649,9 +2611,7 @@ public sealed partial class XmlDocReader
             ", ",
             Enumerable.Range(enclosingArity, arity).Select(i => GetTypeParameterPlaceholder(i, count)));
 
-        return forCodeSpan
-            ? $"{baseName}<{typeParams}>"
-            : $"{baseName}\\<{typeParams}\\>";
+        return $"{baseName}<{typeParams}>";
     }
 
     /// <summary>
