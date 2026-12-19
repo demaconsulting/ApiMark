@@ -199,6 +199,8 @@ file names and overload grouping include type parameters but never default value
 Additional details rendered in signatures:
 
 - `params` arrays and collections (`Sum(params int[] values)`); `void` is never marked nullable.
+- The `scoped` modifier on parameters (`Parse(scoped ref int position)`, `Fill(scoped Span<int> buffer)`), in
+  signatures, overview rows, parameter tables, and headings.
 - `required` properties and fields (`public required string Path { get; init; }`), and constructors that set them
   with `[SetsRequiredMembers]` on the line before the declaration.
 - Tuples use tuple syntax with element names and per-element nullability

@@ -34,6 +34,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>Full name of the attribute the C# compiler places on a <c>ref readonly</c> parameter.</summary>
     private const string RequiresLocationAttributeName = "System.Runtime.CompilerServices.RequiresLocationAttribute";
 
+    /// <summary>Full name of the attribute the C# compiler places on a parameter declared <c>scoped</c> (C# 11).</summary>
+    private const string ScopedRefAttributeName = "System.Runtime.CompilerServices.ScopedRefAttribute";
+
     /// <summary>
     ///     The <c>AllowByRefLike</c> flag (<c>0x0020</c>) of <see cref="GenericParameterAttributes"/>, which the
     ///     compiler sets for <c>allows ref struct</c> (C# 13, .NET 9). Mono.Cecil does not name it.
@@ -2339,7 +2342,8 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns the C# reference-kind keyword (<c>out </c>, <c>in </c>, <c>ref readonly </c>, or
-    ///     <c>ref </c>) for a byref parameter, or an empty string for an ordinary by-value parameter.
+    ///     <c>ref </c>) for a byref parameter, or an empty string for an ordinary by-value parameter,
+    ///     preceded by <c>scoped </c> when the parameter is declared <c>scoped</c>.
     /// </summary>
     /// <remarks>
     ///     Mono.Cecil represents any <c>ref</c>/<c>out</c>/<c>in</c>/<c>ref readonly</c> parameter
@@ -2350,28 +2354,32 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     <see cref="ParameterDefinition.IsOut"/> / <see cref="ParameterDefinition.IsIn"/> flags
     ///     set by the C# compiler (<c>out</c> sets <c>Out</c>, <c>in</c> and <c>ref readonly</c> set
     ///     <c>In</c>, and plain <c>ref</c> sets neither) together with the <c>RequiresLocationAttribute</c>
-    ///     that distinguishes a <c>ref readonly</c> parameter from an <c>in</c> parameter.
+    ///     that distinguishes a <c>ref readonly</c> parameter from an <c>in</c> parameter. The C# 11
+    ///     <c>scoped</c> modifier (<c>scoped ref int</c>, <c>scoped Span&lt;int&gt;</c>) is part of the
+    ///     caller's ref-safety contract; the compiler records it only as <c>ScopedRefAttribute</c>, and it
+    ///     does not change the documentation ID. Reads only metadata; thread-safe.
     /// </remarks>
     /// <param name="parameter">The parameter definition to inspect.</param>
-    /// <returns>The keyword including a trailing space, or <see cref="string.Empty"/>.</returns>
+    /// <returns>The keywords including a trailing space, or <see cref="string.Empty"/>.</returns>
     internal static string GetRefKindKeyword(ParameterDefinition parameter)
     {
+        var scoped = HasAttribute(parameter, ScopedRefAttributeName) ? "scoped " : string.Empty;
         if (StripCustomModifiers(parameter.ParameterType) is not ByReferenceType)
         {
-            return string.Empty;
+            return scoped;
         }
 
         if (parameter.IsOut)
         {
-            return "out ";
+            return scoped + "out ";
         }
 
         if (HasAttribute(parameter, RequiresLocationAttributeName))
         {
-            return "ref readonly ";
+            return scoped + "ref readonly ";
         }
 
-        return parameter.IsIn ? "in " : "ref ";
+        return scoped + (parameter.IsIn ? "in " : "ref ");
     }
 
     /// <summary>Returns <see langword="true"/> when <paramref name="provider"/> carries an attribute with the given full name.</summary>

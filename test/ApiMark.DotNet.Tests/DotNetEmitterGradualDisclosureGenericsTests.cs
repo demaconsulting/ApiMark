@@ -460,6 +460,33 @@ public class DotNetEmitterGradualDisclosureGenericsTests
         Assert.Equal(expectedType, Row(factory, "ApiMark.DotNet.Fixtures/RefFieldShapes", prefix)[1]);
     }
 
+    /// <summary>
+    ///     Validates that the overview row on the type page and the Type cell of the parameter table on the member
+    ///     page keep the <c>scoped</c> keyword of a parameter declared <c>scoped</c>.
+    /// </summary>
+    /// <param name="methodName">The fixture method name.</param>
+    /// <param name="expectedParameters">The expected parameter list of the overview row.</param>
+    /// <param name="expectedType">The exact expected Type cell of the parameter row.</param>
+    [Theory]
+    [InlineData("TakeScopedRef", "(scoped ref int value)", "scoped ref int")]
+    [InlineData("TakeScopedSpan", "(scoped Span\\<int\\> values)", "scoped Span\\<int\\>")]
+    [InlineData("TakeScopedIn", "(scoped in int value)", "scoped in int")]
+    [InlineData("TakeRef", "(ref int value)", "ref int")]
+    public void DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword(string methodName, string expectedParameters, string expectedType)
+    {
+        // Arrange / Act
+        var factory = EmitGradual();
+
+        // Assert
+        var overview = Row(factory, "ApiMark.DotNet.Fixtures/ScopedParameterShapes", $"[{methodName}(")[0];
+        Assert.Contains(expectedParameters, overview, StringComparison.Ordinal);
+        var parameterRow = Page(factory, $"ApiMark.DotNet.Fixtures/ScopedParameterShapes/{methodName}").Operations
+            .OfType<TableOperation>()
+            .Single(t => t.Headers.Contains("Parameter"))
+            .Rows.Single();
+        Assert.Equal(expectedType, parameterRow[1]);
+    }
+
     /// <summary>Removes the inline code spans of a Markdown text, whose content is literal.</summary>
     /// <param name="text">The Markdown text.</param>
     /// <returns>The text without its code spans.</returns>

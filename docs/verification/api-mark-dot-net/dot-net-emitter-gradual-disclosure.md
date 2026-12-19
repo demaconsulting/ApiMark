@@ -501,3 +501,8 @@ Tested by `DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeeps
 **Ref fields keep their keyword in Type cells**: Emit gradual disclosure. Expected: the
 `RefFieldShapes` rows show `ref int` for `Value` and `FixedValue`, and `ref readonly int` for `ReadOnlyValue` and
 `FixedReadOnlyValue`. Tested by `DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword`.
+
+**Scoped parameters keep their keyword in rows and parameter tables**: Emit gradual disclosure. Expected: the
+`ScopedParameterShapes` overview rows read `(scoped ref int value)`, `(scoped Span\<int\> values)`, and
+`(scoped in int value)`, and the parameter Type cells `scoped ref int`, `scoped Span\<int\>`, and `scoped in int`; the
+unscoped `TakeRef` shows `ref int`. Tested by `DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword`.

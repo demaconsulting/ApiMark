@@ -155,6 +155,13 @@ as `public ref readonly int GetReadOnlyRef()`. Tested by
 `public readonly ref readonly int FixedReadOnlyValue`. Tested by
 `DotNetEmitter_BuildMemberSignature_RefFields_KeepRefKeyword`.
 
+**Scoped parameters keep their keyword**: Arrange the `ScopedParameterShapes` fixture (built for .NET 7 or later).
+Expected: the signatures read `TakeScopedRef(scoped ref int value)`, `TakeScopedSpan(scoped Span<int> values)`, and
+`TakeScopedIn(scoped in int value)`, and the overload headings `TakeScopedRef(scoped ref int)` and so on, while the
+unscoped `TakeRef(ref int value)` has none; the documentation IDs (`TakeScopedRef(System.Int32@)`,
+`TakeScopedSpan(System.Span{System.Int32})`) do not change. Tested by
+`DotNetEmitter_BuildMethodSignature_ScopedParameters_RenderScopedKeyword`.
+
 **Member IDs of in parameters match the compiler's XML doc IDs**: Verifies that `BuildMethodId`
 for the virtual `InParameterDevice.BeginContent(in InParameterEvent)` returns
 `M:ApiMark.DotNet.Fixtures.InParameterDevice.BeginContent(ApiMark.DotNet.Fixtures.InParameterEvent@)`,

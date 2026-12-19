@@ -2184,6 +2184,37 @@ public class DotNetEmitterTests
         Assert.Equal(expected, signature);
     }
 
+    /// <summary>
+    ///     Validates that a parameter declared <c>scoped</c> keeps the keyword before its reference kind in the
+    ///     signature and the overload heading, while its documentation ID, which does not encode <c>scoped</c>, is
+    ///     unchanged.
+    /// </summary>
+    /// <param name="methodName">The fixture method name.</param>
+    /// <param name="expectedSignature">The exact expected signature.</param>
+    /// <param name="expectedHeading">The exact expected overload heading.</param>
+    /// <param name="expectedId">The exact expected documentation ID.</param>
+    [Theory]
+    [InlineData("TakeScopedRef", "public static void TakeScopedRef(scoped ref int value)", "TakeScopedRef(scoped ref int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedRef(System.Int32@)")]
+    [InlineData("TakeScopedSpan", "public static void TakeScopedSpan(scoped Span<int> values)", "TakeScopedSpan(scoped Span<int>)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedSpan(System.Span{System.Int32})")]
+    [InlineData("TakeScopedIn", "public static int TakeScopedIn(scoped in int value)", "TakeScopedIn(scoped in int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedIn(System.Int32@)")]
+    [InlineData("TakeRef", "public static void TakeRef(ref int value)", "TakeRef(ref int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeRef(System.Int32@)")]
+    public void DotNetEmitter_BuildMethodSignature_ScopedParameters_RenderScopedKeyword(string methodName, string expectedSignature, string expectedHeading, string expectedId)
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var method = (MethodDefinition)FindFixtureMember(assembly, "ScopedParameterShapes", methodName);
+
+        // Act
+        var signature = DotNetEmitter.BuildMethodSignature(method, "ApiMark.DotNet.Fixtures");
+        var heading = DotNetEmitter.BuildMethodDisplayName(method);
+        var id = DotNetEmitter.BuildMemberId(method);
+
+        // Assert
+        Assert.Equal(expectedSignature, signature);
+        Assert.Equal(expectedHeading, heading);
+        Assert.Equal(expectedId, id);
+    }
+
     /// <summary>Finds a member of a fixture type by name across all member kinds.</summary>
     /// <param name="assembly">The loaded fixture assembly.</param>
     /// <param name="typeName">The CLR type name.</param>
