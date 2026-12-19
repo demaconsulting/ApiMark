@@ -138,8 +138,8 @@ packed, and you may delete it.
   accessed, no page is deleted and the list is left unchanged, with a
   `Warning:` line, so a later build still removes the stale pages. The pages written by that build are not added to
   the list either: if a later build no longer writes one of them, delete it by hand. The new page list is written
-  before any page is deleted; when it cannot be written, no page is deleted and the earlier list is kept, with a
-  `Warning:` line.
+  before any page is deleted; when it cannot be written, nothing is deleted, with a `Warning:` line: the list on disk
+  is either the earlier one or the new one, and both still name the stale pages for a later build.
 
 ## Including Docs in the NuGet Package
 

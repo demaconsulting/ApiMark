@@ -26,7 +26,7 @@ sections:
               - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
               - OutputManifest_FindPeerSharingFolder_RelativeAndAbsoluteOfSameFolder_ReturnsPeer
           - id: FileScope-Write-AtomicReplace
-            title: FileScope shall write a file by writing a temporary file next to it and replacing the file in one step, and leave the destination unchanged when the write fails.
+            title: FileScope shall write a file by writing a temporary file next to it and replacing the file in one step, and leave the earlier file unchanged when the write fails before the replacement.
             justification: |
               A page list that a later run sees half written is worse than the earlier one, as it
               decides which pages are deleted. The atomic replacement gives that guarantee without

@@ -922,8 +922,10 @@ public sealed class OutputManifestTests : IDisposable
 
     /// <summary>
     ///     Verifies that a run whose page list cannot be written (a read-only list on Windows, a read-only
-    ///     output folder elsewhere) deletes no stale page, leaves the earlier list byte for byte, warns,
-    ///     and leaves no temporary file, so a later run that can write the list still deletes the page.
+    ///     output folder elsewhere) deletes no stale page, warns, and leaves no temporary file, so a later
+    ///     run that can write the list still deletes the page. Both blocks refuse the write before the
+    ///     replacement, so the earlier list is left byte for byte; a refusal after the replacement (which
+    ///     leaves the new list, naming the same stale page) cannot be provoked portably.
     ///     Skipped where the output folder stays writable (for example when running as root).
     /// </summary>
     [Fact]

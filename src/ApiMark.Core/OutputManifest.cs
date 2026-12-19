@@ -55,7 +55,8 @@ namespace ApiMark.Core;
 ///         run, and an own list that cannot be checked is left unchanged. The new list is in place
 ///         before any page is deleted, still naming the pages about to be deleted, so a run that stops
 ///         at any moment never loses the ownership of a page; a list that cannot be written deletes
-///         nothing. One run at a time may use an output folder; each list is replaced atomically by
+///         nothing, and the list on disk (the earlier or the new one) still names the stale pages for
+///         a later run. One run at a time may use an output folder; each list is replaced atomically by
 ///         FileScope (written to a temporary file next to it and renamed over it), so a concurrent
 ///         reader never sees a partial list. A symbolic link or junction at the list's name is never
 ///         read or written through: it is left in place, with a warning, and nothing is deleted.
@@ -485,8 +486,9 @@ public static class OutputManifest
     ///         when that fails, the published list still names the deleted pages with the content
     ///         ApiMark wrote, so the next run drops those entries and never deletes a file the user
     ///         created at such a path later, because its content differs). When
-    ///         the list cannot be written, it deletes nothing, leaves the earlier list as it was, and
-    ///         writes a warning.
+    ///         the list cannot be written, it deletes nothing and writes a warning; the list on disk is
+    ///         then either the earlier one or the new one, and both still name the stale pages for a
+    ///         later run.
     ///     </para>
     ///     <para>Not safe to call concurrently for the same output folder.</para>
     /// </remarks>
