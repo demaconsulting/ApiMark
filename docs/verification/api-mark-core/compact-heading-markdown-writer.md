@@ -5,9 +5,11 @@
 CompactHeadingMarkdownWriter is verified by unit tests in `CompactHeadingMarkdownWriterTests`.
 The wrapped writer is the real `InMemoryMarkdownWriter` test double from
 `ApiMark.Core.TestHelpers`, which records every call, so the tests assert exactly what the
-decorator forwards and how deep headings are rewritten. No file system is used. The ids come from the
-shared `HeadingAnchorTable` (see *MarkdownText*), which is not mocked, so the numbering scenarios below also show
-that the decorator's ids did not change when it moved to the shared table.
+decorator forwards and how deep headings are rewritten. Because the decorator holds the page
+until it is completed, the tests complete it before asserting the recorded calls. The ids are
+computed by the real `PageAnchorAllocator`, a documented dependency. The system test
+`ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique` uses an independent GitHub slugger
+written in the test as its oracle. No file system is used.
 
 ### Test Environment
 
@@ -22,12 +24,14 @@ N/A - the standard .NET test runner is sufficient; the tests use only in-memory 
   not already backslash-escaped is escaped, so the text renders literally; existing escapes are
   kept, and the id is built from the unescaped text. Leading and trailing spaces and tabs are
   stripped from both the entry text and the id, and text of only spaces writes nothing.
-- Ids are the GitHub ids of the headings in the default output: repeats are numbered `-1`,
-  `-2`, passed-through headings count toward the numbering, and an id taken by an earlier
-  repeat is skipped.
-- Every other write is forwarded unchanged and in order; completion and disposal are passed on
-  once, and writes after completion or disposal throw `ObjectDisposedException`.
-- Invalid constructor and heading arguments throw argument exceptions.
+- Ids are unique on the page: each entry id is the GitHub slug of its text, numbered `-1`, `-2`
+  past every heading id of the page (including later headings) and every earlier entry id, and an
+  id taken by an earlier repeat is skipped.
+- Every other write is forwarded unchanged, in order, and as it was when the write was made, when
+  the decorator is completed; completion and disposal are passed on once, and writes after
+  completion or disposal throw `ObjectDisposedException`.
+- Disposal without completion, or a failed completion, publishes nothing.
+- Invalid constructor and heading arguments and null write arguments throw argument exceptions.
 
 ### Test Scenarios
 
@@ -46,6 +50,16 @@ H3 is written as `<a id="setint"></a>**set(int)**` and no heading. Tested by
 **Passed-through headings count**: Verifies that a `Widget()` entry after a `Widget` type
 heading gets `widget-1`. Tested by
 `CompactHeadingMarkdownWriter_WriteHeading_PassThroughHeading_CountsTowardNumbering`.
+
+**Entry before a heading with the same slug**: Verifies that an entry `baz()` written before a
+later type heading `Baz` gets `baz-1`, because the renderer gives the heading `baz`. Tested by
+`CompactHeadingMarkdownWriter_Complete_EntryBeforeHeadingWithSameSlug_NumbersEntryPastHeading`.
+
+**All ids on a compact page are unique**: Verifies, against an independent slugger and renderer
+numbering written in the test, that on a page whose members repeat each other and later type and
+namespace names no anchor id equals a heading id or another anchor id, and each anchor id is the
+slug of its entry text, possibly numbered. Tested by
+`ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique`.
 
 **Taken generated ids are skipped**: Verifies that after `get` and `get` (`get`, `get-1`), a
 heading whose own id is `get-1` gets `get-1-1`. Tested by
@@ -100,8 +114,25 @@ as an entry without an exception. Tested by
 nothing is written. Tested by `CompactHeadingMarkdownWriter_WriteHeading_InvalidArguments_Throw`.
 
 **Other writes are forwarded**: Verifies that a signature, paragraph, table, code block, and
-link reach the wrapped writer unchanged and in order. Tested by
+link reach the wrapped writer unchanged and in order when the decorator is completed. Tested by
 `CompactHeadingMarkdownWriter_OtherWrites_ForwardToInner`.
+
+**Tables are copied when written**: Verifies that changing the header and row arrays after
+`WriteTable` and before completion does not change the table written. Tested by
+`CompactHeadingMarkdownWriter_WriteTable_ArraysChangedAfterCall_WritesTableAsPassed`.
+
+**Null write arguments**: Verifies that every null argument of the other writes throws
+`ArgumentNullException` when the write is made. Tested by
+`CompactHeadingMarkdownWriter_OtherWrites_NullArguments_Throw`.
+
+**Disposal without completion**: Verifies that disposing a decorator that holds a page writes
+nothing to the wrapped writer, does not complete it, and disposes it. Tested by
+`CompactHeadingMarkdownWriter_Dispose_WithoutComplete_PublishesNothing`.
+
+**Failed completion**: Verifies that a held table the wrapped writer rejects makes `Complete`
+throw `ArgumentException`, that nothing is published, that later writes and completion throw
+`ObjectDisposedException`, and that disposing then disposes the wrapped writer. Tested by
+`CompactHeadingMarkdownWriter_Complete_InnerRejectsQueuedWrite_ThrowsAndDisposeDisposesInner`.
 
 **Disposal**: Verifies that disposing twice disposes the wrapped writer and that later writes
 throw `ObjectDisposedException`. Tested by

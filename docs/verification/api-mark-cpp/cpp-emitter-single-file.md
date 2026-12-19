@@ -131,8 +131,13 @@ member is written as an entry anchored with the id of its `GetValue()` heading. 
 `CppEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries`.
 
 **Repeated member names get numbered anchors**: Verifies that `get()` in two classes is written
-with the anchors `get` and `get-1`, the ids GitHub gives the two `get()` headings of the default
-output. Tested by `CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors`.
+with the anchors `get` and `get-1`. Tested by
+`CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors`.
+
+**Member named like a later type gets a unique anchor**: Verifies that the member `beta()` of a
+class `Alpha` is anchored `beta-1`, because the later type heading `Beta` has the id `beta`, so
+no id of the page repeats. Tested by
+`CppEmitterSingleFile_Emit_CompactMemberNamedLikeLaterType_AllIdsUnique`.
 
 **Pointer and operator members render literally**: Verifies that a class with the members
 `set(const char *)` (a parameter type as clang spells it) and `operator*(int)` is written with

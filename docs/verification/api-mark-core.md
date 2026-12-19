@@ -28,6 +28,7 @@ unit tests.
   links) are forwarded with the correct values and sequence.
 - A page path that would leave the output folder is rejected before anything is written,
   and a page list entry outside the output folder is never deleted.
+- On a compact single-file page every heading id and every explicit anchor id is unique.
 - `GlobFileCollector` collects files matching glob patterns: empty patterns return
   empty; bare-star segments apply language-extension filtering; absolute patterns work
   independently of working directory; exclusions remove files; non-existent roots
@@ -92,11 +93,13 @@ out-of-range heading depths are rejected. This scenario is tested by
 `EmitConfig_HeadingDepth_BelowMinimum_ThrowsArgumentOutOfRangeException`, and
 `EmitConfig_HeadingDepth_AboveMaximum_ThrowsArgumentOutOfRangeException`.
 
-**Compact member entries keep their heading ids**: Verifies that the compact heading writer
-writes headings below its maximum level as anchored bold entries whose ids are the
-GitHub-numbered ids of the headings they replace. This scenario is tested by
+**Compact member entries have unique ids**: Verifies that the compact heading writer writes
+headings below its maximum level as anchored bold entries, and that on a compact page every
+heading id a renderer assigns and every anchor id is unique, checked against an independent
+GitHub slugger (requirements `ApiMarkCore-CompactHeadingMarkdownWriter-ProvideCompactMemberEntries`
+and `ApiMarkCore-PageAnchorAllocator-ProvidePageAnchorIds`). This scenario is tested by
 `CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry` and
-`CompactHeadingMarkdownWriter_WriteHeading_RepeatedText_NumbersAnchorsLikeGitHub`.
+`ApiMarkCore_CompactPage_HeadingsAndAnchors_AllIdsUnique`.
 
 **API text renders literally**: Verifies that the Markdown text helper escapes the characters of raw API
 text that would form emphasis, code spans, HTML tags, or strikethrough, and escapes an underscore run only at a

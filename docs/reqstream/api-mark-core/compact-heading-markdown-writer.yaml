@@ -31,34 +31,35 @@ sections:
               - CompactHeadingMarkdownWriter_WriteHeading_TrailingBackslash_IsEscaped
               - CompactHeadingMarkdownWriter_WriteHeading_SurroundingSpaces_StrippedFromIdAndEntry
               - CompactHeadingMarkdownWriter_WriteHeading_OnlySpaces_WritesNothing
-          - id: ApiMarkCore-CompactHeadingMarkdownWriter-UseDefaultHeadingIds
-            title: CompactHeadingMarkdownWriter shall give each anchor the id that GitHub would give the same heading in the default document, where it is a heading, built from the unescaped heading text, counting every heading in writing order and numbering repeated ids -1, -2, and so on, so that no two anchors it writes share an id.
+          - id: ApiMarkCore-CompactHeadingMarkdownWriter-UniquePageIds
+            title: CompactHeadingMarkdownWriter shall give each anchor the GitHub slug of the trimmed entry text, numbered -1, -2, and so on past every id a renderer gives the headings of the page (including headings written after the entry) and past every earlier anchor, so that no two headings or anchors of the page share an id.
             justification: |
-              Links written against the default output, where members are headings with
-              renderer-generated ids, must still reach the member when the member level is
-              compacted, and no two entries may claim the same id. The guarantee covers the
-              anchors only: a renderer numbers only the headings it sees, so a heading that stays
-              a heading and repeats the text of an earlier entry can get the id of that entry's
-              anchor. This is accepted because single-file output writes no links to its own
-              headings, and a link to the member still reaches the member, which comes first.
+              A renderer numbers only the headings it sees and does not know about explicit anchors,
+              so an anchor that takes the id of any heading of the page, earlier or later (a member
+              baz() followed by a type Baz), makes that id ambiguous and a link to it can reach the
+              wrong element. Building the id from the entry text keeps it predictable: it is the id
+              the heading would have had unless that id is taken.
             tests:
               - CompactHeadingMarkdownWriter_WriteHeading_BelowMaxLevel_WritesAnchoredBoldEntry
               - CompactHeadingMarkdownWriter_WriteHeading_RepeatedText_NumbersAnchorsLikeGitHub
               - CompactHeadingMarkdownWriter_WriteHeading_PassThroughHeading_CountsTowardNumbering
+              - CompactHeadingMarkdownWriter_Complete_EntryBeforeHeadingWithSameSlug_NumbersEntryPastHeading
               - CompactHeadingMarkdownWriter_WriteHeading_GeneratedIdTaken_SkipsToNextNumber
               - CompactHeadingMarkdownWriter_WriteHeading_EscapedGenericText_BuildsGitHubId
               - CompactHeadingMarkdownWriter_WriteHeading_MixedCaseAndPunctuation_BuildsGitHubId
               - CompactHeadingMarkdownWriter_WriteHeading_SurroundingSpaces_StrippedFromIdAndEntry
               - CompactHeadingMarkdownWriter_WriteHeading_PointerParameter_EscapesAsterisk
           - id: ApiMarkCore-CompactHeadingMarkdownWriter-ForwardOtherWrites
-            title: CompactHeadingMarkdownWriter shall forward every write other than a heading to the wrapped writer unchanged and in order.
+            title: CompactHeadingMarkdownWriter shall, when it is completed, forward every write other than a heading to the wrapped writer unchanged and in order, as the arguments were when the write was made.
             justification: |
               Only the member headings change; signatures, prose, tables, code blocks, and links
-              of the member must be written exactly as without compaction.
+              of the member must be written exactly as without compaction, even though the page is
+              written to the wrapped writer only when every heading of the page is known.
             tests:
               - CompactHeadingMarkdownWriter_OtherWrites_ForwardToInner
+              - CompactHeadingMarkdownWriter_WriteTable_ArraysChangedAfterCall_WritesTableAsPassed
           - id: ApiMarkCore-CompactHeadingMarkdownWriter-HonorWriterContract
-            title: CompactHeadingMarkdownWriter shall reject invalid constructor and heading arguments, and maximum heading levels passed to its validation method, with argument exceptions, complete the wrapped writer when it is completed, dispose the wrapped writer when it is disposed, and reject writes after completion or disposal with ObjectDisposedException.
+            title: CompactHeadingMarkdownWriter shall reject invalid constructor and heading arguments and null write arguments, and maximum heading levels passed to its validation method, with argument exceptions, complete the wrapped writer when it is completed, publish no page when it is disposed without completion or when completion fails, dispose the wrapped writer when it is disposed, and reject writes after completion or disposal with ObjectDisposedException.
             justification: |
               The decorator stands in for the file writer, so callers must be able to rely on the
               same Markdown writer contract, and the page it wraps must be published only when it
@@ -68,6 +69,9 @@ sections:
             tests:
               - CompactHeadingMarkdownWriter_ValidateMaxHeadingLevel_OutOfRange_Throws
               - CompactHeadingMarkdownWriter_WriteHeading_InvalidArguments_Throw
+              - CompactHeadingMarkdownWriter_OtherWrites_NullArguments_Throw
               - CompactHeadingMarkdownWriter_Dispose_DisposesInnerAndRejectsFurtherWrites
+              - CompactHeadingMarkdownWriter_Dispose_WithoutComplete_PublishesNothing
               - CompactHeadingMarkdownWriter_Complete_CompletesInnerAndRejectsFurtherWrites
+              - CompactHeadingMarkdownWriter_Complete_InnerRejectsQueuedWrite_ThrowsAndDisposeDisposesInner
               - CompactHeadingMarkdownWriter_Constructor_InvalidArguments_Throw

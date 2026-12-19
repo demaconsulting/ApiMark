@@ -1,0 +1,60 @@
+---
+# PageAnchorAllocator unit requirements
+sections:
+  - title: ApiMarkCore Requirements
+    sections:
+      - title: PageAnchorAllocator Requirements
+        requirements:
+          - id: ApiMarkCore-PageAnchorAllocator-SlugLikeGitHub
+            title: PageAnchorAllocator shall build the base id of heading or anchor text as GitHub does (github-slugger) by stripping the surrounding spaces and tabs, lower-casing (with İ becoming i and a combining dot above, as in JavaScript), keeping letters, marks, decimal digits, letter numbers, connector punctuation, symbols with the Unicode Alphabetic property, and hyphens, turning each space into a hyphen, and removing every other character, so that the base id of Markdown-escaped text equals the base id of the text it renders.
+            justification: |
+              An id is only useful when it equals the id the renderer gives the heading, so links
+              and anchors agree with the rendered page. Emitters escape headings so that names render
+              literally; the escapes must not change the id.
+            tests:
+              - PageAnchorAllocator_Slug_MixedCaseAndPunctuation_ReturnsGitHubSlug
+              - PageAnchorAllocator_Slug_BackslashEscapedText_EqualsSlugOfRawText
+              - PageAnchorAllocator_Slug_SurroundingSpacesAndTabs_AreStripped
+              - PageAnchorAllocator_Slug_UnicodeMarksAndSymbols_KeepsLettersMarksAndDigits
+              - PageAnchorAllocator_Slug_AlphabeticSymbols_AreKept
+              - PageAnchorAllocator_Slug_CapitalIWithDotAbove_LowerCasesLikeJavaScript
+              - PageAnchorAllocator_Slug_NoIdCharacters_ReturnsEmpty
+          - id: ApiMarkCore-PageAnchorAllocator-NumberHeadingsLikeRenderer
+            title: PageAnchorAllocator shall give the headings of a page, added in page order, the ids a renderer gives them, numbering a repeated base id -1, -2, and so on and skipping any id already taken, including an empty base id.
+            justification: |
+              The allocator must know the exact id of every heading on the page, as the renderer
+              assigns it, before it can choose anchor ids that do not collide with any of them.
+            tests:
+              - PageAnchorAllocator_AddHeading_RepeatedText_NumbersLikeGitHub
+              - PageAnchorAllocator_AddHeading_GeneratedIdTaken_SkipsToNextNumber
+              - PageAnchorAllocator_AddHeading_EmptySlug_NumbersFromEmpty
+          - id: ApiMarkCore-PageAnchorAllocator-AnchorsAvoidEveryId
+            title: PageAnchorAllocator shall give each explicit anchor the base id of its text when that id is free, and otherwise number it past every heading id and every earlier anchor id of the page.
+            justification: |
+              A renderer does not number explicit anchors, so an anchor that takes a heading id or
+              another anchor's id makes the id ambiguous. Keeping the base id when it is free keeps
+              anchor ids predictable.
+            tests:
+              - PageAnchorAllocator_AddAnchor_SlugOfHeading_NumberedPastHeading
+              - PageAnchorAllocator_AddAnchor_RepeatedText_NumberedPastHeadingsAndEarlierAnchors
+          - id: ApiMarkCore-PageAnchorAllocator-EmptySlugWritesNoAnchor
+            title: PageAnchorAllocator shall return an empty id, and record nothing, for an anchor whose text has an empty base id.
+            justification: |
+              An anchor with an empty id cannot be linked to and is not valid HTML, so the caller
+              writes no anchor; it then takes no part in the numbering.
+            tests:
+              - PageAnchorAllocator_AddAnchor_EmptySlug_ReturnsEmptyAndRecordsNothing
+          - id: ApiMarkCore-PageAnchorAllocator-RejectHeadingAfterAnchor
+            title: PageAnchorAllocator shall reject a heading added after the first anchor with InvalidOperationException.
+            justification: |
+              A heading added after an anchor could receive, from the renderer, an id the anchor
+              already holds. Rejecting it makes a misuse visible instead of writing a page with a
+              repeated id.
+            tests:
+              - PageAnchorAllocator_AddHeading_AfterAddAnchor_ThrowsInvalidOperationException
+          - id: ApiMarkCore-PageAnchorAllocator-RejectNullText
+            title: PageAnchorAllocator shall reject null text with ArgumentNullException.
+            justification: |
+              Null text has no id; failing fast gives the caller a clear diagnostic.
+            tests:
+              - PageAnchorAllocator_Methods_NullText_ThrowArgumentNullException

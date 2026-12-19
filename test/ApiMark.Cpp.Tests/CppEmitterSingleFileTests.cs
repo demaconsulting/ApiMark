@@ -843,7 +843,7 @@ public class CppEmitterSingleFileTests
 
     /// <summary>
     ///     Validates that with compact members the namespace and class stay headings and each member
-    ///     becomes a bold entry whose anchor is the id the member heading would have had.
+    ///     becomes a bold entry whose anchor is the slug of the member text.
     /// </summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries()
@@ -933,9 +933,49 @@ public class CppEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Validates that with compact members a member whose name has the slug of a later type heading
+    ///     gets an anchor numbered past that heading, so every heading and anchor id on the page is unique.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMemberNamedLikeLaterType_AllIdsUnique()
+    {
+        // Arrange: class Alpha with a method beta(), and a later class Beta
+        var doc = new CppDocComment("Documented.", null, [], null);
+        var alpha = new CppClass(
+            "Alpha",
+            [],
+            [],
+            [new CppFunction("beta", "void", [], CppAccessibility.Public, false, false, false, false, false, false, null, doc)],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            doc);
+        var beta = new CppClass("Beta", [], [], [], [], [], [], false, false, null, doc);
+        var options = new CppGeneratorOptions { LibraryName = "Probe", PublicIncludeRoots = [FixturePaths.GetFixtureIncludeDir()] };
+        var ns = new CppEmitter.NamespaceDeclarations("probe", null);
+        ns.Classes.Add(alpha);
+        ns.Classes.Add(beta);
+        var nsDecls = new SortedDictionary<string, CppEmitter.NamespaceDeclarations>(StringComparer.Ordinal) { ["probe"] = ns };
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var factory = new InMemoryMarkdownWriterFactory();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new CppEmitterSingleFile(new CppEmitter(options, nsDecls, resolver), nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the type heading Beta keeps the id beta, so the earlier member entry takes beta-1
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(3, "Beta"), operations);
+        Assert.Contains(new ParagraphOperation("<a id=\"beta-1\"></a>**beta()**"), operations);
+    }
+
+    /// <summary>
     ///     Validates that with compact members the <c>*</c> of a pointer parameter and of an operator
     ///     name is escaped in the entry text, so the entry renders literally, while each anchor keeps
-    ///     the id the member heading would have had.
+    ///     the slug of the member text.
     /// </summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText()

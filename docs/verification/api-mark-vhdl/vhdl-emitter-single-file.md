@@ -23,8 +23,9 @@ configuration are required.
 - Subprogram sections start with the signature code block and have no sub-headings: the
   parameters table and the bold Returns paragraph follow without headings, so the
   subprogram heading (depth+3) is the deepest heading and `--depth 3` stays within H6.
-- With compact members, sections and subprograms are anchored bold entries and no heading is
-  deeper than the entity or package level; by default no anchors are written.
+- With compact members, sections and subprograms are anchored bold entries whose ids are unique
+  among every heading and anchor id of the page, and no heading is deeper than the entity or
+  package level; by default no anchors are written.
 - An entity's Generics and Ports sections are written only when the entity declares at least
   one generic or port, respectively; no empty-section placeholder is written.
 - The `@test` descriptions of an entity or package are written as a bulleted list under a Tests
@@ -180,6 +181,11 @@ it. This scenario is tested by `VhdlEmitterSingleFile_Emit_OmitTitle_FirstHeadin
 the subprogram is written as `<a id="to_natural"></a>**to\_natural**`, with the underscore
 escaped and kept in the id. This scenario is tested
 by `VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries`.
+
+**Section named like a later package gets a unique anchor**: Verifies that with compact members
+the Ports section of an entity is anchored `ports-1`, because the later package heading `ports`
+has the id `ports`, so no id of the page repeats. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_CompactSectionNamedLikeLaterPackage_AllIdsUnique`.
 
 **Default output has no anchors**: Verifies that without compact members the subprogram is an
 H4 heading and no paragraph contains an explicit anchor, so the default output is unchanged.

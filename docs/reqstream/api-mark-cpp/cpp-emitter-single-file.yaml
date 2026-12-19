@@ -188,15 +188,17 @@ sections:
             tests:
               - CppEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth
           - id: ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
-            title: CppEmitterSingleFile shall, when compact members are configured, keep namespace and type headings and write every member-level heading as an anchored bold entry whose id is the one the member heading would have had and whose text renders literally, and shall write no such entries otherwise.
+            title: CppEmitterSingleFile shall, when compact members are configured, keep namespace and type headings and write every member-level heading as an anchored bold entry whose text renders literally and whose id is unique among every heading id and anchor id of the page, and shall write no such entries otherwise.
             justification: |
               A table of contents built from the headings would otherwise list every member. The
-              anchors keep links to members working, and the default output stays unchanged. C++
-              member texts contain the * of pointer types and operator names, which must not
-              break the bold entry.
+              anchors keep members addressable by link, and the default output stays unchanged. An
+              anchor id that a heading of the page also has (a member beta() and a later type Beta)
+              would make links ambiguous. C++ member texts contain the * of pointer types and
+              operator names, which must not break the bold entry.
             tests:
               - CppEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries
               - CppEmitterSingleFile_Emit_CompactMembersRepeatedNames_GetNumberedAnchors
+              - CppEmitterSingleFile_Emit_CompactMemberNamedLikeLaterType_AllIdsUnique
               - CppEmitterSingleFile_Emit_CompactMembersPointerAndOperator_EscapesEntryText
               - CppEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted
           - id: ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening

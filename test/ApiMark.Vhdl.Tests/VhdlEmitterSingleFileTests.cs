@@ -719,6 +719,32 @@ public class VhdlEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Validates that with compact members a section whose title has the slug of a later package
+    ///     heading gets an anchor numbered past that heading, so every heading and anchor id on the page
+    ///     is unique.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_CompactSectionNamedLikeLaterPackage_AllIdsUnique()
+    {
+        // Arrange: an entity with a Ports section, then a package named ports
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        var doc = new VhdlDocComment("Documented.", null, []);
+        var entity = new VhdlEntityDecl("counter", [], [new VhdlPortDoc("clk", "IN", "std_logic", null)], doc);
+        var pkg = new VhdlPackageDecl("ports", doc, [], [], [], []);
+        var fileModels = new List<VhdlFileModel> { new("counter.vhd", [entity], [], [pkg]) };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new VhdlEmitterSingleFile(new VhdlEmitter(options, fileModels), fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the package heading keeps the id ports, so the earlier Ports entry takes ports-1
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(3, "ports"), operations);
+        Assert.Contains(new ParagraphOperation("<a id=\"ports-1\"></a>**Ports**"), operations);
+    }
+
+    /// <summary>
     ///     Validates that with compact members and a declaration level deeper than H6 the emitter
     ///     throws before creating the <c>api.md</c> writer, so no writer is opened and left undisposed.
     /// </summary>

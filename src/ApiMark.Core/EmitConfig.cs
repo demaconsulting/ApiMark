@@ -103,8 +103,9 @@ public sealed class EmitConfig
     ///     When <see langword="true"/>, single-file emitters keep namespaces and types as headings and
     ///     write every heading below the type level (members, and the sections of VHDL entities and
     ///     packages) as an anchored bold entry, using <see cref="CompactHeadingMarkdownWriter"/>, so a
-    ///     table of contents built from the headings lists namespaces and types only. The anchors carry
-    ///     the ids the default headings would have, so links to members still resolve. Gradual-disclosure
+    ///     table of contents built from the headings lists namespaces and types only. Each anchor id is
+    ///     the GitHub slug of the entry text, numbered so that every heading and anchor id of the page is
+    ///     unique, so members stay addressable by link. Gradual-disclosure
     ///     output ignores this value: its pages list members in tables, not headings. When
     ///     <see langword="false"/>, the output is unchanged.
     /// </remarks>

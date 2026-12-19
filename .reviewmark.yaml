@@ -145,6 +145,17 @@ reviews:
       - src/ApiMark.Core/HeadingAnchorTable.cs
       - test/ApiMark.Core.Tests/MarkdownTextTests.cs
       - test/ApiMark.Core.Tests/HeadingAnchorTableTests.cs
+  - id: ApiMark-Core-PageAnchorAllocator
+    title: Review that ApiMark Core PageAnchorAllocator Implementation is Correct
+    context:
+      - docs/design/api-mark-core.md
+      - docs/reqstream/api-mark-core.yaml
+    paths:
+      - docs/reqstream/api-mark-core/page-anchor-allocator.yaml
+      - docs/design/api-mark-core/page-anchor-allocator.md
+      - docs/verification/api-mark-core/page-anchor-allocator.md
+      - src/ApiMark.Core/PageAnchorAllocator.cs
+      - test/ApiMark.Core.Tests/PageAnchorAllocatorTests.cs
   - id: ApiMark-Core-IContext
     title: Review that ApiMark Core IContext Implementation is Correct
     context:

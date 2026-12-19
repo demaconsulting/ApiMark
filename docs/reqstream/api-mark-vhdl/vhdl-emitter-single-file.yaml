@@ -51,12 +51,15 @@ sections:
               - VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersTableWithoutHeading
               - VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsParagraph
           - id: ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
-            title: VhdlEmitterSingleFile shall, when compact members are configured, keep the group, entity, and package headings and write every heading below them (sections and subprograms) as an anchored bold entry, and shall write no such entries otherwise.
+            title: VhdlEmitterSingleFile shall, when compact members are configured, keep the group, entity, and package headings and write every heading below them (sections and subprograms) as an anchored bold entry whose id is unique among every heading id and anchor id of the page, and shall write no such entries otherwise.
             justification: |
               A table of contents built from the headings would otherwise list every section and
-              subprogram. The anchors keep links working, and the default output stays unchanged.
+              subprogram. The anchors keep sections and subprograms addressable by link, and the
+              default output stays unchanged. An anchor id that a heading of the page also has (a
+              Ports section and a later package ports) would make links ambiguous.
             tests:
               - VhdlEmitterSingleFile_Emit_CompactMembers_SectionsAreAnchoredEntries
+              - VhdlEmitterSingleFile_Emit_CompactSectionNamedLikeLaterPackage_AllIdsUnique
               - VhdlEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted
           - id: ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
             title: VhdlEmitterSingleFile shall, when compact members are configured and the entity and package level would be deeper than H6, throw ArgumentOutOfRangeException before creating the api.md writer.

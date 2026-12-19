@@ -43,10 +43,12 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_OmitTitle_FirstHeadingIsNamespaceAtDepth
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-CompactMembersAsAnchoredEntries
-            title: DotNetEmitterSingleFile shall, when compact members are configured, keep namespace and type headings and write every member-level heading (members and Inherited Members) as an anchored bold entry whose id is the one the heading would have had and differs from every other anchor id, and shall write no such entries otherwise.
+            title: DotNetEmitterSingleFile shall, when compact members are configured, keep namespace and type headings and write every member-level heading (members and Inherited Members) as an anchored bold entry whose id is unique among every heading id and anchor id of the page, and shall write no such entries otherwise.
             justification: |
               A table of contents built from the headings would otherwise list every member. The
-              anchors keep links to members working, and the default output stays unchanged.
+              anchors keep members addressable by link, and the default output stays unchanged. An
+              anchor id that a heading of the page also has (a member and a later type of the same
+              name) would make links ambiguous.
             tests:
               - DotNetEmitterSingleFile_Emit_CompactMembers_MembersAreAnchoredEntries
               - DotNetEmitterSingleFile_Emit_DefaultConfig_NoAnchorsEmitted

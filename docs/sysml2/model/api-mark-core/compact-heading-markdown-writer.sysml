@@ -3,7 +3,7 @@ package ApiMarkCore_CompactHeadingMarkdownWriter {
 
     part def CompactHeadingMarkdownWriter {
         doc /* CompactHeadingMarkdownWriter is an IMarkdownWriter decorator that writes headings below a
-              maximum level as anchored bold entries with the ids the headings would have had, so the
+              maximum level as anchored bold entries with ids unique on the page, so the
               single-file emitters can keep members out of a table of contents. */
 
         metadata info : SoftwareInfo {
@@ -18,6 +18,8 @@ package ApiMarkCore_CompactHeadingMarkdownWriter {
     // Implements the writer contract and forwards every write to the wrapped writer
     dependency CompactHeadingMarkdownWriter to ApiMarkCore_IMarkdownWriter::IMarkdownWriter;
 
-    // Computes heading ids and numbers repeats with the shared heading-anchor helpers
+    // Strips heading content with the shared Markdown text helpers
     dependency CompactHeadingMarkdownWriter to ApiMarkCore_MarkdownText::MarkdownText;
+    // Allocates every heading id and entry anchor id of the page
+    dependency CompactHeadingMarkdownWriter to ApiMarkCore_PageAnchorAllocator::PageAnchorAllocator;
 }

@@ -18,8 +18,8 @@ The library title text is `EmitConfig.Title` when one is supplied. When
 headings are at `HeadingDepth`. When `EmitConfig.CompactMembers` is set, the `api.md`
 writer is wrapped in `CompactHeadingMarkdownWriter` with the maximum heading level
 `depth+2`, so namespaces and types stay headings and every H{depth+3} heading (members and
-class-scoped type aliases) is written as an `<a id="{id}"></a>**{text}**` entry carrying the
-id the heading would have had; without the option no wrapper is created and the output is
+class-scoped type aliases) is written as an `<a id="{id}"></a>**{text}**` entry whose id is
+unique among every heading and anchor id of the page; without the option no wrapper is created and the output is
 unchanged. Type links are omitted in single-file mode to prevent anchor collisions when all
 members share a single file. The path convention appendix is also omitted because it
 only applies to the multi-file layout.
