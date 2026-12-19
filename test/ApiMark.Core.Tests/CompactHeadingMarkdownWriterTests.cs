@@ -508,7 +508,7 @@ public sealed class CompactHeadingMarkdownWriterTests
     {
         // Arrange
         var inner = new InMemoryMarkdownWriter();
-        var writer = new CompactHeadingMarkdownWriter(inner, 3);
+        using var writer = new CompactHeadingMarkdownWriter(inner, 3);
         writer.WriteHeading(3, "Widget");
         writer.WriteHeading(4, "get()");
         writer.WriteParagraph("Gets the value.");
@@ -532,7 +532,7 @@ public sealed class CompactHeadingMarkdownWriterTests
     {
         // Arrange: a table whose row has fewer cells than headers, which only the wrapped writer checks
         var inner = new InMemoryMarkdownWriter();
-        var writer = new CompactHeadingMarkdownWriter(inner, 3);
+        using var writer = new CompactHeadingMarkdownWriter(inner, 3);
         writer.WriteHeading(4, "get()");
         writer.WriteTable(["Parameter", "Type"], [["value"]]);
 

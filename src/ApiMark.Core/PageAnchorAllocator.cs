@@ -76,6 +76,7 @@ public sealed class PageAnchorAllocator
         // surrounding spaces and tabs that would otherwise become leading or trailing hyphens
         var content = text.Trim(' ', '\t');
         var builder = new StringBuilder(content.Length);
+        Span<char> utf16 = stackalloc char[2];
         foreach (var rune in content.EnumerateRunes())
         {
             // JavaScript's toLowerCase applies the full (unconditional) mapping of U+0130, which
@@ -94,7 +95,7 @@ public sealed class PageAnchorAllocator
             }
             else if (lower.Value == '-' || IsIdRune(lower))
             {
-                builder.Append(lower.ToString());
+                builder.Append(utf16[..lower.EncodeToUtf16(utf16)]);
             }
         }
 
