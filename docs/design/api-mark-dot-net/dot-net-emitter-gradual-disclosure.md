@@ -233,7 +233,9 @@ under its containing type's folder.
 - *Path pattern*:
   `factory.CreateMarkdown("{namespaceFolderPath}/{GetTypeFileName(containingType)}", GetTypeFileName(nestedType))` — the
   nested type's page is placed under its containing type's folder segment.
-- *Algorithm*: Called from `WriteTypePage` for each element of `GetVisibleNestedTypes(ctx.Type)`. Each nested type's
+- *Algorithm*: Called from `WriteTypePage` for each element of `GetVisibleNestedTypes(ctx.Type)`, which applies the
+  visibility, obsolete, and exclude-pattern filters (so an obsolete or excluded nested type gets neither a Nested
+  Types row nor a page, and nor do the types nested in it). Each nested type's
   page is written by recursively calling `WriteTypePage` with the updated context; the nested type's own members are
   iterated and documented on that page following the same process as any other type page.
 

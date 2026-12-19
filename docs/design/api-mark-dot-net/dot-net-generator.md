@@ -227,7 +227,10 @@ memory and returns a `DotNetEmitter` ready to emit.
   filtered type set, a namespace whose every type is excluded (or otherwise
   filtered) never becomes a dictionary key and therefore never appears in any
   generated index or page — the same mechanism that already applies to
-  obsolete-only namespaces when `IncludeObsolete` is false.
+  obsolete-only namespaces when `IncludeObsolete` is false. The compiled patterns are also passed to the model
+  (`DotNetAstModelArgs.ExcludePatterns`), where `DotNetEmitter.GetVisibleNestedTypes` applies them, with the obsolete
+  filter, to nested types (a nested type's full name joins its declaring types with `.`, for example
+  `MyLib.Outer.Inner`), so a nested type is left out of the output exactly when `--enforce-docs` skips it.
 - *TypeLinkResolver scope*: `TypeLinkResolver` is constructed with `rootNamespaces` only (not all namespaces), plus
   `generateLinks: true`, the external link targets, and `documentedModule: assembly.MainModule` (the identity of the
   module being documented, so that types of other modules are never treated as intra-assembly), which constrains which

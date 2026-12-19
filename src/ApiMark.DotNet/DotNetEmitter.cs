@@ -292,7 +292,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>
     ///     Returns <c>true</c> when <paramref name="type"/> has its own documentation page: a top-level
     ///     type that the generator listed in <see cref="DotNetAstModel.ByNamespace"/>, or a nested type
-    ///     that is visible and whose whole declaring chain is documented.
+    ///     that <see cref="GetVisibleNestedTypes"/> lists and whose whole declaring chain is documented.
     /// </summary>
     /// <remarks>
     ///     The top-level answer reads the generator's own page list rather than re-deriving a rule, so
@@ -315,8 +315,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>
-    ///     Returns the nested types of <paramref name="type"/> that satisfy the visibility
-    ///     setting in <see cref="DotNetAstModel.Options"/>, ordered by name.
+    ///     Returns the nested types of <paramref name="type"/> that are documented: visible at the tier in
+    ///     <see cref="DotNetAstModel.Options"/>, not obsolete unless obsolete APIs are included, and not
+    ///     matched by an exclude pattern, ordered by name.
     /// </summary>
     /// <remarks>
     ///     Nested-type visibility is tested with the <c>IsNested*</c> flags rather than the
@@ -326,12 +327,18 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     the cached-lambda class, etc.) are always excluded, even at <see cref="ApiVisibility.All"/>:
     ///     they are implementation details with no source-level documentation, and several of
     ///     their names contain characters (<c>&lt;</c>, <c>&gt;</c>, <c>|</c>) that are invalid in
-    ///     Windows file paths.
+    ///     Windows file paths. The obsolete and exclude-pattern filters are the ones the generator applies
+    ///     to top-level types and <see cref="DocumentationCoverageChecker"/> applies at every nesting level,
+    ///     so the documented output and the coverage check agree; a nested ref struct that only the compiler
+    ///     marks obsolete stays documented (see <see cref="IsObsolete"/>). A nested type left out here takes
+    ///     its own nested types with it, because none of them is reached. Every page, Nested Types row,
+    ///     "Inherited from" link, and type or <c>cref</c> link derives from this list (through
+    ///     <see cref="IsTypeDocumented"/> and the generator's emitted-type index).
     /// </remarks>
     /// <param name="type">The declaring type whose nested types are to be filtered.</param>
     /// <returns>
     ///     An ordered enumerable of nested <see cref="TypeDefinition"/> instances that pass
-    ///     the current visibility filter.
+    ///     the visibility, obsolete, and exclude-pattern filters.
     /// </returns>
     internal IEnumerable<TypeDefinition> GetVisibleNestedTypes(TypeDefinition type)
     {
@@ -344,6 +351,8 @@ internal sealed class DotNetEmitter : IApiEmitter
                 ApiVisibility.All => true,
                 _ => t.IsNestedPublic,
             })
+            .Where(t => Model.Options.IncludeObsolete || !IsObsolete(t))
+            .Where(t => !DotNetGenerator.IsExcluded(t, Model.ExcludePatterns))
             .OrderBy(t => t.Name, StringComparer.Ordinal);
     }
 

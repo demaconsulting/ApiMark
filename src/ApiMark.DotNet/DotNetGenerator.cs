@@ -206,7 +206,8 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                         g => BuildNamespaceDescription(g, xmlDocs),
                         StringComparer.Ordinal);
 
-                // Compile the configured exclude patterns once, up front, for reuse in the filter chain below.
+                // Compile the configured exclude patterns once, up front, for reuse in the filter chain below
+                // and, through the model, in the emitter's nested-type filter.
                 var excludePatterns = CompileExcludePatterns(_options.ExcludePatterns);
 
                 // Collect all types that pass the visibility, obsolete, compiler-generated, and exclude-pattern filters.
@@ -266,7 +267,8 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                     namespaceDescriptions,
                     resolver,
                     _options,
-                    crefTargets));
+                    crefTargets,
+                    excludePatterns));
                 var emitter = new DotNetEmitter(model);
 
                 // The member-to-page index and emitted-type-id set used for <see cref>/<seealso

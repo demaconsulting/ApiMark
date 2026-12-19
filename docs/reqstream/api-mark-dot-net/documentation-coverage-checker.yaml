@@ -43,7 +43,7 @@ sections:
               - Check_NestedTypeFullyDocumented_ChecksBothLevelsWithZeroViolations
               - Check_NestedTypeMemberMissingSummary_ReportsViolationOnNestedType
           - id: ApiMarkDotNet-DocumentationCoverageChecker-ApplyExcludePatternsAndObsoleteFilter
-            title: DocumentationCoverageChecker shall honor the same exclude-pattern and obsolete-inclusion filters used for Markdown emission, and shall never check a NamespaceDoc carrier type.
+            title: DocumentationCoverageChecker shall honor the same exclude-pattern and obsolete-inclusion filters used for Markdown emission, for top-level and nested types, and shall never check a NamespaceDoc carrier type.
             justification: |
               Enforcement should respect the same namespace/type exclusions and
               obsolete-member policy already configured for emission so that types
@@ -57,6 +57,7 @@ sections:
               - Check_NamespaceDocCarrier_IsNeverChecked
               - Check_UndocumentedRequiredMembersConstructor_ReportsViolation
               - Check_UndocumentedRefStructs_ReportsViolations
+              - Check_NestedObsoleteAndExcludedTypes_FollowFilters
           - id: ApiMarkDotNet-DocumentationCoverageChecker-ExcludeRecordEqualityContract
             title: DocumentationCoverageChecker shall never report a record's synthesized `EqualityContract` property as undocumented, regardless of enforcement visibility tier, while still reporting a hand-written property that happens to share that name.
             justification: |

@@ -50,7 +50,7 @@ sections:
               - DotNetGenerator_Generate_AllVisibility_IncludesPrivateMembers
               - DotNetGenerator_Generate_DefaultTier_DocumentsExplicitImplementationsOfVisibleInterfaces
           - id: ApiMarkDotNet-DotNetGenerator-IncludeObsoleteApisWhenRequested
-            title: DotNetGenerator shall control obsolete API inclusion via the IncludeObsolete flag, including them when enabled and omitting them when disabled.
+            title: DotNetGenerator shall control obsolete API inclusion via the IncludeObsolete flag, including them when enabled and omitting them when disabled, for nested types as for top-level types.
             justification: |
               Teams sometimes need complete historical reference output and sometimes need
               only the actively supported API surface, so obsolete items must be controllable.
@@ -58,8 +58,12 @@ sections:
               - DotNetGenerator_IncludeObsolete_Toggle_ControlsObsoleteOutput
               - DotNetGenerator_Generate_RequiredMembersTypes_DocumentConstructors
               - DotNetGenerator_Generate_RefStructTypes_DocumentedByDefault
+              - DotNetGenerator_Generate_ObsoleteNestedTypes_FollowObsoleteFilter
+              - DotNetGenerator_Generate_ObsoleteNestedType_NotLinked
+              - DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters
+              - DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages
           - id: ApiMarkDotNet-DotNetGenerator-FilterByExcludePattern
-            title: DotNetGenerator shall exclude types and namespaces matching a configured wildcard exclude pattern from all generated output, including indexes.
+            title: DotNetGenerator shall exclude types and namespaces matching a configured wildcard exclude pattern from all generated output, including indexes, and shall exclude a matching nested type together with the types nested in it.
             justification: |
               Teams documenting assemblies that bundle generated code (such as ANTLR parser
               output) need a way to omit entire namespaces or specific types from generated
@@ -71,6 +75,9 @@ sections:
               - DotNetGenerator_Generate_WildcardExcludePattern_RemovesEntireNamespaceFromIndex
               - DotNetGenerator_Generate_NonMatchingExcludePattern_LeavesOutputUnaffected
               - DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked
+              - DotNetGenerator_Generate_ExcludedNestedType_RemovedFromOutput
+              - DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters
+              - DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages
           - id: ApiMarkDotNet-DotNetGenerator-RecognizeNamespaceDocCarrierClass
             title: DotNetGenerator shall recognize internal static NamespaceDoc classes as namespace documentation carriers.
             justification: |

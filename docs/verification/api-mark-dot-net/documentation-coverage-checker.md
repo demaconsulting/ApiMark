@@ -205,6 +205,13 @@ is tested by `Check_UndocumentedRequiredMembersConstructor_ReportsViolation`.
 `[Obsolete]`, are reported together with their members, while a ref struct the source marks `[Obsolete]` is still
 skipped when `includeObsolete` is `false`. This scenario is tested by `Check_UndocumentedRefStructs_ReportsViolations`.
 
+**Nested types follow the obsolete and exclude-pattern filters**: Arrange `NestedFilterOuter` with an empty XML
+documentation file. Expected: with `includeObsolete` `false` the reported nested types are `Inner`, `Inner.Deeper`,
+and `NestedRef` (a ref struct marked obsolete only by the compiler); with `true` the obsolete `OldNested` and
+`OldNestedRef` are added; with a pattern excluding `Inner`, only `NestedRef` remains, because `Inner.Deeper` is skipped
+with `Inner`. These are the nested types the generated output documents. This scenario is tested by
+`Check_NestedObsoleteAndExcludedTypes_FollowFilters`.
+
 **NamespaceDoc carrier is never checked**: Verifies that an
 `internal static class NamespaceDoc` carrier type is always excluded from
 the scan, regardless of its own documentation state — it is not a

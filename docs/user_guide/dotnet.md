@@ -318,11 +318,14 @@ Single-file output has no breadcrumbs.
 ### Nested Types
 
 Nested types get their own page in the gradual-disclosure tree and also appear in a
-*Nested Types* section on the parent type page.
+*Nested Types* section on the parent type page. The obsolete and `--exclude` filters apply to nested types exactly as
+to top-level ones: an obsolete nested type (unless `--include-obsolete` is passed) or a nested type matched by an
+`--exclude` pattern gets no page, no *Nested Types* row, and no single-file section, and neither do the types nested
+in it.
 
 ### Obsolete Members
 
-Members annotated with `[Obsolete]` are excluded from the output by default. Pass
+Types (including nested types) and members annotated with `[Obsolete]` are excluded from the output by default. Pass
 `--include-obsolete` to include them.
 
 The compiler also marks every constructor of a type with `required` members `[Obsolete]` (with the fixed message
@@ -342,7 +345,8 @@ generated documentation, such as ANTLR-generated parser code. Each pattern may
 contain `*` as a wildcard matching any sequence of characters and is matched
 against both a type's full namespace-qualified name and its containing
 namespace. For example, `--exclude "Antlr4.*"` excludes every namespace and
-type under `Antlr4`. A namespace whose every type is excluded (whether by
+type under `Antlr4`. A nested type is named with `.` between the types, so `--exclude "MyLib.Outer.Inner"` excludes
+the nested type `Inner` of `Outer` and every type nested in it. A namespace whose every type is excluded (whether by
 `--exclude` or by the visibility/obsolete filters above) does not appear in
 any generated index or page.
 

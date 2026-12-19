@@ -140,6 +140,35 @@ the Returns cells name each type without a page unlinked (`ObsoleteClass?`, `Obs
 `SampleClass`) and link each type with a page, so no cell links to a page that is never written. This scenario is
 tested by `DotNetGenerator_Generate_MemberTypeWithoutPage_NotLinked`.
 
+**Obsolete nested types follow the obsolete filter**: Arrange `NestedFilterOuter`, which nests an obsolete class
+`OldNested`, a ref struct `NestedRef` (marked obsolete only by the compiler), a ref struct `OldNestedRef` that the
+source marks `[Obsolete]`, and `Inner` with its own nested `Deeper`. Act: generate with and without IncludeObsolete.
+Expected: by default the pages and Nested Types rows are `Inner`, `Inner/Deeper`, and `NestedRef` only; with
+IncludeObsolete, `OldNested` and `OldNestedRef` are added. This scenario is tested by
+`DotNetGenerator_Generate_ObsoleteNestedTypes_FollowObsoleteFilter`.
+
+**Excluded nested types are removed with their own nested types**: Arrange `NestedFilterOuter` with the exclude
+pattern `ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner`, and separately `...NestedFilterOuter.Inner.Deeper`.
+Expected: the first removes the pages and rows of `Inner` and `Inner/Deeper`; the second removes only `Deeper`, so
+`Inner` has no Nested Types section. This scenario is tested by
+`DotNetGenerator_Generate_ExcludedNestedType_RemovedFromOutput`.
+
+**Single-file output applies the nested-type filters**: Arrange `NestedFilterOuter`. Act: generate single-file output
+by default and with `Inner` excluded. Expected: the type headings of the section are `NestedFilterOuter`, `Inner`,
+`Deeper`, and `NestedRef` by default, and `NestedFilterOuter` and `NestedRef` with `Inner` excluded. This scenario is
+tested by `DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters`.
+
+**Links to an obsolete nested type are not written**: Arrange `NestedFilterOuter.GetOld`, which returns `OldNested?`
+and names it in a `cref`. Expected: by default the Returns cell is `OldNested?` and the description shows the code
+span `` `OldNested` ``, with no link to the missing page. This scenario is tested by
+`DotNetGenerator_Generate_ObsoleteNestedType_NotLinked`.
+
+**The coverage check and the output agree on nested types**: Arrange an empty XML documentation file and exclude
+patterns for every top-level type but `NestedFilterOuter`, with and without `Inner` excluded. Act: run
+`CheckDocumentationCoverage("Public")` and generate. Expected: the nested types the check reports are exactly the
+nested types with a page. This scenario is tested by
+`DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages`.
+
 **Error handling rejects a missing XML documentation file**: Verifies that `Parse` throws
 `FileNotFoundException` when the configured XML documentation path does not exist on disk. This
 scenario is tested by `DotNetGenerator_Generate_XmlDocMissing_ThrowsFileNotFoundException`.

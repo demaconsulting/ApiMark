@@ -624,10 +624,11 @@ link resolves to an emitted page (a public nested base links to its nested page)
 A base type that is internal cannot be the base of a public type in C#, so that shape cannot be a fixture.
 
 **Bases without a page are not linked**: Arrange `CompilerGeneratedMarkedDerived` (base marked
-`[CompilerGenerated]`), `ObsoleteClassDerived` (obsolete base), and `InheritedTierDerived` with an exclude pattern
-for its base `InheritedTierBase`. Act: emit at `All` without obsolete APIs, and at `Public` with the pattern.
-Expected: the headings are the code spans `` `CompilerGeneratedMarkedClass` ``, `` `ObsoleteClass` ``, and
-`` `InheritedTierBase` ``, and no page is written for the excluded base. Tested by
+`[CompilerGenerated]`), `ObsoleteClassDerived` (obsolete base), `OldNestedDerived` (obsolete nested base
+`NestedFilterOuter.OldNested`), and `InheritedTierDerived` with an exclude pattern for its base `InheritedTierBase`.
+Act: emit at `All` without obsolete APIs, and at `Public` with the pattern. Expected: the headings are the code spans
+`` `CompilerGeneratedMarkedClass` ``, `` `ObsoleteClass` ``, `` `OldNested` ``, and `` `InheritedTierBase` ``, and no
+page is written for the excluded base. Tested by
 `DotNetEmitterGradualDisclosure_Emit_BaseWithoutPage_InheritedHeadingNotLinked` and
 `DotNetEmitterGradualDisclosure_Emit_ExcludedBase_InheritedHeadingNotLinked`.
 

@@ -326,6 +326,7 @@ public partial class DotNetEmitterInheritedMembersTests
     [Theory]
     [InlineData("CompilerGeneratedMarkedDerived", "### Inherited from `CompilerGeneratedMarkedClass`")]
     [InlineData("ObsoleteClassDerived", "### Inherited from `ObsoleteClass`")]
+    [InlineData("OldNestedDerived", "### Inherited from `OldNested`")]
     public void DotNetEmitterGradualDisclosure_Emit_BaseWithoutPage_InheritedHeadingNotLinked(string typeName, string expectedHeading)
     {
         // Arrange / Act

@@ -1094,6 +1094,50 @@ public class DocumentationCoverageCheckerTests
         Assert.Equal(0, result.UndocumentedCount);
     }
 
+    /// <summary>
+    ///     Validates that the obsolete and exclude-pattern filters apply to nested types at every level: an obsolete
+    ///     nested class and a nested ref struct the source marks obsolete are skipped by default, a nested ref struct
+    ///     that only the compiler marks obsolete is checked, and an excluded nested type is skipped with the type
+    ///     nested in it.
+    /// </summary>
+    /// <param name="includeObsolete">Whether obsolete APIs are checked.</param>
+    /// <param name="excludeInner">Whether the nested type <c>Inner</c> is excluded by a pattern.</param>
+    /// <param name="expectedTypes">The nested types expected to be reported, relative to <c>NestedFilterOuter</c>.</param>
+    [Theory]
+    [InlineData(false, false, new[] { "Inner", "Inner.Deeper", "NestedRef" })]
+    [InlineData(true, false, new[] { "Inner", "Inner.Deeper", "NestedRef", "OldNested", "OldNestedRef" })]
+    [InlineData(false, true, new[] { "NestedRef" })]
+    public void Check_NestedObsoleteAndExcludedTypes_FollowFilters(bool includeObsolete, bool excludeInner, string[] expectedTypes)
+    {
+        // Arrange — the XML documents nothing, so every checked type is reported
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc(string.Empty);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.NestedFilterOuter");
+            if (excludeInner)
+            {
+                excludePatterns.Add("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner");
+            }
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete, excludePatterns);
+
+            // Assert — exactly the expected nested types are checked
+            const string prefix = "ApiMark.DotNet.Fixtures.NestedFilterOuter.";
+            var reported = result.UndocumentedItems
+                .Where(i => i.Kind == "Type" && i.DisplayName.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(i => i.DisplayName[prefix.Length..])
+                .Order(StringComparer.Ordinal);
+            Assert.Equal(expectedTypes, reported);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
     /// <summary>Validates that obsolete types are scanned (and can be reported as violations) when opted in.</summary>
     [Fact]
     public void Check_IncludeObsoleteTrue_ScansObsoleteTypeAndReportsMissingSummary()

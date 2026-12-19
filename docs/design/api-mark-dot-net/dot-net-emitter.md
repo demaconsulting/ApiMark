@@ -172,7 +172,14 @@ These helpers are grouped by concern:
   classes, async/iterator state machines, etc.), even at `ApiVisibility.All`:
   they carry no source-level documentation, and several of their names contain
   characters (`<`, `>`, `|`) that are invalid in Windows file paths, which would
-  otherwise break output generation. `GetCandidateMembers` returns the
+  otherwise break output generation. Like the generator does for top-level types, it also leaves out an
+  obsolete nested type unless `IncludeObsolete` is set (`IsObsolete`, so a nested ref struct that only the
+  compiler marks obsolete stays) and a nested type matched by an exclude pattern
+  (`DotNetGenerator.IsExcluded` with `DotNetAstModel.ExcludePatterns`, compiled once by `Parse`); a type it
+  leaves out takes its own nested types with it. `DocumentationCoverageChecker` applies the same filters at
+  every nesting level, so the nested types that get pages are exactly the ones `--enforce-docs` checks. Every
+  nested page, Nested Types row (gradual and single-file), `IsTypeDocumented` answer, and emitted-type id (and so
+  every type and `cref` link) derives from this list. `GetCandidateMembers` returns the
   structurally eligible superset of a type's methods, properties, fields, and
   events — before any visibility/obsolete policy is applied — and is itself
   consumed both by `GetVisibleMembers` (`GetVisibleMembers(type) =>
@@ -333,7 +340,7 @@ These helpers are grouped by concern:
   only `ObsoleteAttribute` has exactly that message and `error: true` (private helper
   `IsRefStructMarker`) is not obsolete, with or without the feature marker; both markers share the
   message-and-error check `IsCompilerObsoleteForm`. A ref struct the source marks `[Obsolete]` gets
-  no compiler marker, so it stays obsolete. `DotNetGenerator`, `GetVisibleMembers`,
+  no compiler marker, so it stays obsolete. `DotNetGenerator`, `GetVisibleNestedTypes`, `GetVisibleMembers`,
   `CollectInheritedMembers`, and `DocumentationCoverageChecker` all use this predicate, so the
   documented output and the coverage check agree.
 - *ID and file-name builders* — `GetMemberDisplayName`, `BuildTypeId`, `BuildMemberId`,

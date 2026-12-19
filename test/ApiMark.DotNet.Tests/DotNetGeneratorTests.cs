@@ -25,6 +25,9 @@ public partial class DotNetGeneratorTests
     /// <summary>Expected headers for the Methods table — Member, Returns, and Description.</summary>
     private static readonly string[] MethodTableHeaders = ["Member", "Returns", "Description"];
 
+    /// <summary>The nested types declared (directly or deeper) in the <c>NestedFilterOuter</c> fixture, as page paths.</summary>
+    private static readonly string[] NestedFilterPages = ["Inner", "Inner/Deeper", "NestedRef", "OldNested", "OldNestedRef"];
+
     /// <summary>Flattens every piece of text a recorded Markdown operation would write, for content scans.</summary>
     /// <param name="operation">The recorded operation.</param>
     /// <returns>All text carried by the operation, newline-joined.</returns>
@@ -3522,6 +3525,190 @@ public partial class DotNetGeneratorTests
             .Single(t => t.Headers.SequenceEqual(MethodTableHeaders))
             .Rows.Select(r => r[1])
             .ToList();
+
+    /// <summary>
+    ///     Validates that nested types follow the obsolete filter: an obsolete nested class and a nested ref struct
+    ///     the source marks obsolete get no page and no Nested Types row unless obsolete APIs are included, while a
+    ///     nested ref struct, which only the compiler marks obsolete, is always documented.
+    /// </summary>
+    /// <param name="includeObsolete">Whether obsolete APIs are included.</param>
+    /// <param name="expectedPages">The nested pages expected under <c>NestedFilterOuter</c>.</param>
+    [Theory]
+    [InlineData(false, new[] { "Inner", "Inner/Deeper", "NestedRef" })]
+    [InlineData(true, new[] { "Inner", "Inner/Deeper", "NestedRef", "OldNested", "OldNestedRef" })]
+    public void DotNetGenerator_Generate_ObsoleteNestedTypes_FollowObsoleteFilter(bool includeObsolete, string[] expectedPages)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions(includeObsolete: includeObsolete)).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: exactly the expected nested pages exist, and the Nested Types rows match the direct ones
+        Assert.Equal(expectedPages, NestedFilterPages.Where(p => factory.Writers.ContainsKey($"ApiMark.DotNet.Fixtures/NestedFilterOuter/{p}")));
+        Assert.Equal(expectedPages.Where(p => !p.Contains('/')), NestedTypeRowNames(factory, "NestedFilterOuter"));
+    }
+
+    /// <summary>
+    ///     Validates that an exclude pattern naming a nested type removes its page, its Nested Types row, and
+    ///     every type nested in it, while a pattern naming a type nested two levels deep removes only that type.
+    /// </summary>
+    /// <param name="pattern">The exclude pattern.</param>
+    /// <param name="expectedPages">The nested pages expected under <c>NestedFilterOuter</c>.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner", new[] { "NestedRef" })]
+    [InlineData("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner.Deeper", new[] { "Inner", "NestedRef" })]
+    public void DotNetGenerator_Generate_ExcludedNestedType_RemovedFromOutput(string pattern, string[] expectedPages)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions(excludePatterns: [pattern])).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the excluded type and everything nested in it is gone, from pages and from Nested Types rows
+        Assert.Equal(expectedPages, NestedFilterPages.Where(p => factory.Writers.ContainsKey($"ApiMark.DotNet.Fixtures/NestedFilterOuter/{p}")));
+        Assert.Equal(expectedPages.Where(p => !p.Contains('/')), NestedTypeRowNames(factory, "NestedFilterOuter"));
+        if (expectedPages.Contains("Inner"))
+        {
+            Assert.Empty(NestedTypeRowNames(factory, "NestedFilterOuter/Inner"));
+        }
+    }
+
+    /// <summary>
+    ///     Validates that single-file output applies the same nested-type filters: obsolete nested types are left out
+    ///     by default (the nested ref struct stays), and an excluded nested type is left out with its own nested types.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_SingleFile_NestedTypesFollowObsoleteAndExcludeFilters()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var excludeFactory = new InMemoryMarkdownWriterFactory();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile };
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, config, new InMemoryContext());
+        new DotNetGenerator(BuildOptions(excludePatterns: ["ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner"]))
+            .Parse(new InMemoryContext()).Emit(excludeFactory, config, new InMemoryContext());
+
+        // Assert: by default the obsolete nested types have no heading, and the rest do
+        Assert.Equal(["NestedFilterOuter", "Inner", "Deeper", "NestedRef"], NestedFilterSingleFileHeadings(factory));
+
+        // Assert: excluding Inner also removes the type nested in it
+        Assert.Equal(["NestedFilterOuter", "NestedRef"], NestedFilterSingleFileHeadings(excludeFactory));
+    }
+
+    /// <summary>
+    ///     Validates that a link to an obsolete nested type, which has no page by default, is never written: the
+    ///     Returns cell names the type unlinked and a <c>cref</c> to it stays a code span.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ObsoleteNestedType_NotLinked()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+
+        // Act
+        new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: neither the Returns cell nor the description links to the missing page
+        var row = factory.Writers["ApiMark.DotNet.Fixtures/NestedFilterOuter"].Operations
+            .OfType<TableOperation>()
+            .Single(t => t.Headers.SequenceEqual(MethodTableHeaders))
+            .Rows.Single();
+        Assert.Equal("OldNested?", row[1]);
+        Assert.Contains("`OldNested`", row[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("OldNested.md", row[2], StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the documentation coverage check and the generated output agree on nested types: every
+    ///     nested type the check covers has a page, and every nested type left out of the output (obsolete, or
+    ///     excluded with its own nested types) is skipped by the check.
+    /// </summary>
+    /// <param name="extraPattern">An additional exclude pattern, or an empty string for none.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("ApiMark.DotNet.Fixtures.NestedFilterOuter.Inner")]
+    public void DotNetGenerator_CheckDocumentationCoverage_NestedTypes_MatchGeneratedPages(string extraPattern)
+    {
+        // Arrange: an empty XML documentation file, so every checked type is reported, scoped to NestedFilterOuter
+        var docPath = Path.GetTempFileName();
+        File.WriteAllText(docPath, "<?xml version=\"1.0\"?><doc><assembly><name>X</name></assembly><members /></doc>");
+        try
+        {
+            List<string> patterns;
+            using (var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll()))
+            {
+                patterns = assembly.MainModule.Types
+                    .Where(t => !t.IsNested && t.FullName != "ApiMark.DotNet.Fixtures.NestedFilterOuter")
+                    .Select(t => t.FullName)
+                    .ToList();
+            }
+
+            if (extraPattern.Length > 0)
+            {
+                patterns.Add(extraPattern);
+            }
+
+            var options = BuildOptions(excludePatterns: patterns);
+            options.XmlDocPath = docPath;
+            var generator = new DotNetGenerator(options);
+            var factory = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            var emitter = generator.Parse(new InMemoryContext());
+            var coverage = generator.CheckDocumentationCoverage("Public");
+            emitter.Emit(factory, new EmitConfig(), new InMemoryContext());
+
+            // Assert: the nested types the check reports are exactly the nested types with a page
+            var checkedNested = coverage.UndocumentedItems
+                .Where(i => i.Kind == "Type" && i.DisplayName.StartsWith("ApiMark.DotNet.Fixtures.NestedFilterOuter.", StringComparison.Ordinal))
+                .Select(i => i.DisplayName["ApiMark.DotNet.Fixtures.NestedFilterOuter.".Length..].Replace('.', '/'))
+                .Order(StringComparer.Ordinal);
+            var emittedNested = NestedFilterPages.Where(p => factory.Writers.ContainsKey($"ApiMark.DotNet.Fixtures/NestedFilterOuter/{p}"));
+            Assert.Equal(emittedNested, checkedNested);
+            Assert.DoesNotContain("OldNested", emittedNested);
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
+
+    /// <summary>Returns the type names of the Nested Types table on a fixture type page, or none when it has no such table.</summary>
+    /// <param name="factory">The factory that recorded the emitted pages.</param>
+    /// <param name="typePath">The fixture type page path under the namespace folder.</param>
+    /// <returns>The link text of every Nested Types row, without the declaring type prefix.</returns>
+    private static List<string> NestedTypeRowNames(InMemoryMarkdownWriterFactory factory, string typePath)
+    {
+        var operations = factory.Writers[$"ApiMark.DotNet.Fixtures/{typePath}"].Operations.ToList();
+        var index = operations.FindIndex(op => op is HeadingOperation h && h.Text == "Nested Types");
+        return index < 0
+            ? []
+            : operations.Skip(index + 1).OfType<TableOperation>().First().Rows
+                .Select(r => Regex.Match(r[0], @"^\[(?:[^\]]*\.)?([^\].]+)\]").Groups[1].Value)
+                .ToList();
+    }
+
+    /// <summary>
+    ///     Returns the type headings of the <c>NestedFilterOuter</c> section of the single-file output: the level-3
+    ///     headings from the outer type up to the first level-3 heading that is not one of its nested types.
+    /// </summary>
+    /// <param name="factory">The factory that recorded the single-file output.</param>
+    /// <returns>The type heading texts, outer type first.</returns>
+    private static List<string> NestedFilterSingleFileHeadings(InMemoryMarkdownWriterFactory factory)
+    {
+        string[] nestedNames = ["Inner", "Deeper", "NestedRef", "OldNested", "OldNestedRef"];
+        var typeHeadings = factory.Writers["api"].Operations
+            .OfType<HeadingOperation>()
+            .Where(h => h.Level == 3)
+            .Select(h => h.Text)
+            .SkipWhile(text => text != "NestedFilterOuter")
+            .ToList();
+        return typeHeadings.Take(1).Concat(typeHeadings.Skip(1).TakeWhile(nestedNames.Contains)).ToList();
+    }
 
     /// <summary>Returns the Member cells of the Constructors table on a fixture type page, or none when the page has no such table.</summary>
     /// <param name="factory">The factory that recorded the emitted pages.</param>

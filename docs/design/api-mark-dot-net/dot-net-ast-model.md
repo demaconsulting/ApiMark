@@ -65,6 +65,9 @@ boundary between parse and emit.
   `DotNetAstModelArgs.CrefTargets` (needs only `Assembly`, so it exists before the
   model); `DotNetGenerator.Parse` passes the same instance to `XmlDocs`, so the
   assembly is indexed only once.
+- *ExcludePatterns* (`IReadOnlyList<Regex>`): The exclude patterns of `Options`, compiled once by
+  `DotNetGenerator.Parse` and passed through `DotNetAstModelArgs.ExcludePatterns`, so
+  `DotNetEmitter.GetVisibleNestedTypes` applies them to nested types without recompiling them per call.
 - *MemberPageIndex* (`IReadOnlyDictionary<string, string>`): Global index
   mapping a member's XML-doc cref ID to its gradual-disclosure page path
   (`"{folder}/{fileNameNoExt}"`), covering every member that will actually be
@@ -140,7 +143,7 @@ selected early in `DotNetGenerator.Parse`, before the cref-link index exists).
 
 **DotNetAstModelArgs** (internal sealed record): Bundles the `DotNetAstModel`
 constructor's own parameters into a single value, so the constructor takes one
-parameter instead of nine and the DotNetAstModelArgs record's own XML doc
+parameter instead of eleven and the DotNetAstModelArgs record's own XML doc
 comments remain the authoritative per-field description.
 
 - *Assembly* (`AssemblyDefinition`), *AssemblyResolver* (`IAssemblyResolver`),
@@ -148,7 +151,8 @@ comments remain the authoritative per-field description.
   *ByNamespace* (`IReadOnlyDictionary<string, IReadOnlyList<TypeDefinition>>`),
   *RootNamespaces* (`IReadOnlyList<string>`),
   *NamespaceDescriptions* (`IReadOnlyDictionary<string, NamespaceDescription>`),
-  *Resolver* (`TypeLinkResolver`), *Options* (`DotNetGeneratorOptions`) — one
+  *Resolver* (`TypeLinkResolver`), *Options* (`DotNetGeneratorOptions`),
+  *CrefTargets* (`CrefTargetResolver`), *ExcludePatterns* (`IReadOnlyList<Regex>`) — one
   field per constructor parameter of `DotNetAstModel`, described above under
   the `DotNetAstModel` entry.
 
