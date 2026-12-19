@@ -123,9 +123,9 @@ public static class GlobFileCollector
     /// <exception cref="FileNotFoundException">
     ///     Thrown when an include pattern without wildcards names a file that does not exist (also when its
     ///     folder is missing) or names an existing folder, with a message that names each such pattern
-    ///     once, as written, and its full path, and for a folder the pattern that selects its files;
-    ///     <see cref="FileNotFoundException.FileName"/> is the full path of the first. The caller reports it
-    ///     to the user, who corrects the pattern or the current folder.
+    ///     once, as written, and its full path when that differs from the pattern, and for a folder the
+    ///     pattern that selects its files; <see cref="FileNotFoundException.FileName"/> is the full path
+    ///     of the first. The caller reports it to the user, who corrects the pattern or the current folder.
     /// </exception>
     public static IReadOnlyList<string> Collect(
         IEnumerable<string> patterns,
@@ -394,9 +394,9 @@ public static class GlobFileCollector
     ///     the documentation without a message, and a later step would delete its pages as stale. A folder
     ///     named without wildcards selects no file (the walk matches files only), so it is refused the same
     ///     way, with the pattern that selects its files. Every such pattern is named in one message, once
-    ///     and as written, with its full path, missing files first, so the user can correct them all in one
-    ///     pass. Only include patterns are checked, so an exclusion of a missing file or of a folder is not
-    ///     reported.
+    ///     and as written, with its full path when that differs from the pattern, missing files first, so
+    ///     the user can correct them all in one pass. Only include patterns are checked, so an exclusion of
+    ///     a missing file or of a folder is not reported.
     /// </remarks>
     /// <param name="result">The outcome of the walk.</param>
     /// <param name="written">The cleaned patterns, as written.</param>
@@ -435,19 +435,21 @@ public static class GlobFileCollector
     /// <summary>Describes one pattern without wildcards that names no file, for the error message.</summary>
     /// <param name="literal">The pattern as written, its full path, and whether that path is a folder.</param>
     /// <returns>
-    ///     The quoted pattern, followed in parentheses by its full path and, for a folder, the pattern that
-    ///     selects its files.
+    ///     The quoted pattern, followed in parentheses by its full path when that differs from the pattern
+    ///     (an absolute pattern is not repeated) and, for a folder, the pattern that selects its files.
     /// </returns>
     private static string DescribeLiteral((string Pattern, string FullPath, bool IsFolder) literal)
     {
+        var isSpelledInFull = string.Equals(literal.Pattern, literal.FullPath, StringComparison.Ordinal);
         if (!literal.IsFolder)
         {
-            return $"'{literal.Pattern}' ({literal.FullPath})";
+            return isSpelledInFull ? $"'{literal.Pattern}'" : $"'{literal.Pattern}' ({literal.FullPath})";
         }
 
         // Suggest the pattern that selects every file of the language in the folder
         var folderPattern = literal.Pattern.TrimEnd('/', Path.DirectorySeparatorChar) + "/**";
-        return $"'{literal.Pattern}' ({literal.FullPath} is a folder; use '{folderPattern}' to select its files)";
+        var folder = isSpelledInFull ? "a folder" : $"{literal.FullPath} is a folder";
+        return $"'{literal.Pattern}' ({folder}; use '{folderPattern}' to select its files)";
     }
 
     /// <summary>
@@ -537,20 +539,15 @@ public static class GlobFileCollector
     /// </remarks>
     /// <param name="orderedPaths">The fully qualified paths, in result order.</param>
     /// <returns>The paths in the same order, without the later names of a file already listed.</returns>
-    private static List<string> RemoveOtherNamesOfSameFile(IEnumerable<string> orderedPaths)
-    {
-        var seen = new HashSet<FileId>();
-        var kept = new List<string>();
-        foreach (var path in orderedPaths)
-        {
-            if (!FileId.TryGet(path, out var id) || id.Index == UInt128.Zero || seen.Add(id))
-            {
-                kept.Add(path);
-            }
-        }
-
-        return kept;
-    }
+    private static List<string> RemoveOtherNamesOfSameFile(IEnumerable<string> orderedPaths) =>
+        // DistinctBy keeps the first path of each key, in order. A known identity is the key, so later
+        // names of one file are dropped; a path whose identity is unknown (unreadable, or no file index)
+        // is its own key, and the paths are already distinct, so it is always kept
+        orderedPaths
+            .DistinctBy(path => FileId.TryGet(path, out var id) && id.Index != UInt128.Zero
+                ? (Id: (FileId?)id, Path: (string?)null)
+                : (Id: null, Path: path))
+            .ToList();
 
     /// <summary>Returns a path with the Windows separator replaced by <c>/</c>; unchanged elsewhere.</summary>
     /// <param name="path">A native path.</param>

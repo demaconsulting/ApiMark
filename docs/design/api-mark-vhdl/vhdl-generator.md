@@ -119,8 +119,12 @@ for the scan algorithm and the public-interface-only scope decision.
   via `context.WriteError`, and the file is skipped, so a single malformed file does not
   abort the entire parse run. Only that exception type is caught: the parser does no I/O
   (the text is read before, by `ReadSourceFiles`), so any other exception from it is a
-  defect. It propagates to the tool, which reports `Error: <message>` and exits 1 without
-  writing pages, instead of passing the defect off as a syntax error of the user's file.
+  defect. It propagates to the tool, which stops the run without writing pages: an
+  exception type the tool expects (see `Program.IsExpectedError`) is reported as
+  `Error: <message>` with exit code 1, and any other (for example a
+  `NullReferenceException`) is reported as `Unexpected error: <message>` and rethrown, so
+  the process ends with the runtime's crash code. Either way the defect is not passed off
+  as a syntax error of the user's file.
 - A file the source scope refuses is reported as `Error: did not read <file> — <reason>`
   via `context.WriteError` (with a hint to add a `--source` pattern for the folder a link
   points into when the reason is a location outside the roots), and an operating-system

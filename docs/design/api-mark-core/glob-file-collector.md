@@ -150,7 +150,9 @@ it.
 an existing file.` (`Files not found:` and a comma-separated list when more
 than one pattern names no file); a folder is described as
 `'PATTERN' (FULL PATH is a folder; use 'PATTERN/**' to select its files)`
-(`DescribeLiteral`).
+(`DescribeLiteral`). When the pattern is already its full path (an absolute
+pattern), the path is not repeated: `'PATTERN'` for a missing file and
+`'PATTERN' (a folder; use 'PATTERN/**' to select its files)` for a folder.
 
 **GlobFileCollector.OrderFiles** (private static): Normalizes each match with
 `PathHelpers.NormalizeCase` (one directory-entry cache per call), removes
@@ -161,12 +163,14 @@ normalization keeps two spellings of one folder from yielding two strings for
 one file; sorting the forward-slash form gives the same order on every
 operating system.
 
-**GlobFileCollector.RemoveOtherNamesOfSameFile** (private static): Walks the
-sorted paths and keeps a path when `FileId.TryGet` cannot read its identity
-(the file vanished or cannot be opened), when the identity has no file index
-(`Index == 0`, reported by some file systems), or when the identity was not
-seen before. So the first name of a file in result order is kept, whatever the
-order of the patterns, and an unknown identity never merges two files.
+**GlobFileCollector.RemoveOtherNamesOfSameFile** (private static): Keeps the
+first path of each key in the sorted order (`DistinctBy`). The key is the
+file identity from `FileId.TryGet`; a path whose identity cannot be read (the
+file vanished or cannot be opened), or whose identity has no file index
+(`Index == 0`, reported by some file systems), is its own key, so it is always
+kept (the paths are already distinct). So the first name of a file in result
+order is kept, whatever the order of the patterns, and an unknown identity
+never merges two files.
 FileScope's walk enters each folder once within one `Glob` (a folder reached
 again is a `CycleSkipped` diagnostic), but files reached by separate patterns
 (a wildcard-free pattern through a link and a wildcard pattern through the

@@ -545,11 +545,33 @@ public sealed class GlobFileCollectorTests : IDisposable
         var ex = Assert.Throws<FileNotFoundException>(() =>
             GlobFileCollector.Collect(patterns, VhdlExtensions, cwd, _context));
 
-        // Assert: each folder pattern is named with its full path and the pattern that selects its files
+        // Assert: each folder pattern is named with its full path and the pattern that selects its files;
+        // the absolute pattern, already the full path, is not followed by it again
         Assert.Contains($"'rtl' ({rtlFullPath} is a folder; use 'rtl/**' to select its files)", ex.Message, StringComparison.Ordinal);
         Assert.Contains("use '../outside/**'", ex.Message, StringComparison.Ordinal);
-        Assert.Contains($"'{outside}'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{outside}' (a folder; use '{outside}/**' to select its files)", ex.Message, StringComparison.Ordinal);
         Assert.Equal(rtlFullPath, ex.FileName);
+    }
+
+    /// <summary>
+    ///     Verifies that a missing file named by an absolute pattern without wildcards is named once: the
+    ///     pattern is already its full path, so the path is not repeated.
+    /// </summary>
+    [Fact]
+    public void GlobFileCollector_Collect_MissingAbsoluteLiteralFile_NamesPathOnce()
+    {
+        // Arrange: an absolute path to a file that does not exist
+        var missing = Path.GetFullPath(Path.Join(_root, "typo.vhd"));
+
+        // Act
+        var ex = Assert.Throws<FileNotFoundException>(() =>
+            GlobFileCollector.Collect([missing], VhdlExtensions, _root, _context));
+
+        // Assert: the path appears once in the message, and it is the file name
+        var first = ex.Message.IndexOf(missing, StringComparison.Ordinal);
+        Assert.True(first >= 0, ex.Message);
+        Assert.Equal(-1, ex.Message.IndexOf(missing, first + 1, StringComparison.Ordinal));
+        Assert.Equal(missing, ex.FileName);
     }
 
     /// <summary>

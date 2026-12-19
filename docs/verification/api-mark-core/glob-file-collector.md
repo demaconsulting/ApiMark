@@ -34,8 +34,8 @@ another case) are skipped on other platforms.
 - Patterns with a wildcard whose folder does not exist return an empty result without
   throwing.
 - An include pattern without wildcards that names a missing file throws
-  `FileNotFoundException` naming each such pattern once, as written, with its full path; an
-  exclusion of a missing file is ignored.
+  `FileNotFoundException` naming each such pattern once, as written, with its full path when
+  that differs from the pattern; an exclusion of a missing file is ignored.
 - An include pattern without wildcards that names a folder (relative, outside the working
   folder, or absolute) throws `FileNotFoundException` naming it, its full path, and the
   pattern that selects its files; an exclusion that names a folder is ignored.
@@ -110,13 +110,18 @@ existing file without an exception or a message. Tested by
 **Folder named without wildcards is an error**: Verifies that `["src/*.vhd", "rtl",
 "../outside", <absolute outside>]`, where `rtl` and `outside` are existing folders holding VHDL
 files, throws `FileNotFoundException` whose message names `'rtl'` with its full path and
-`use 'rtl/**' to select its files`, suggests `'../outside/**'`, names the absolute pattern, and
-whose `FileName` is the full path of `rtl`. Tested by
+`use 'rtl/**' to select its files`, suggests `'../outside/**'`, names the absolute pattern as
+`a folder` without repeating its path, and whose `FileName` is the full path of `rtl`. Tested by
 `GlobFileCollector_Collect_LiteralFolder_ThrowsFileNotFoundExceptionSuggestingFolderPattern`.
 
 **Exclusion of a folder is ignored**: Verifies that `["**/*.vhd", "!rtl"]`, with `rtl` an
 existing folder, returns the top-level file without an exception or a message. Tested by
 `GlobFileCollector_Collect_LiteralFolderExclusion_IsIgnored`.
+
+**Missing absolute file is named once**: Verifies that an absolute pattern naming a missing
+file throws `FileNotFoundException` whose message contains the path once (the pattern is
+already the full path, so it is not repeated in parentheses), and whose `FileName` is that
+path. Tested by `GlobFileCollector_Collect_MissingAbsoluteLiteralFile_NamesPathOnce`.
 
 **Missing absolute file of another language is ignored**: Verifies that an absolute
 `notes.txt` that does not exist, given with `*.vhd`, is dropped rather than reported as

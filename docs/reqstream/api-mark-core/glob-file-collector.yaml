@@ -83,6 +83,7 @@ sections:
               - GlobFileCollector_Collect_MissingLiteralExclusion_IsIgnored
               - GlobFileCollector_Collect_LiteralFolder_ThrowsFileNotFoundExceptionSuggestingFolderPattern
               - GlobFileCollector_Collect_LiteralFolderExclusion_IsIgnored
+              - GlobFileCollector_Collect_MissingAbsoluteLiteralFile_NamesPathOnce
           - id: ApiMarkCore-GlobFileCollector-ReturnEachFileOnce
             title: GlobFileCollector shall return a file that the patterns or folders reach under more than one name, through a symbolic link or junction and its real folder or through two hard links, once, under the name that comes first in the result order.
             justification: |

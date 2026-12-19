@@ -462,7 +462,7 @@ public class IntegrationTests
         // Assert: the run fails with the error naming the folder and the pattern for its files, and the pages are unchanged
         Assert.Equal(1, exitCode);
         Assert.Contains("Error: File not found", output, StringComparison.Ordinal);
-        Assert.Contains($"is a folder; use '{rtl}/**'", output, StringComparison.Ordinal);
+        Assert.Contains($"a folder; use '{rtl}/**'", output, StringComparison.Ordinal);
         Assert.DoesNotContain("Unexpected error", output, StringComparison.Ordinal);
         Assert.Equal(pagesBefore, Pages(api));
         Assert.Equal(indexBefore, File.ReadAllText(Path.Join(api, "api.md")));
