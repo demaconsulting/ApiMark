@@ -322,7 +322,7 @@ sections:
             tests:
               - XmlDocReader_GetSummary_SeeCrefToOverload_KeepsSignatureInCodeSpan
           - id: ApiMarkDotNet-XmlDocReader-CrefParameterSignatureFromMetadata
-            title: XmlDocReader shall label a cref to a method of the documented assembly with the declaring type followed by that method's own heading (without the empty parentheses of a parameterless method), including its operator or explicit interface name, type-parameter names, and the reference-kind keywords (out, ref, in, ref readonly), params keyword, and nullable value and reference type annotations of its parameters, with or without linking context.
+            title: XmlDocReader shall label a cref to a method of the documented assembly with the declaring type followed by that method's own heading (without the empty parentheses of a parameterless method), including its operator or explicit interface name, type-parameter names, and the reference-kind keywords (scoped, out, ref, in, ref readonly), params keyword, and nullable value and reference type annotations of its parameters, with or without linking context.
             justification: |
               The cref identifier marks a by-reference parameter only with a trailing @ and
               spells a nullable value type as System.Nullable{X}, so a label built from the

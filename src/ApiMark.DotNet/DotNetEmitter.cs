@@ -2343,7 +2343,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>
     ///     Returns the C# reference-kind keyword (<c>out </c>, <c>in </c>, <c>ref readonly </c>, or
     ///     <c>ref </c>) for a byref parameter, or an empty string for an ordinary by-value parameter,
-    ///     preceded by <c>scoped </c> when the parameter is declared <c>scoped</c>.
+    ///     preceded by <c>scoped </c> when the parameter is declared <c>scoped</c> and is not a
+    ///     <c>params</c> parameter.
     /// </summary>
     /// <remarks>
     ///     Mono.Cecil represents any <c>ref</c>/<c>out</c>/<c>in</c>/<c>ref readonly</c> parameter
@@ -2357,13 +2358,22 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     that distinguishes a <c>ref readonly</c> parameter from an <c>in</c> parameter. The C# 11
     ///     <c>scoped</c> modifier (<c>scoped ref int</c>, <c>scoped Span&lt;int&gt;</c>) is part of the
     ///     caller's ref-safety contract; the compiler records it only as <c>ScopedRefAttribute</c>, and it
-    ///     does not change the documentation ID. Reads only metadata; thread-safe.
+    ///     does not change the documentation ID. A C# 13 <c>params</c> span (<c>params ReadOnlySpan&lt;int&gt;</c>,
+    ///     <c>params Span&lt;T&gt;</c>) is implicitly scoped, so the compiler emits <c>ScopedRefAttribute</c>
+    ///     for it as well, and an explicit <c>params scoped</c> produces identical metadata. Because
+    ///     <c>scoped params</c> is not valid C# (CS9350), <c>scoped</c> is omitted whenever
+    ///     <see cref="GetParamsKeyword"/> reports a <c>params</c> parameter, and such a parameter is
+    ///     rendered as plain <c>params</c>. Reads only metadata; thread-safe.
     /// </remarks>
     /// <param name="parameter">The parameter definition to inspect.</param>
     /// <returns>The keywords including a trailing space, or <see cref="string.Empty"/>.</returns>
     internal static string GetRefKindKeyword(ParameterDefinition parameter)
     {
-        var scoped = HasAttribute(parameter, ScopedRefAttributeName) ? "scoped " : string.Empty;
+        // A params parameter is never by-reference, and its ScopedRefAttribute only records the
+        // implicit scoping of a params span, so the scoped keyword is written for non-params only
+        var scoped = HasAttribute(parameter, ScopedRefAttributeName) && GetParamsKeyword(parameter).Length == 0
+            ? "scoped "
+            : string.Empty;
         if (StripCustomModifiers(parameter.ParameterType) is not ByReferenceType)
         {
             return scoped;

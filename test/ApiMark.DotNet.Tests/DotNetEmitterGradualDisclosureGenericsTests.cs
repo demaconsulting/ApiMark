@@ -462,7 +462,8 @@ public class DotNetEmitterGradualDisclosureGenericsTests
 
     /// <summary>
     ///     Validates that the overview row on the type page and the Type cell of the parameter table on the member
-    ///     page keep the <c>scoped</c> keyword of a parameter declared <c>scoped</c>.
+    ///     page keep the <c>scoped</c> keyword of a parameter declared <c>scoped</c>, and show only <c>params</c>
+    ///     for a <c>params</c> span, which the compiler marks implicitly scoped.
     /// </summary>
     /// <param name="methodName">The fixture method name.</param>
     /// <param name="expectedParameters">The expected parameter list of the overview row.</param>
@@ -472,6 +473,8 @@ public class DotNetEmitterGradualDisclosureGenericsTests
     [InlineData("TakeScopedSpan", "(scoped Span\\<int\\> values)", "scoped Span\\<int\\>")]
     [InlineData("TakeScopedIn", "(scoped in int value)", "scoped in int")]
     [InlineData("TakeRef", "(ref int value)", "ref int")]
+    [InlineData("TakeParamsSpan", "(params ReadOnlySpan\\<int\\> values)", "params ReadOnlySpan\\<int\\>")]
+    [InlineData("TakeParamsMutableSpan", "(params Span\\<int\\> values)", "params Span\\<int\\>")]
     public void DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword(string methodName, string expectedParameters, string expectedType)
     {
         // Arrange / Act

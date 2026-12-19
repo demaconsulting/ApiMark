@@ -484,18 +484,18 @@ tuple.
   `DotNetEmitter.BuildMethodDisplayName` — the method's own overload heading. The heading gives the operator name
   (`implicit operator double`, `operator +`, `operator checked +`, `explicit operator checked byte`), the explicit
   interface implementation's name as its heading shows it, the method's own type-parameter names, and the parameter list
-  from `DotNetEmitter.BuildParameterTypeList`, so the label shows `out`, `ref`, `in`, and `ref readonly` (including the
-  `modreq(InAttribute)` form of virtual and interface members), `params`, `int?`, and nullable reference annotations
-  such as `string?`, and an extension method's receiver has no `this`. For a parameterless method the heading's empty
-  `()` is left out (`CrefSignatureClass.Create<TResult>`), matching the identifier-based label, since Roslyn writes no
-  parentheses for such a method. Two conversion operators from the same source type therefore get different labels
-  (`OperatorsStruct.implicit operator double(OperatorsStruct)` and
-  `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). The label is raw, for the code span it is shown
-  in. Constructor crefs (instance and static) do not use the resolved path. A `P:` or `E:` cref
-  that resolves to a property or event explicitly implementing an interface member is labeled from metadata the same
-  way, `{Type}.{DotNetEmitter.GetMemberDisplayName}` (`ExplicitIndexerClass.IIndexerSource.Item`), because its
-  identifier spells the interface in the escaped form (`ApiMark#DotNet#Fixtures#IIndexerSource#Item`); other
-  property, field, and event crefs keep the identifier-based label.
+  from `DotNetEmitter.BuildParameterTypeList`, so the label shows `scoped`, `out`, `ref`, `in`, and `ref readonly`
+  (including the `modreq(InAttribute)` form of virtual and interface members), `params`, `int?`, and nullable reference
+  annotations such as `string?`, and an extension method's receiver has no `this`. For a parameterless method the
+  heading's empty `()` is left out (`CrefSignatureClass.Create<TResult>`), matching the identifier-based label, since
+  Roslyn writes no parentheses for such a method. Two conversion operators from the same source type therefore get
+  different labels (`OperatorsStruct.implicit operator double(OperatorsStruct)` and
+  `OperatorsStruct.implicit operator Wrapped(OperatorsStruct)`). The label is raw, for the code span it is shown in.
+  Constructor crefs (instance and static) do not use the resolved path. A `P:` or `E:` cref that resolves to a property
+  or event explicitly implementing an interface member is labeled from metadata the same way,
+  `{Type}.{DotNetEmitter.GetMemberDisplayName}` (`ExplicitIndexerClass.IIndexerSource.Item`), because its identifier
+  spells the interface in the escaped form (`ApiMark#DotNet#Fixtures#IIndexerSource#Item`); other property, field, and
+  event crefs keep the identifier-based label.
 - *Unresolved fallback*: For any other method cref (external or framework members, or a reader without a resolver),
   helpers `GetMethodArity`, `GetTypeArity`, `FormatGenericArguments`, `FormatCrefParameters`, `SplitTopLevel`, and
   `FormatCrefParameterType` convert the documentation-ID parameter list (aliases, arrays, pointers, generic arguments,

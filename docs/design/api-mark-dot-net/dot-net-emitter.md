@@ -350,7 +350,7 @@ These helpers are grouped by concern:
   both emitters. `BuildParameterTypeList` produces the comma-separated parameter
   types of a method exactly as its overload heading shows them (`FormatParameter`
   without names or defaults: `scoped`, `out`/`ref`/`in`/`ref readonly`, `params`, `int?`,
-  `string?`); `BuildMethodDisplayName` (the overload heading) wraps it in
+  `string?`; `scoped` never appears together with `params`); `BuildMethodDisplayName` (the overload heading) wraps it in
   parentheses after `GetMethodGroupName` (operator names such as
   `implicit operator double`) and the type parameters. `XmlDocReader` labels a
   `<see cref>` to a method of the documented assembly with the declaring type's
@@ -615,8 +615,11 @@ returns empty unless the parameter type, after `StripCustomModifiers`, is a `ByR
 returns `"out "` when `IsOut`, `"ref readonly "` when the parameter carries
 `RequiresLocationAttribute`, `"in "` when `IsIn`, otherwise `"ref "`. A parameter declared `scoped` (C# 11) carries
 `ScopedRefAttribute`, so `GetRefKindKeyword` puts `"scoped "` before the keyword, or returns it alone for a by-value
-parameter (`scoped Span<int>`); `BuildMethodId` ignores the attribute, so the documentation ID is unchanged, as in
-the compiler's XML file. Because `FormatParameter`
+parameter (`scoped Span<int>`). A `params` parameter (`GetParamsKeyword` non-empty) is the exception: the compiler
+marks a C# 13 `params` span implicitly scoped with the same `ScopedRefAttribute`, an explicit `params scoped` cannot be
+told apart from it, and `scoped params` is not valid C# (CS9350), so `GetRefKindKeyword` omits `"scoped "` and the
+parameter reads `params ReadOnlySpan<int>`. `BuildMethodId` ignores the attribute, so the documentation ID is
+unchanged, as in the compiler's XML file. Because `FormatParameter`
 (used by signatures, overview rows, and display names) and both sub-emitters' parameter tables use
 `GetRefKindKeyword` and render the type through `TypeNameSimplifier`/`TypeLinkResolver` (which also
 unwrap custom modifiers), the raw modifier text never reaches the output, and the display name that

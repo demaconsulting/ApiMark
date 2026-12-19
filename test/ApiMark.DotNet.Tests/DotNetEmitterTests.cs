@@ -2187,7 +2187,8 @@ public class DotNetEmitterTests
     /// <summary>
     ///     Validates that a parameter declared <c>scoped</c> keeps the keyword before its reference kind in the
     ///     signature and the overload heading, while its documentation ID, which does not encode <c>scoped</c>, is
-    ///     unchanged.
+    ///     unchanged. A <c>params</c> span, which the compiler marks implicitly scoped, shows only <c>params</c>,
+    ///     because <c>scoped params</c> is not valid C#.
     /// </summary>
     /// <param name="methodName">The fixture method name.</param>
     /// <param name="expectedSignature">The exact expected signature.</param>
@@ -2198,6 +2199,8 @@ public class DotNetEmitterTests
     [InlineData("TakeScopedSpan", "public static void TakeScopedSpan(scoped Span<int> values)", "TakeScopedSpan(scoped Span<int>)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedSpan(System.Span{System.Int32})")]
     [InlineData("TakeScopedIn", "public static int TakeScopedIn(scoped in int value)", "TakeScopedIn(scoped in int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeScopedIn(System.Int32@)")]
     [InlineData("TakeRef", "public static void TakeRef(ref int value)", "TakeRef(ref int)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeRef(System.Int32@)")]
+    [InlineData("TakeParamsSpan", "public static int TakeParamsSpan(params ReadOnlySpan<int> values)", "TakeParamsSpan(params ReadOnlySpan<int>)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeParamsSpan(System.ReadOnlySpan{System.Int32})")]
+    [InlineData("TakeParamsMutableSpan", "public static void TakeParamsMutableSpan(params Span<int> values)", "TakeParamsMutableSpan(params Span<int>)", "M:ApiMark.DotNet.Fixtures.ScopedParameterShapes.TakeParamsMutableSpan(System.Span{System.Int32})")]
     public void DotNetEmitter_BuildMethodSignature_ScopedParameters_RenderScopedKeyword(string methodName, string expectedSignature, string expectedHeading, string expectedId)
     {
         // Arrange

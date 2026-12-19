@@ -200,7 +200,8 @@ Additional details rendered in signatures:
 
 - `params` arrays and collections (`Sum(params int[] values)`); `void` is never marked nullable.
 - The `scoped` modifier on parameters (`Parse(scoped ref int position)`, `Fill(scoped Span<int> buffer)`), in
-  signatures, overview rows, parameter tables, and headings.
+  signatures, overview rows, parameter tables, and headings. A `params` span (`Sum(params ReadOnlySpan<int> values)`)
+  is implicitly scoped and shows only `params`, because `scoped params` is not valid C#.
 - `required` properties and fields (`public required string Path { get; init; }`), and constructors that set them
   with `[SetsRequiredMembers]` on the line before the declaration.
 - Tuples use tuple syntax with element names and per-element nullability
@@ -252,8 +253,8 @@ and `Process(int?)` all give `processint`) or because a parameterless overload's
 (`Process()` and `Process`), later ones are numbered in page order (`processint-1`, `processint-2`, `process-1`), so
 every link reaches its own overload; other anchors are the plain heading id. `<paramref>`, `<typeparamref>`, and
 `<see langword>` render as code spans. A cref to a method of the documented assembly is labeled with its type and then
-exactly that method's heading: operator names, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`, `string?`, and the
-real type-parameter names, for example
+exactly that method's heading: operator names, `scoped`, `out`, `ref`, `in`, `ref readonly`, `params`, `int?`,
+`string?`, and the real type-parameter names, for example
 `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` or
 `Money.implicit operator double(Money)`. A parameterless method has no empty `()` (`Factory.Create<TResult>`). A cref
 that cannot be resolved (a framework or other external method) is labeled from the cref text alone: a by-reference

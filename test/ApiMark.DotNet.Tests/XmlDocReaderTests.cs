@@ -4196,7 +4196,7 @@ public class XmlDocReaderTests
     }
 
     /// <summary>
-    ///     Validates that a cref to a method of the documented assembly shows the <c>out</c>,
+    ///     Validates that a cref to a method of the documented assembly shows the <c>scoped</c>, <c>out</c>,
     ///     <c>ref</c>, <c>in</c>, and <c>ref readonly</c> keywords of its parameters, including the
     ///     <c>in</c>/<c>ref readonly</c> parameters of virtual and interface methods, and reads exactly
     ///     like the method's own heading.
@@ -4217,6 +4217,7 @@ public class XmlDocReaderTests
             var peek = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Peek")), context);
             var observe = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "InParameterDevice", "Observe")), context);
             var handle = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "IInParameterHandler", "Handle")), context);
+            var scopedRef = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "ScopedParameterShapes", "TakeScopedRef")), context);
 
             // Assert: the keywords are shown, and the label is the declaring type plus the heading
             Assert.Equal("See `CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`.", tryExportSummary);
@@ -4226,6 +4227,7 @@ public class XmlDocReaderTests
             Assert.Equal("See `CrefSignatureClass.Peek(ref readonly InParameterEvent)`.", peek);
             Assert.Equal("See `InParameterDevice.Observe(ref readonly InParameterEvent)`.", observe);
             Assert.Equal("See `IInParameterHandler.Handle(in InParameterEvent)`.", handle);
+            Assert.Equal("See `ScopedParameterShapes.TakeScopedRef(scoped ref int)`.", scopedRef);
         }
     }
 
@@ -4277,7 +4279,8 @@ public class XmlDocReaderTests
 
     /// <summary>
     ///     Validates that a cref to a method of the documented assembly shows a <c>params</c> array
-    ///     and a by-reference array parameter as its heading does.
+    ///     and a by-reference array parameter as its heading does, and a <c>params</c> span, which the
+    ///     compiler marks implicitly scoped, with only the <c>params</c> keyword.
     /// </summary>
     [Fact]
     public void XmlDocReader_GetSummary_ResolvedParamsMethodCref_RendersParamsKeyword()
@@ -4289,10 +4292,12 @@ public class XmlDocReaderTests
             // Act
             var sum = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Sum")), context);
             var fill = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "CrefSignatureClass", "Fill")), context);
+            var paramsSpan = RenderCrefSummary(DotNetEmitter.BuildMemberId(FixtureMethod(assembly, "ScopedParameterShapes", "TakeParamsSpan")), context);
 
             // Assert
             Assert.Equal("See `CrefSignatureClass.Sum(params int[])`.", sum);
             Assert.Equal("See `CrefSignatureClass.Fill(ref int[])`.", fill);
+            Assert.Equal("See `ScopedParameterShapes.TakeParamsSpan(params ReadOnlySpan<int>)`.", paramsSpan);
         }
     }
 

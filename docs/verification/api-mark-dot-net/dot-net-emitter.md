@@ -159,7 +159,11 @@ as `public ref readonly int GetReadOnlyRef()`. Tested by
 Expected: the signatures read `TakeScopedRef(scoped ref int value)`, `TakeScopedSpan(scoped Span<int> values)`, and
 `TakeScopedIn(scoped in int value)`, and the overload headings `TakeScopedRef(scoped ref int)` and so on, while the
 unscoped `TakeRef(ref int value)` has none; the documentation IDs (`TakeScopedRef(System.Int32@)`,
-`TakeScopedSpan(System.Span{System.Int32})`) do not change. Tested by
+`TakeScopedSpan(System.Span{System.Int32})`) do not change. The implicitly scoped `params` spans (built for .NET 9 or
+later) show no `scoped`: the signatures read `TakeParamsSpan(params ReadOnlySpan<int> values)` and
+`TakeParamsMutableSpan(params Span<int> values)`, the headings `TakeParamsSpan(params ReadOnlySpan<int>)` and
+`TakeParamsMutableSpan(params Span<int>)`, and the IDs are `TakeParamsSpan(System.ReadOnlySpan{System.Int32})` and
+`TakeParamsMutableSpan(System.Span{System.Int32})`. Tested by
 `DotNetEmitter_BuildMethodSignature_ScopedParameters_RenderScopedKeyword`.
 
 **Member IDs of in parameters match the compiler's XML doc IDs**: Verifies that `BuildMethodId`

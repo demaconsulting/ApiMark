@@ -366,13 +366,15 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_GenericConstraints_RenderedForEveryRecoverableShape
               - DotNetEmitterGradualDisclosure_Emit_AllowsRefStructTypeParameter_RenderedInTypeSignature
           - id: ApiMarkDotNet-DotNetEmitter-RenderReferenceKindKeywords
-            title: DotNetEmitter shall render the out, ref, in, and ref readonly keywords on by-reference parameters, the scoped modifier on parameters declared scoped, and the ref or ref readonly keyword on by-reference returns of methods and properties and on ref fields in signatures, overview rows, parameter tables, and page headings, without exposing compiler custom modifiers or changing documentation IDs.
+            title: DotNetEmitter shall render the out, ref, in, and ref readonly keywords on by-reference parameters, the scoped modifier on parameters declared scoped but not on params parameters, and the ref or ref readonly keyword on by-reference returns of methods and properties and on ref fields in signatures, overview rows, parameter tables, and page headings, without exposing compiler custom modifiers or changing documentation IDs.
             justification: |
               The reference kind is part of a member's calling contract. The compiler encodes in and
               ref readonly parameters and returns of virtual, abstract, and interface members with a
               custom modifier, which must read as the C# keyword rather than raw IL text such as
               modreq(System.Runtime.InteropServices.InAttribute). A scoped parameter is part of the
-              same ref-safety contract: the callee cannot let the reference or ref struct escape.
+              same ref-safety contract: the callee cannot let the reference or ref struct escape. A params
+              span is implicitly scoped and the compiler marks it scoped in metadata, where an explicit
+              params scoped looks the same, but scoped params is not valid C#, so it reads as plain params.
             tests:
               - DotNetEmitter_BuildMethodSignature_OutParameter_RendersOutKeywordAndPlainTypeName
               - DotNetEmitter_BuildMethodSignature_RefParameter_RendersRefKeywordAndPlainTypeName

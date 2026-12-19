@@ -119,8 +119,8 @@ checked operator methods those tests reference.
   direct `<example>` child) renders as an inline span, not a fenced block.
 - Every public `XmlDocReader` method called without a `linkContext` argument (or with `linkContext: null`) renders a
   resolvable cref code-span-only, never linked.
-- A cref to a method of the documented assembly is labeled with the declaring type, a dot, and the method's own
-  heading (operator and explicit interface names, real type-parameter names, and `out`/`ref`/`in`/`ref readonly`,
+- A cref to a method of the documented assembly is labeled with the declaring type, a dot, and the method's own heading
+  (operator and explicit interface names, real type-parameter names, and `scoped`/`out`/`ref`/`in`/`ref readonly`,
   `params`, `T?` and nullable reference parameter types; a parameterless method has no empty `()`), both with a link
   context and, for a reader built with the assembly's cref targets, without one (and then without a link). Two
   conversion operators from the same source type get different labels, and so do a checked operator and its unchecked
@@ -812,21 +812,24 @@ Tested by `XmlDocReader_GetSummary_SeeCrefToOverload_KeepsSignatureInCodeSpan`.
 
 **Resolved method cref labels**: Build a `CrefLinkContext` over the fixture assembly and reference, by their
 compiler-format IDs, `CrefSignatureClass.TryExport` (both overloads), `Run`, `Swap`, `Measure`, `Peek`, `Fill`, `Sum`,
-`Map<TSource>`, `Buffer<TItem>.TryTake`, `InParameterDevice.Observe`, `IInParameterHandler.Handle`, the
-parameterless `Create<TResult>` and `Buffer<TItem>.Clear`, the explicit implementation
-`GenericOverrideClass.IGenericOverrideSource.Wrap<T>`, and the `OperatorsStruct` addition operator and implicit
-conversions to `double` and to `Wrapped`. Act with `GetSummary`. Expected code spans such as
-``CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`` (equal to the declaring type plus
-the method's heading), ``CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)``,
+`Map<TSource>`, `Buffer<TItem>.TryTake`, `InParameterDevice.Observe`, `IInParameterHandler.Handle`,
+`ScopedParameterShapes.TakeScopedRef` and `TakeParamsSpan`, the parameterless `Create<TResult>` and
+`Buffer<TItem>.Clear`, the explicit implementation `GenericOverrideClass.IGenericOverrideSource.Wrap<T>`, and the
+`OperatorsStruct` addition operator and implicit conversions to `double` and to `Wrapped`. Act with `GetSummary`.
+Expected code spans such as ``CrefSignatureClass.TryExport(out ExportedFile?, out string?, CancellationToken)`` (equal
+to the declaring type plus the method's heading),
+``CrefSignatureClass.Run(ExportedFile, InParameterEvent?, int?, CancellationToken)``,
 ``CrefSignatureClass.Swap(ref int)``, ``CrefSignatureClass.Measure(in InParameterEvent)``,
 ``CrefSignatureClass.Peek(ref readonly InParameterEvent)``,
 ``InParameterDevice.Observe(ref readonly InParameterEvent)``, ``IInParameterHandler.Handle(in InParameterEvent)``,
 ``CrefSignatureClass.Sum(params int[])``, ``CrefSignatureClass.Fill(ref int[])``,
+``ScopedParameterShapes.TakeScopedRef(scoped ref int)``,
+``ScopedParameterShapes.TakeParamsSpan(params ReadOnlySpan<int>)`` (no `scoped` on the implicitly scoped `params` span),
 ``CrefSignatureClass.Map<TSource>(TSource[], out TSource?)``, ``Buffer<TItem>.TryTake(out TItem?)``,
 ``CrefSignatureClass.Create<TResult>`` and ``Buffer<TItem>.Clear`` (no empty `()`), the explicit implementation's
-heading after ``GenericOverrideClass.`` (no `#`), ``OperatorsStruct.operator +(OperatorsStruct, OperatorsStruct)``,
-and ``OperatorsStruct.implicit operator double(OperatorsStruct)``, which differs from the `Wrapped` conversion's
-label; every operator label equals the declaring type plus the operator's heading. Tested by
+heading after ``GenericOverrideClass.`` (no `#`), ``OperatorsStruct.operator +(OperatorsStruct, OperatorsStruct)``, and
+``OperatorsStruct.implicit operator double(OperatorsStruct)``, which differs from the `Wrapped` conversion's label;
+every operator label equals the declaring type plus the operator's heading. Tested by
 `XmlDocReader_GetSummary_ResolvedMethodCref_RendersReferenceKindKeywords`,
 `XmlDocReader_GetSummary_ResolvedMethodCref_RendersNullableValueAndReferenceTypes`,
 `XmlDocReader_GetSummary_ResolvedGenericMethodCref_UsesDeclaredTypeParameterNames`,

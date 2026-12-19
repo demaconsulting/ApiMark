@@ -505,4 +505,7 @@ Tested by `DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeeps
 **Scoped parameters keep their keyword in rows and parameter tables**: Emit gradual disclosure. Expected: the
 `ScopedParameterShapes` overview rows read `(scoped ref int value)`, `(scoped Span\<int\> values)`, and
 `(scoped in int value)`, and the parameter Type cells `scoped ref int`, `scoped Span\<int\>`, and `scoped in int`; the
-unscoped `TakeRef` shows `ref int`. Tested by `DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword`.
+unscoped `TakeRef` shows `ref int`. The implicitly scoped `params` spans show only `params`: their rows read
+`(params ReadOnlySpan\<int\> values)` and `(params Span\<int\> values)`, and their Type cells
+`params ReadOnlySpan\<int\>` and `params Span\<int\>`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_ScopedParameters_KeepScopedKeyword`.
