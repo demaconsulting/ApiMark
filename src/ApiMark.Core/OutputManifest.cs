@@ -405,7 +405,8 @@ public static class OutputManifest
     ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> with
     ///     no key; see there for the behavior, side effects and thread safety. Replaces the page list
     ///     before it deletes any page, naming the pages it is about to delete; when the list cannot be
-    ///     written, it deletes nothing, leaves the earlier list as it was, and writes a warning.
+    ///     written, it deletes nothing and writes a warning, and the list on disk is either the earlier
+    ///     one or the new one, both still naming the stale pages for a later run.
     /// </remarks>
     /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
     /// <param name="writtenFiles">
