@@ -266,3 +266,10 @@ sections:
             tests:
               - TypeLinkResolver_Linkify_FunctionPointerType_LinksPartsAndEscapes
               - TypeLinkResolver_Linkify_FunctionPointerWithExternalPart_TracksPartOnly
+          - id: ApiMarkDotNet-TypeLinkResolver-LinkExternalExtensionMemberCrefs
+            title: TypeLinkResolver shall link a cref to an extension member of a mapped assembly to the page of the static class that declares it, leaving out the compiler's grouping and marker types.
+            justification: |
+              The other run documents extension members on the static class's page; a path built from
+              the grouping type would point at a page that does not exist.
+            tests:
+              - TypeLinkResolver_TryLinkifyExternalCref_ExtensionMember_LinksToStaticClassPage

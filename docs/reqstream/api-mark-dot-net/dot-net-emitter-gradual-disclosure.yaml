@@ -449,3 +449,40 @@ sections:
               the API, producing spurious differences.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-ListExtensionBlocks
+            title: DotNetEmitterGradualDisclosure shall write, on the page of a static class that declares C# 14 extension blocks, an Extension Members section with one sub-section per block holding the block's declaration, its documentation, a Type Parameters table, a Receiver table for a named receiver, and a table of the block's members and operators, and shall write the type's Operators section only for operators the type declares itself.
+            justification: |
+              Extension members belong to their receiver, not to the static class; grouping them by
+              block shows what each block extends and keeps them apart from the class's own methods,
+              including classic extension methods, whose rows stay unchanged.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_TypePageListsBlocksUnderExtensionMembers
+              - DotNetEmitterGradualDisclosure_Emit_InternalExtensionMember_ListedOnlyAtAllTier
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-WriteExtensionMemberPages
+            title: DotNetEmitterGradualDisclosure shall write the page of each extension member in the folder of its static class, allocated together with the class's own members, with the member's signature inside its block, the block's type parameters before the member's own, and a Receiver table for an instance member, and shall document extension operators on the class's operators page.
+            justification: |
+              Extension members need pages like any member; sharing the class's page allocation keeps
+              file names, overload pages, collision pages, and anchors unique and consistent with the
+              cref-link index, and the receiver and block type parameters are part of the member's
+              contract.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_ExtensionProperty_MemberPageShowsScopedSignatureAndReceiver
+              - DotNetEmitterGradualDisclosure_Emit_GenericBlockMethod_MemberPageShowsBlockAndMethodTypeParameters
+              - DotNetEmitterGradualDisclosure_Emit_StaticExtensionMembers_NoReceiverTable
+              - DotNetEmitterGradualDisclosure_Emit_ExtensionOperators_DocumentedOnOperatorsPageWithAnchors
+              - DotNetEmitterGradualDisclosure_Emit_MixedOverloadGroup_SharedPageWithOneSectionPerOverload
+              - DotNetEmitterGradualDisclosure_Emit_SameNamedExtensionProperties_SharedPageWithOneSectionPerBlock
+              - DotNetEmitterGradualDisclosure_Emit_SameNamedExtensionMethods_SharedPageWithAnchorPerBlock
+              - DotNetEmitterGradualDisclosure_Emit_ClassicExtensionMethod_PageUnchanged
+              - DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_NoPagesForCompilerArtifacts
+              - DotNetNames_ExtensionMembers_RegisteredUnderStaticClass_ImplementationsNot
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-LinkExtensionMemberCrefs
+            title: DotNetEmitterGradualDisclosure shall link a cref to an extension member to the member's page or section, whether the cref names the member (extension syntax) or the compiler-generated implementation method (static-call syntax).
+            justification: |
+              C# compiles a cref written as E.extension(R).M(int) to the member and one written as
+              E.M(R, int) to its implementation; both refer to the same documented member and must
+              lead to it.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages
+              - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations
+              - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations

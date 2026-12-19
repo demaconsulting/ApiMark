@@ -959,3 +959,20 @@ link context, and the external IDs `M:Other.Native.Invoke(,System.Int32)` and
 ``FunctionPointerShapes.Store(delegate*<int, void>[], ref delegate*<int, void>, delegate*<int, void>*, int)``,
 ``Native.Invoke(delegate*, int)``, and ``Native.explicit operator delegate*(Native)``. Tested by
 `XmlDocReader_GetSummary_FunctionPointerMethodCrefs_RenderCSharpSyntax`.
+
+**Extension member crefs are labeled after the static class**: Arrange a reader over the fixture's real documentation
+with the fixture's cref targets. Expected: `ExtensionCrefConsumer`'s summary reads
+`ExtensionBlockShapes.extension(ExtensionReceiver).Add(int)` and
+`ExtensionBlockShapes.extension(ExtensionReceiver).Doubled` for the crefs in extension syntax, the implementation
+methods' own labels for the static-call crefs, and `ExtensionBlockShapes.extension(string?).Size` and
+`ExtensionBlockShapes.extension(ref int).Size` for the same-named properties of two blocks. For an unresolved cref
+to another assembly's extension member
+(`M:Other.Lib.Ext.<G>$….Count(System.Int32)` and a property of a generic grouping type), the labels read
+`Ext.Count(int)` and `Ext.Items`. For unresolved crefs to a generic method `GetOr` with one type parameter of a
+block with two type parameters, a non-generic method of a generic block, and an operator of a generic
+block, the labels read `Exts.GetOr<T1, T2, T3>(T1, T3)`, `Exts.Count<T>(T)`, and `Exts.operator +(T, T)`: the block's
+placeholders come before the method's own, as on the compiler's implementation method, and an operator gets no
+type-argument list. Tested by
+`XmlDocReader_GetSummary_ExtensionMemberCrefs_LabelsByStaticClassAndReceiver`,
+`XmlDocReader_GetSummary_UnresolvedExtensionMemberCref_DropsGroupingSegment`, and
+`XmlDocReader_GetSummary_UnresolvedGenericExtensionMemberCref_DeclaresBlockTypeParameters`.

@@ -299,3 +299,14 @@ type) and none is reported; at `PublicAndProtected` the undocumented explicit im
 interface is reported as `Method: ApiMark.DotNet.Fixtures.ExplicitVisibilityHost.Implementer.IProtectedHook.Hook()`.
 Tested by `DocumentationCoverageChecker_Check_ExplicitImplementationsAtPublicTier_CheckedWhenInterfaceVisible` and
 `DocumentationCoverageChecker_Check_UndocumentedExplicitImplementationAtPublicAndProtected_Reported`.
+
+**Extension block members are checked under the compiler's name**: Arrange the `ExtensionBlockShapes` fixture and
+its real XML documentation at the `Public` tier. Expected: 26 items are checked (the type, two classic methods, and
+23 public extension members; no block and no implementation method) and only
+`ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes.extension(ExtensionReceiver).Undocumented()` is
+reported, as a method. With documentation for the type only, at the `All` tier, 27 items are checked, the internal
+member, the nullable-receiver property (`extension(string?).IsBlank`, a property), and both same-named properties
+of different blocks (`extension(string?).Size` and `extension(ref int).Size`) are reported, and no reported
+name contains an accessor or grouping type name. Tested by
+`DocumentationCoverageChecker_Check_ExtensionBlockMembers_ReportsUndocumentedMemberByCompilerName` and
+`DocumentationCoverageChecker_Check_ExtensionBlockMembersAtAllTier_ChecksInternalMembersAndProperties`.

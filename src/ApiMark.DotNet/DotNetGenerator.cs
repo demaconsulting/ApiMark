@@ -158,6 +158,10 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
             var assembly = ReadAssemblyWithOptionalSymbols(_options.AssemblyPath, assemblyResolver);
             try
             {
+                // Recognize the C# 14 extension blocks first: the analysis rebinds the skeleton signatures
+                // of generic blocks to the blocks' own type-parameter names once per module, so it runs
+                // before any consumer reads a member signature or ID (the IDs do not change)
+                DotNetExtensionBlocks.For(assembly.MainModule);
                 // Build the inheritance chain from assembly metadata so that bare <inheritdoc />
                 // elements in the XML doc file can be resolved to their base members. The chain
                 // also carries a per-candidate declaring-assembly-name hint (assemblyHints) as a

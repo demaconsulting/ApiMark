@@ -568,7 +568,10 @@ internal sealed class TypeLinkResolver
     ///     and the remaining segments form the nested-type chain, so <c>Ns.Outer.Inner</c> links to
     ///     <c>Ns/Outer/Inner.md</c> and generic arities (<c>Outer`1</c>) are flattened like the other
     ///     run's page names. When the namespace list is unknown, the last segment before any member
-    ///     is taken as a namespace-level type. Returns <see langword="null"/> (so the caller keeps its plain code
+    ///     is taken as a namespace-level type. A C# 14 extension member (or block) is declared on
+    ///     compiler-generated grouping and marker types nested in its static class; those trailing
+    ///     segments (see <see cref="DotNetExtensionBlocks.IsExtensionArtifactSegment"/>) are dropped, so the
+    ///     link goes to the static class's page, where the other run documents the member. Returns <see langword="null"/> (so the caller keeps its plain code
     ///     span) when links are disabled, nothing is mapped, or no mapped namespace matches.
     /// </remarks>
     /// <param name="cref">The raw <c>cref</c> attribute value including its kind prefix.</param>
@@ -593,6 +596,13 @@ internal sealed class TypeLinkResolver
         if (cref[0] != 'T')
         {
             // Drop the member name so only the declaring type remains
+            segments.RemoveAt(segments.Count - 1);
+        }
+
+        // A C# 14 extension member is declared on a compiler-generated grouping type (and its block on a
+        // marker type nested in it) that the other run documents on the static class's page
+        while (segments.Count > 1 && DotNetExtensionBlocks.IsExtensionArtifactSegment(segments[^1]))
+        {
             segments.RemoveAt(segments.Count - 1);
         }
 

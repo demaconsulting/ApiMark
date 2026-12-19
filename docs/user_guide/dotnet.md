@@ -185,6 +185,55 @@ the address of, no instance field declared by its own type (taking an address in
 struct-typed field or passing the field by `ref`; writes to static or inherited fields, or made through a property
 setter, a called method or a lambda, do not count).
 
+### Extension Members (C# 14)
+
+The members of C# 14 extension blocks (`extension(Receiver r) { ... }`) are documented as they are declared, on the
+page of the static class that declares the blocks. Methods, properties, static members, and operators are all
+supported, as are generic blocks (`extension<T>(IEnumerable<T> source)`), constraints, and `ref`, nullable, and unnamed
+receivers. The compiler's generated types (`<G>$…`, `<M>$…`) and the static methods it turns each member into
+(`get_Count`, `op_Addition`, …) are never shown.
+
+The type page lists the class's own members first (classic `this`-parameter extension methods are listed and
+documented exactly as before) and then an **Extension Members** section with one sub-section per block, headed by
+the block's declaration, for example `extension(Receiver r)`. Each block shows its full declaration (with any `where`
+clause), the block's own `<summary>`, `<remarks>`, and `<example>` (nothing when the block has none, since C# does not
+require it), a Type Parameters table, a Receiver table with the block's `<param>` text, and a table of its members.
+Static members are marked `static` in that table (`static Create(int value)`), and operators link to the class's
+`operators.md` page.
+
+Member pages are written in the class's folder, named by the member (`MyExtensions/Count.md`); members with the same
+name share a page with one section each, as overloads do, also when they are declared in blocks with different
+receivers (a `Count` property of `extension(string s)` and one of `extension(List<int> list)`). A member
+is named with its receiver, as the compiler names it: `extension(Receiver).Count`,
+`extension<T>(IEnumerable<T>).Map<U>(Func<T, U>)`, `extension(ref int).Increment()`. Its signature is shown inside
+its block:
+
+```csharp
+extension(Receiver r)
+{
+    public int Count { get; }
+}
+```
+
+The page of a member of a generic block lists the block's type parameters before the member's own, and the page of
+an instance member has a Receiver table; the Parameters table lists only the member's own parameters. Single-file
+output writes each block after the class's own members, at the member heading level, followed by its members.
+
+A `<see cref>` to an extension member links to its page whether it is written in extension syntax
+(`<see cref="MyExtensions.extension(Receiver).Count"/>`, labeled `MyExtensions.extension(Receiver).Count`) or names
+the generated method (`<see cref="MyExtensions.get_Count(Receiver)"/>`, labeled as written). A cref to an extension
+member of another assembly mapped with `--external-link` links to its static class's page. Its label names the static
+class; the documentation ID does not hold the block's type-parameter names or receiver, so a method of a generic block
+lists numbered placeholders for the block's type parameters before its own, as the generated method declares them
+(`MyExtensions.GetOr<T1, T2, T3>(T1, T3)`). An operator of a generic block cannot list type arguments in C#, so its
+label uses the placeholders without declaring them (`MyExtensions.operator +(T, T)`).
+
+Two blocks that differ only in their `where` clause (`extension<T>(List<T> list) where T : class` and
+`... where T : struct`) get the same sub-section heading; the declaration shown under each heading tells them apart.
+
+Blocks whose declarations are identical (same type parameters, receiver type, and receiver name) are merged by the
+compiler, together with their doc comments; only the first block's `<summary>` and `<remarks>` are shown.
+
 ### Signature Details
 
 Signatures follow C# source syntax: parameter default values (`int count = 5`), per-type
@@ -510,6 +559,12 @@ implicitly. The C# compiler does not warn about an undocumented explicit
 implementation (CS1591 skips it, because it is private in metadata), so add
 `/// <inheritdoc/>` to the explicit implementations of interfaces such as
 `IEnumerable<T>` that the check reports.
+
+The members of C# 14 extension blocks are checked like other members and
+reported under the name the compiler's CS1591 warning uses, with the
+receiver: `[Undocumented] Method: MyLib.StringExtensions.extension(string).Shout()`.
+An extension block itself needs no documentation and is not checked, and
+neither are the static methods the compiler generates for the members.
 
 A parameterless constructor that the compiler adds to a class or record
 without a constructor of its own is not checked, also when its field and

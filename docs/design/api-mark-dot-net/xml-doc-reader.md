@@ -606,6 +606,23 @@ The following are deliberately left unwrapped:
   (e.g. `<see cref="M:...#ctor">the constructor</see>`) renders its label
   unlinked too.
 
+A cref to a C# 14 extension member names the compiler's grouping type
+(`P:Ns.E.<G>$4AA5....Doubled`). When the cref resolves in the documented assembly,
+`FormatCref` labels an extension property from metadata like a method, and
+`FormatMemberReference` uses `DotNetEmitter.GetDocumentingType` for the type part, so the label
+reads `ExtensionBlockShapes.extension(ExtensionReceiver).Doubled` and
+`ExtensionBlockShapes.extension(ExtensionReceiver).Add(int)`, exactly like the member's page
+heading after the class name. A cref in static-call syntax names the implementation method and
+keeps that method's label (`ExtensionBlockShapes.Add(ExtensionReceiver, int)`). When the cref does
+not resolve (an extension member of another assembly), `DropExtensionArtifactSegments` removes the
+trailing grouping and marker segments (`DotNetExtensionBlocks.IsExtensionArtifactSegment`) from the
+type part before it is formatted, after the type arity has been counted, so the label reads
+`Ext.Count(int)`. The dropped segments' type parameters still occupy the first placeholder positions, so
+a method (not an operator, which C# never gives type arguments) lists them before its own type
+arguments, as the compiler's implementation method declares them, and every placeholder in the label
+is declared in it: a cref to a method `GetOr` with one type parameter, in a block with two, reads
+`Exts.GetOr<T1, T2, T3>(T1, T3)`.
+
 #### Generic cref escaping inside a code span
 
 `FormatTypeArity` renders a generic arity marker as angle-bracket

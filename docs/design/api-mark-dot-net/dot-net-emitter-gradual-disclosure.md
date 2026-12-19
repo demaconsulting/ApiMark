@@ -448,6 +448,46 @@ Overview rows use `GetMemberRowName` (accessibility marker plus the full paramet
 group rows use the representative's marker and the group display name. `TypePageWriteContext` and
 `MethodDocContext` carry the configured `ApiVisibility` so signatures hide invisible accessors.
 
+#### C# 14 extension members
+
+The members of a static class's C# 14 extension blocks (see *C# 14 extension blocks* in the DotNetEmitter
+design) share the class's page allocation: `CollectTypePageMembers` and `BuildMemberPageIndex` both take
+`GetVisibleMembers` (or the candidates filtered by `isMemberEmitted`) together with
+`GetExtensionCandidateMembers`, in the same order, so `GroupMembersByFileName`, `DecideGroupPageFileName`,
+`GetOrderedOverloads`, the overload anchors, and the operators page with its anchors (`OrderOperators`,
+`BuildOperatorAnchors`) make one set of decisions for the whole folder, and every page key in the index is
+a page that is written. File names come from the class's entries in the name registry, where
+`DotNetNames.RegisterType` registers the extension members by name.
+
+- *Row routing*: `MemberRowBuckets.ExtensionRows` collects the rows of each block, keyed by its marker type.
+  `ProcessSingleMember` and `ProcessCollisionMember` route an extension member's row (Member, Type, Description) to its
+  block. Extension properties with the same name in different blocks form a collision group, so
+  `WriteCombinedMemberPage` writes them on one shared page with one `## extension(R).Name (Property)` section each, and
+  each block's row links to that page. `ProcessOverloadGroup` keeps its single representative row for a group without
+  extension members; a group with one (an extension method named like a classic method or like a method of another
+  block) still gets one shared overload page, but `AddOverloadRows` adds one row per overload, linked to its section
+  (`BuildOverloadAnchors`), in the Methods table or under its block.
+- *Type page*: after the type's own member tables, `WriteTypeOperatorsSection` writes the operators page
+  for all operators but the `## Operators` summary section only when the type declares an operator of its
+  own (a static class cannot), and `WriteExtensionMembersSection` writes `## Extension Members` with one
+  `###` sub-section per visible block (`GetVisibleExtensionBlocks`): the declaration without constraints as
+  heading, the full declaration as signature, the block's summary, remarks, and examples from the marker
+  type's documentation ID (no placeholder, because C# does not require block documentation), a Type
+  Parameters table, a Receiver table for a named receiver, and a Member | Type | Description table of the
+  routed rows followed by the block's operators, linked to their anchors on the operators page. The External
+  Types section follows and includes the types of these tables.
+- *Member sections*: `WriteMethodDocumentation` writes `BuildMemberSignature` (the scoped signature of an
+  extension member, the unchanged method signature otherwise), the rows of `BuildMemberTypeParameterRows`
+  (the block's type parameters, then the method's), and `WriteReceiverTable` before the Parameters table;
+  `WriteNonMethodMemberContent` writes the same type-parameter and receiver tables for an extension property.
+  The headings come from `GetMemberDisplayName`/`BuildMethodDisplayName`, which prefix the receiver
+  (`extension(ExtensionReceiver).Doubled`), so both anchor allocators number exactly the headings written.
+- *Cref aliases*: `BuildMemberPageIndex` maps the documentation ID of every implementation method of an
+  indexed extension member (`DotNetExtensionBlocks.GetImplementations`) to the member's page key, with its
+  anchor, so a cref in static-call syntax (`E.M(R, int)`, `E.get_P(R)`) links to the member too.
+
+Types without extension blocks take none of these branches, so their pages are unchanged.
+
 ### Path Conventions
 
 The assembly index page (`api.md`) also writes a `## File Naming and Path Convention`

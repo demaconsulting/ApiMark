@@ -1912,12 +1912,14 @@ public sealed partial class XmlDocReader
         // cannot express by-reference kinds, nullability, type-parameter names, or operator names.
         // Constructors (instance and static) keep their identifier-based label. A property or
         // event that explicitly implements an interface member is labeled from metadata too, since
-        // its identifier spells the interface in the escaped form (Ns#IFoo{System#Int32}#Item)
+        // its identifier spells the interface in the escaped form (Ns#IFoo{System#Int32}#Item), and
+        // so is a C# 14 extension property, whose identifier names the compiler's grouping type
         var resolvedMember = kind is 'M' or 'P' or 'E' && targets != null && targets.TryResolveMember(cref, out var member)
             ? member switch
             {
                 MethodDefinition { IsConstructor: false } method => method,
                 PropertyDefinition or EventDefinition when DotNetEmitter.GetExplicitInterface(member) != null => member,
+                PropertyDefinition when DotNetEmitter.TryGetExtensionBlock(member, out _) => member,
                 _ => null,
             }
             : null;
@@ -1960,7 +1962,13 @@ public sealed partial class XmlDocReader
     ///     (including indexer), field, and event
     ///     references never list parameters, matching their headings. A resolved property or event
     ///     that explicitly implements an interface member is labeled from metadata like its heading
-    ///     (<c>ExplicitIndexerClass.IIndexerSource.Item</c>).
+    ///     (<c>ExplicitIndexerClass.IIndexerSource.Item</c>). A resolved C# 14 extension member (method or
+    ///     property) is labeled after the static class that declares its block and with its receiver
+    ///     (<c>ExtensionBlockShapes.extension(ExtensionReceiver).Doubled</c>; see
+    ///     <see cref="DotNetEmitter.GetDocumentingType"/>); an unresolved one, of another assembly, drops the
+    ///     compiler's grouping-type segment from the label (see <see cref="DropExtensionArtifactSegments"/>),
+    ///     and a method lists the grouping type's placeholders before its own, as the compiler's
+    ///     implementation method declares them (<c>Exts.GetOr&lt;T1, T2, T3&gt;(T1, T3)</c>).
     /// </remarks>
     /// <param name="kind">The member kind character from the cref prefix: <c>M</c>, <c>P</c>, <c>F</c>, or <c>E</c>.</param>
     /// <param name="target">Fully-qualified member path without the kind prefix or parameter list.</param>
@@ -2019,7 +2027,10 @@ public sealed partial class XmlDocReader
             var name = resolvedMember is MethodDefinition resolvedMethod
                 ? BuildResolvedMethodName(resolvedMethod)
                 : DotNetEmitter.GetMemberDisplayName(resolvedMember);
-            var label = $"{DotNetEmitter.BuildTypeDisplayName(resolvedMember.DeclaringType)}.{name}";
+
+            // An extension member is named after the static class that declares its block
+            // (ExtensionBlockShapes.extension(ExtensionReceiver).Add(int)), never the grouping type
+            var label = $"{DotNetEmitter.BuildTypeDisplayName(DotNetEmitter.GetDocumentingType(resolvedMember))}.{name}";
             return (label, true);
         }
 
@@ -2031,6 +2042,14 @@ public sealed partial class XmlDocReader
         var methodArity = GetMethodArity(memberName);
         var placeholderCount = typeArity + methodArity;
 
+        // An extension member of another assembly is declared on a compiler-generated grouping type
+        // (E.<G>$4AA5….M); the reader knows it as a member of the static class, so the grouping
+        // segment is left out of the label. Its type parameters still count in the positions above,
+        // so a method (not an operator, which C# never gives type arguments) lists them first in its
+        // own type-argument list, as the compiler's implementation method declares them
+        // (E.GetOr<T1, T2, T3>(T1, T3)), and every placeholder the label uses is declared in it
+        typeName = DropExtensionArtifactSegments(typeName);
+
         // An explicit interface implementation's identifier spells the interface in the compiler's
         // escaped form (Ns#IFoo{System#Int32}#Bar). Reversing the escape ('#' to '.', '{}' to '<>'
         // by the parameter-type formatter) names the interface in C# syntax before the member, as
@@ -2041,14 +2060,16 @@ public sealed partial class XmlDocReader
         // member name (e.g. "Go" instead of "Bar.Go") is ambiguous to a reader who does not
         // already know which type declares the referenced member.
         var formattedTypeName = FormatTypeName(typeName, placeholderCount);
+        var operatorName = kind == 'M' ? FormatCrefOperatorName(simpleMemberName, returnType, typeArity, methodArity) : null;
+        var droppedArity = kind == 'M' && operatorName == null ? typeArity - GetTypeArity(typeName) : 0;
         var formattedMemberName = PrefixExplicitInterface(
             explicitInterface,
-            (kind == 'M' ? FormatCrefOperatorName(simpleMemberName, returnType, typeArity, methodArity) : null) ?? StripArity(simpleMemberName),
+            operatorName ?? StripArity(simpleMemberName),
             kind == 'M' && DotNetEmitter.GetConversionOperatorKeywords(simpleMemberName) != null && returnType != null);
-        if (methodArity > 0)
+        if (droppedArity + methodArity > 0)
         {
             formattedMemberName += FormatGenericArguments(
-                Enumerable.Range(typeArity, methodArity).Select(i => GetTypeParameterPlaceholder(i, placeholderCount)));
+                Enumerable.Range(typeArity - droppedArity, droppedArity + methodArity).Select(i => GetTypeParameterPlaceholder(i, placeholderCount)));
         }
 
         var memberDisplay = $"{formattedTypeName}.{formattedMemberName}";
@@ -2060,6 +2081,29 @@ public sealed partial class XmlDocReader
         }
 
         return (memberDisplay, true);
+    }
+
+    /// <summary>
+    ///     Removes the trailing compiler-generated extension grouping and marker segments
+    ///     (<c>&lt;G&gt;$…</c>, <c>&lt;M&gt;$…</c>) from the dotted type part of a documentation ID, leaving the
+    ///     static class that declares the extension block (<c>Ns.E.&lt;G&gt;$4AA5…</c> becomes <c>Ns.E</c>).
+    /// </summary>
+    /// <remarks>
+    ///     Only IDs of members declared in C# 14 extension blocks contain such segments, so every other type
+    ///     name is returned unchanged; a name made of such segments alone is also kept. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="typeName">The dotted type part of a member documentation ID.</param>
+    /// <returns>The type name without trailing grouping and marker segments.</returns>
+    private static string DropExtensionArtifactSegments(string typeName)
+    {
+        var segments = typeName.Split('.');
+        var count = segments.Length;
+        while (count > 1 && DotNetExtensionBlocks.IsExtensionArtifactSegment(segments[count - 1]))
+        {
+            count--;
+        }
+
+        return count == segments.Length ? typeName : string.Join('.', segments, 0, count);
     }
 
     /// <summary>

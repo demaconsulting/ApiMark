@@ -39,7 +39,9 @@ defined by the Core interfaces. The system contains eleven units:
   shared static helper methods used by both sub-emitters, including
   `BuildFieldSignature`, which appends the compiler-folded constant value (read from
   `FieldDefinition.Constant` when `HasConstant` is set) as C#-like literal source,
-  covering both plain `const` fields and enum member values.
+  covering both plain `const` fields and enum member values. Its helper
+  `DotNetExtensionBlocks` recognizes C# 14 extension blocks in the compiler's metadata, so
+  extension members are documented on their static class as declared, grouped by receiver.
 - **DotNetEmitterGradualDisclosure** — writes the multi-file gradual-disclosure tree
   (one file per namespace and type, and one file per member except where the model
   gives case-twin members distinct registry-approved pages). Types declaring
@@ -194,7 +196,10 @@ N/A - not a safety-classified software item.
    then passes an IMarkdownWriterFactory and an EmitConfig to
    `DotNetEmitter.Emit(factory, config, context)`.
 2. DotNetGenerator calls `AssemblyDefinition.ReadAssembly` (Mono.Cecil) to load
-   type and member metadata from disk without loading the assembly into the AppDomain.
+   type and member metadata from disk without loading the assembly into the AppDomain,
+   then recognizes the module's C# 14 extension blocks (`DotNetExtensionBlocks`), which
+   rebinds the members of generic blocks to the blocks' own type-parameter names once,
+   before any other step reads them.
 3. DotNetGenerator parses the XML documentation file and indexes entries by member
    identifier string. During this phase, `DotNetGenerator.Parse` recognizes
    `internal static class NamespaceDoc` carrier types: they are excluded from the

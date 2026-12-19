@@ -607,15 +607,23 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     the owning <see cref="DotNetEmitter"/> instance's visibility rules have a public,
     ///     type-agnostic callable surface in some call paths) without duplicating the structural
     ///     filtering rules in a second, drift-prone copy.
+    ///     <para>
+    ///         The compiler-generated implementation methods of C# 14 extension members (see
+    ///         <see cref="DotNetExtensionBlocks"/>) are left out: an extension member is documented once, from
+    ///         its declaration in the extension block (see <see cref="GetExtensionCandidateMembers"/>), never as
+    ///         the static method the compiler turns it into. Classic <c>this</c>-parameter extension methods are
+    ///         ordinary candidates.
+    ///     </para>
     /// </remarks>
     /// <param name="type">The type whose candidate members to inspect.</param>
     /// <returns>An enumerable of structurally-eligible member definitions, unfiltered by visibility.</returns>
     internal static IEnumerable<IMemberDefinition> GetCandidateMembers(TypeDefinition type)
     {
         // Methods: exclude special-name accessors (property getters/setters, event add/remove)
-        // but always include constructors
+        // but always include constructors, and leave out the implementation methods of extension members
+        var extensionBlocks = DotNetExtensionBlocks.ForContainer(type);
         foreach (var method in type.Methods
-            .Where(m => !IsSpecialNameNonConstructor(m) && !IsCompilerGenerated(m)))
+            .Where(m => !IsSpecialNameNonConstructor(m) && !IsCompilerGenerated(m) && !(extensionBlocks?.IsImplementation(m) ?? false)))
         {
             yield return method;
         }
@@ -650,6 +658,224 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns><c>true</c> when the member is visible and not filtered out by the obsolete setting.</returns>
     internal bool ShouldIncludeMember(IMemberDefinition member) =>
         IsMemberVisible(member) && (Model.Options.IncludeObsolete || !IsObsolete(member));
+
+    // =========================================================================
+    // C# 14 extension members
+    // =========================================================================
+
+    /// <summary>
+    ///     Enumerates the documentable members of every C# 14 extension block declared by
+    ///     <paramref name="type"/> (skeleton properties and methods, operators included; see
+    ///     <see cref="DotNetExtensionBlocks"/>), without any visibility or obsolete filtering.
+    /// </summary>
+    /// <remarks>
+    ///     The counterpart of <see cref="GetCandidateMembers"/> for extension members: the page writer, the
+    ///     cref-link index, and the name registry each take the union of both, so they allocate the pages of a
+    ///     static class's own members and of its extension members together. Empty for every type that
+    ///     declares no extension block. Pure apart from the one-time module analysis; thread-safe.
+    /// </remarks>
+    /// <param name="type">The type whose extension members to enumerate.</param>
+    /// <returns>The extension members in block order, then metadata order.</returns>
+    internal static IEnumerable<IMemberDefinition> GetExtensionCandidateMembers(TypeDefinition type) =>
+        DotNetExtensionBlocks.ForContainer(type)?.GetBlocks(type).SelectMany(b => b.Members) ?? [];
+
+    /// <summary>
+    ///     Returns the extension blocks of <paramref name="type"/> that have at least one member passing
+    ///     <see cref="ShouldIncludeMember"/>, each with only those members.
+    /// </summary>
+    /// <param name="type">The static class whose blocks to list.</param>
+    /// <returns>The visible blocks in display order; empty when there are none.</returns>
+    internal IReadOnlyList<ExtensionBlock> GetVisibleExtensionBlocks(TypeDefinition type) =>
+        DotNetExtensionBlocks.ForContainer(type)?.GetBlocks(type)
+            .Select(b => b with { Members = b.Members.Where(ShouldIncludeMember).ToList() })
+            .Where(b => b.Members.Count > 0)
+            .ToList() ?? [];
+
+    /// <summary>
+    ///     Returns <see langword="true"/> and the declaring block when <paramref name="member"/> is a member
+    ///     (or property accessor) of a C# 14 extension block.
+    /// </summary>
+    /// <param name="member">The member to test.</param>
+    /// <param name="block">The declaring block, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> for an extension member.</returns>
+    internal static bool TryGetExtensionBlock(IMemberDefinition member, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ExtensionBlock? block)
+    {
+        block = DotNetExtensionBlocks.FindBlock(member);
+        return block != null;
+    }
+
+    /// <summary>
+    ///     Returns the type whose documentation shows <paramref name="member"/>: the static class that declares
+    ///     the extension block for an extension member, and the declaring type for every other member.
+    /// </summary>
+    /// <remarks>
+    ///     An extension member is declared, in metadata, on a compiler-generated grouping type that is never
+    ///     documented; every page, label, and coverage entry names the static class instead.
+    /// </remarks>
+    /// <param name="member">The member.</param>
+    /// <returns>The documenting type.</returns>
+    internal static TypeDefinition GetDocumentingType(IMemberDefinition member) =>
+        TryGetExtensionBlock(member, out var block) ? block.Container : member.DeclaringType;
+
+    /// <summary>Returns the namespace of the outermost type that encloses <paramref name="type"/> (or of the type itself).</summary>
+    /// <remarks>Metadata gives a nested type no namespace of its own; this is the namespace its source declares it in.</remarks>
+    /// <param name="type">The type.</param>
+    /// <returns>The namespace, empty for the global namespace.</returns>
+    internal static string GetTopLevelNamespace(TypeDefinition type)
+    {
+        var outermost = type;
+        while (outermost.DeclaringType != null)
+        {
+            outermost = outermost.DeclaringType;
+        }
+
+        return outermost.Namespace;
+    }
+
+    /// <summary>
+    ///     Builds the C# declaration of an extension block as written in source, for example
+    ///     <c>extension(ExtensionReceiver receiver)</c>, <c>extension&lt;T&gt;(List&lt;T&gt; list) where T : class</c>,
+    ///     <c>extension(ref int number)</c>, or <c>extension(ExtensionReceiver)</c> for an unnamed receiver.
+    /// </summary>
+    /// <remarks>
+    ///     The type parameters, their constraints, and the receiver (with its <c>ref</c>/<c>in</c>/<c>scoped</c>
+    ///     keywords and nullable annotations) are read from the block's marker type and method, which carry the
+    ///     source names; the shared <see cref="FormatParameter"/> and <see cref="BuildGenericConstraints"/> keep
+    ///     the spelling identical to every other signature. Used as the block heading (without constraints), in
+    ///     the block's signature block, and around every extension member's signature. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="block">The extension block.</param>
+    /// <param name="contextNamespace">Used to simplify the receiver and constraint type names.</param>
+    /// <param name="includeConstraints">Whether to append the <c>where</c> clauses.</param>
+    /// <returns>The declaration text, raw (not Markdown-escaped).</returns>
+    internal static string BuildExtensionDeclaration(ExtensionBlock block, string contextNamespace, bool includeConstraints)
+    {
+        var typeParameters = block.MarkerType.HasGenericParameters
+            ? $"<{string.Join(", ", block.MarkerType.GenericParameters.Select(p => p.Name))}>"
+            : string.Empty;
+        var receiver = FormatParameter(block.Receiver, block.MarkerMethod, contextNamespace, includeName: block.HasNamedReceiver, includeDefault: false);
+        var constraints = includeConstraints ? BuildGenericConstraints(block.MarkerType.GenericParameters, contextNamespace) : string.Empty;
+        return $"extension{typeParameters}({receiver}){constraints}";
+    }
+
+    /// <summary>
+    ///     Builds the receiver part of an extension member's display name, written like the C# cref syntax
+    ///     for extension members: <c>extension(ExtensionReceiver)</c>, <c>extension&lt;T&gt;(IEnumerable&lt;T&gt;)</c>,
+    ///     <c>extension(ref int)</c>, <c>extension(string?)</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The receiver is written without its name and the block without constraints, so two blocks that
+    ///     extend the same type read alike, as they do in C# and in the compiler's CS1591 message
+    ///     (<c>E.extension(R).M()</c>). Pure and thread-safe.
+    /// </remarks>
+    /// <param name="block">The extension block.</param>
+    /// <returns>The receiver display text, raw (not Markdown-escaped).</returns>
+    internal static string BuildExtensionReceiverDisplay(ExtensionBlock block)
+    {
+        var contextNamespace = GetTopLevelNamespace(block.Container);
+        var typeParameters = block.MarkerType.HasGenericParameters
+            ? $"<{string.Join(", ", block.MarkerType.GenericParameters.Select(p => p.Name))}>"
+            : string.Empty;
+        var receiver = FormatParameter(block.Receiver, block.MarkerMethod, contextNamespace, includeName: false, includeDefault: false);
+        return $"extension{typeParameters}({receiver})";
+    }
+
+    /// <summary>Returns the display prefix (<c>extension(R).</c>) of an extension member, or an empty string for every other member.</summary>
+    /// <param name="member">The member to name.</param>
+    /// <returns>The prefix including its trailing dot, or <see cref="string.Empty"/>.</returns>
+    private static string GetExtensionDisplayPrefix(IMemberDefinition member) =>
+        TryGetExtensionBlock(member, out var block) ? BuildExtensionReceiverDisplay(block) + "." : string.Empty;
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="member"/> is static: a static method, or a
+    ///     property or event whose accessors are static.
+    /// </summary>
+    /// <param name="member">The member to test.</param>
+    /// <returns><see langword="true"/> for a static member.</returns>
+    private static bool IsStaticMember(IMemberDefinition member) => member switch
+    {
+        MethodDefinition method => method.IsStatic,
+        PropertyDefinition property => (property.GetMethod ?? property.SetMethod)?.IsStatic ?? false,
+        EventDefinition evt => evt.AddMethod?.IsStatic ?? false,
+        _ => false,
+    };
+
+    /// <summary>
+    ///     Returns the block whose receiver an extension member's page documents: the block of an
+    ///     <em>instance</em> extension member with a named receiver, or <see langword="null"/> for a static
+    ///     extension member and for every other member.
+    /// </summary>
+    /// <remarks>
+    ///     Only an instance member operates on the receiver, so only its page shows the Receiver table (the
+    ///     receiver's name, type, and the block's <c>&lt;param&gt;</c> text), as the language specification asks
+    ///     documentation tools to copy the block's parameter documentation to instance members.
+    /// </remarks>
+    /// <param name="member">The member being documented.</param>
+    /// <returns>The block, or <see langword="null"/>.</returns>
+    internal static ExtensionBlock? GetExtensionReceiverBlock(IMemberDefinition member) =>
+        TryGetExtensionBlock(member, out var block) && block.HasNamedReceiver && !IsStaticMember(member) ? block : null;
+
+    /// <summary>Column headers of the table that documents the receiver of an extension block or member.</summary>
+    internal static readonly string[] ReceiverTableHeaders = ["Receiver", "Type", DescriptionColumnHeader];
+
+    /// <summary>
+    ///     Builds the single row of a Receiver table: the receiver's name, its type (with its <c>ref</c> kind),
+    ///     and the block's <c>&lt;param&gt;</c> description or the no-description placeholder.
+    /// </summary>
+    /// <param name="block">The extension block; its receiver must be named.</param>
+    /// <param name="xmlDocs">The XML documentation index.</param>
+    /// <param name="linkContext">Optional cref link context.</param>
+    /// <param name="linkifyType">
+    ///     Renders the receiver type with its nullability cursor; the gradual-disclosure emitter links it and
+    ///     records external types, the single-file emitter writes plain text.
+    /// </param>
+    /// <returns>The row cells.</returns>
+    internal static string[] BuildReceiverRow(
+        ExtensionBlock block,
+        XmlDocReader xmlDocs,
+        CrefLinkContext? linkContext,
+        Func<TypeReference, NullabilityCursor, string> linkifyType)
+    {
+        var receiver = block.Receiver;
+        var description = xmlDocs.GetParams(BuildTypeId(block.MarkerType), linkContext)
+            .FirstOrDefault(p => p.Name == receiver.Name).Description;
+        var type = GetRefKindKeyword(receiver) + linkifyType(receiver.ParameterType, CreateNullability(receiver.CustomAttributes, block.MarkerMethod));
+        return [EscapeMarkdownHeading(receiver.Name), type, string.IsNullOrEmpty(description) ? NoDescriptionPlaceholder : description];
+    }
+
+    /// <summary>
+    ///     Builds the type-parameter rows of a member page: for an extension member the type parameters of its
+    ///     block (documented by the block's <c>&lt;typeparam&gt;</c>), then those of a generic method (documented
+    ///     by its own).
+    /// </summary>
+    /// <remarks>
+    ///     Shared by both emitters, so a member of a generic block shows the block's <c>T</c> on its page in
+    ///     every format. For every member that is not an extension member the rows are exactly the method's
+    ///     own type parameters, as before.
+    /// </remarks>
+    /// <param name="member">The member being documented.</param>
+    /// <param name="xmlDocs">The XML documentation index.</param>
+    /// <param name="linkContext">Optional cref link context.</param>
+    /// <returns>The rows; empty when the member has no type parameters.</returns>
+    internal static List<string[]> BuildMemberTypeParameterRows(IMemberDefinition member, XmlDocReader xmlDocs, CrefLinkContext? linkContext)
+    {
+        var rows = new List<string[]>();
+        if (TryGetExtensionBlock(member, out var block) && block.MarkerType.HasGenericParameters)
+        {
+            rows.AddRange(BuildTypeParameterRows(
+                block.MarkerType.GenericParameters,
+                xmlDocs.GetTypeParameters(BuildTypeId(block.MarkerType), linkContext)));
+        }
+
+        if (member is MethodDefinition { HasGenericParameters: true } method)
+        {
+            rows.AddRange(BuildTypeParameterRows(
+                method.GenericParameters,
+                xmlDocs.GetTypeParameters(BuildMemberId(method), linkContext)));
+        }
+
+        return rows;
+    }
 
     /// <summary>A member name and kind listed in an "Inherited Members" table.</summary>
     /// <param name="Name">The member name (overloads collapse to one entry).</param>
@@ -1037,7 +1263,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <remarks>
     ///     An explicit interface implementation is named as declared in C#, with the interface before
     ///     the member name (<c>IGenericSource&lt;int&gt;.Current</c>); an indexer keeps the name
-    ///     <c>Item</c> (its signature shows <c>this[...]</c>).
+    ///     <c>Item</c> (its signature shows <c>this[...]</c>). A C# 14 extension member is prefixed with its
+    ///     receiver (<c>extension(ExtensionReceiver).Doubled</c>; see <see cref="BuildExtensionReceiverDisplay"/>).
     /// </remarks>
     /// <param name="member">The member whose display name to compute.</param>
     /// <returns>The display name string (constructor uses the declaring type's simple name).</returns>
@@ -1046,7 +1273,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         return member switch
         {
             MethodDefinition m => BuildMethodDisplayName(m),
-            PropertyDefinition or EventDefinition => GetDeclaredMemberName(member),
+            PropertyDefinition or EventDefinition => GetExtensionDisplayPrefix(member) + GetDeclaredMemberName(member),
             _ => member.Name,
         };
     }
@@ -1956,10 +2183,14 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <param name="member">The member to represent.</param>
     /// <param name="contextNamespace">Used to simplify type names in the signature.</param>
     /// <param name="visibility">Visibility tier used to hide accessors that are not visible (for example a private setter).</param>
-    /// <returns>A human-readable C# declaration signature string.</returns>
+    /// <returns>
+    ///     A human-readable C# declaration signature string. A C# 14 extension member's declaration is wrapped
+    ///     in its block, as in source:
+    ///     <c>extension(ExtensionReceiver receiver)\n{\n    public int Doubled { get; }\n}</c>.
+    /// </returns>
     internal static string BuildMemberSignature(IMemberDefinition member, string contextNamespace, ApiVisibility visibility = ApiVisibility.All)
     {
-        return member switch
+        var signature = member switch
         {
             MethodDefinition m => BuildMethodSignature(m, contextNamespace),
             PropertyDefinition p => BuildPropertySignature(p, contextNamespace, visibility),
@@ -1967,6 +2198,11 @@ internal sealed class DotNetEmitter : IApiEmitter
             EventDefinition e => BuildEventSignature(e, contextNamespace),
             _ => member.Name,
         };
+
+        // An extension member is only meaningful inside its block, which supplies the receiver
+        return TryGetExtensionBlock(member, out var block)
+            ? $"{BuildExtensionDeclaration(block, contextNamespace, includeConstraints: true)}\n{{\n    {signature}\n}}"
+            : signature;
     }
 
     /// <summary>Returns the <c>params</c> keyword (with trailing space) for a parameter array parameter.</summary>
@@ -2970,7 +3206,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </summary>
     /// <remarks>
     ///     Metadata does not record <c>new</c>, so this mirrors the compiler's CS0108 rule. Overrides
-    ///     never hide. Base types that cannot be resolved are skipped.
+    ///     never hide. Base types that cannot be resolved are skipped. A C# 14 extension member never
+    ///     hides anything (C# forbids <c>new</c> on it), although its compiler-generated grouping type derives
+    ///     from <c>object</c>, so a member named like an <c>object</c> member is not reported.
     /// </remarks>
     /// <param name="declaringType">The type declaring the member.</param>
     /// <param name="accessor">The member's method (or accessor), used to detect overrides; may be null.</param>
@@ -2979,7 +3217,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns><see langword="true"/> if the member hides a base member.</returns>
     internal static bool HidesBaseMember(TypeDefinition declaringType, MethodDefinition? accessor, string name, IReadOnlyList<string>? parameterTypes)
     {
-        if (declaringType.IsInterface || declaringType.IsEnum || (accessor != null && accessor.IsVirtual && !accessor.IsNewSlot))
+        if (declaringType.IsInterface || declaringType.IsEnum || (accessor != null && accessor.IsVirtual && !accessor.IsNewSlot) ||
+            DotNetExtensionBlocks.IsExtensionArtifact(declaringType))
         {
             return false;
         }
@@ -3159,7 +3398,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     This is the overload heading. <c>XmlDocReader</c> also uses it, after the declaring
     ///     type's display name, for the label of a <c>&lt;see cref&gt;</c> that resolves to a method
     ///     of the documented assembly, so a cross-reference label can never spell an operator name
-    ///     or a parameter differently from the heading it points at.
+    ///     or a parameter differently from the heading it points at. A C# 14 extension member is
+    ///     prefixed with its receiver (<c>extension(ExtensionReceiver).Add(int)</c>; see
+    ///     <see cref="BuildExtensionReceiverDisplay"/>), so its heading, cref label, and coverage report
+    ///     name it as the compiler does.
     /// </remarks>
     /// <param name="method">The method definition to build a display name for.</param>
     /// <returns>A human-readable method name including parenthesized parameter types.</returns>
@@ -3171,7 +3413,7 @@ internal sealed class DotNetEmitter : IApiEmitter
             baseName = $"{baseName}<{string.Join(", ", method.GenericParameters.Select(p => p.Name))}>";
         }
 
-        return $"{baseName}({BuildParameterTypeList(method)})";
+        return $"{GetExtensionDisplayPrefix(method)}{baseName}({BuildParameterTypeList(method)})";
     }
 
     /// <summary>
@@ -3186,14 +3428,16 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     from the heading it points at. Each parameter goes through <see cref="FormatParameter"/> without
     ///     its name or default value: reference-kind keyword (<c>out</c>, <c>ref</c>, <c>in</c>,
     ///     <c>ref readonly</c>), <c>params</c>, and nullable value and reference annotations. An
-    ///     extension method's receiver carries no <c>this</c>, matching the heading. Pure and
+    ///     extension method's receiver carries no <c>this</c>, matching the heading. The type names are
+    ///     simplified against the namespace of the documenting type (see <see cref="GetDocumentingType"/>),
+    ///     which for an extension member is the static class, not the compiler's grouping type. Pure and
     ///     thread-safe; the result contains raw angle brackets.
     /// </remarks>
     /// <param name="method">The method whose parameters to format. Must not be <see langword="null"/>.</param>
     /// <returns>The parameter types separated by <c>", "</c>; empty for a parameterless method.</returns>
     internal static string BuildParameterTypeList(MethodDefinition method) =>
         string.Join(", ", method.Parameters.Select(p =>
-            FormatParameter(p, method, method.DeclaringType.Namespace, includeName: false, includeDefault: false)));
+            FormatParameter(p, method, GetDocumentingType(method).Namespace, includeName: false, includeDefault: false)));
 
     /// <summary>
     ///     Builds the overview-row label for a method: the accessibility marker for non-public members
@@ -3202,7 +3446,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </summary>
     /// <remarks>
     ///     Uses the same <see cref="FormatParameter"/> as the signature block, so the row and the
-    ///     signature can never disagree on a parameter's spelling.
+    ///     signature can never disagree on a parameter's spelling. An extension member's row has no receiver
+    ///     prefix (the row is listed under its block) but a <c>static</c> marker when the member is static
+    ///     (see <see cref="GetMemberRowName"/>).
     /// </remarks>
     /// <param name="method">The method definition.</param>
     /// <returns>The row label text (without any Markdown link syntax).</returns>
@@ -3216,20 +3462,50 @@ internal sealed class DotNetEmitter : IApiEmitter
 
         var isExtensionMethod = IsExtensionMethod(method);
         var parameters = string.Join(", ", method.Parameters.Select((p, index) =>
-            FormatParameter(p, method, method.DeclaringType.Namespace, includeName: true, includeDefault: true, isExtensionMethod && index == 0 ? "this " : string.Empty)));
-        return $"{GetAccessibilityPrefix(method)}{baseName}({parameters})";
+            FormatParameter(p, method, GetDocumentingType(method).Namespace, includeName: true, includeDefault: true, isExtensionMethod && index == 0 ? "this " : string.Empty)));
+        return $"{GetAccessibilityPrefix(method)}{GetExtensionStaticMarker(method)}{baseName}({parameters})";
     }
+
+    /// <summary>
+    ///     Returns <c>"static "</c> for a static C# 14 extension member that is not an operator, and an empty
+    ///     string for every other member.
+    /// </summary>
+    /// <remarks>
+    ///     A block's members are listed together under the block, where a static member (called on the
+    ///     receiver type, <c>ExtensionReceiver.Create(1)</c>) must be told apart from an instance member
+    ///     (called on a receiver value); an operator is always static and needs no marker. Ordinary members
+    ///     are listed as before, without the marker.
+    /// </remarks>
+    /// <param name="member">The member being labeled.</param>
+    /// <returns>The marker with its trailing space, or <see cref="string.Empty"/>.</returns>
+    private static string GetExtensionStaticMarker(IMemberDefinition member) =>
+        TryGetExtensionBlock(member, out _) && IsStaticMember(member) && !(member is MethodDefinition method && IsOperator(method))
+            ? "static "
+            : string.Empty;
 
     /// <summary>
     ///     Returns the label used for a member in an overview table or bullet list: methods use
     ///     <see cref="BuildMethodRowName"/>; other members use their name, prefixed with the accessibility
     ///     word when they are not public.
     /// </summary>
+    /// <remarks>
+    ///     A C# 14 extension member is listed under its block, so its label has no receiver prefix; a static
+    ///     extension property is marked <c>static</c> like a static extension method (see
+    ///     <see cref="GetExtensionStaticMarker"/>).
+    /// </remarks>
     /// <param name="member">The member to label.</param>
     /// <returns>The row label text.</returns>
-    internal static string GetMemberRowName(IMemberDefinition member) => member is MethodDefinition method
-        ? BuildMethodRowName(method)
-        : GetAccessibilityPrefix(member) + GetMemberDisplayName(member);
+    internal static string GetMemberRowName(IMemberDefinition member)
+    {
+        if (member is MethodDefinition method)
+        {
+            return BuildMethodRowName(method);
+        }
+
+        return TryGetExtensionBlock(member, out _)
+            ? GetAccessibilityPrefix(member) + GetExtensionStaticMarker(member) + GetDeclaredMemberName(member)
+            : GetAccessibilityPrefix(member) + GetMemberDisplayName(member);
+    }
 
     /// <summary>
     ///     Returns the sanitized file name (without extension) for a method's dedicated detail page.
@@ -3291,7 +3567,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     An explicit implementation of an interface operator puts the interface before the
     ///     <c>operator</c> keyword, as declared in C#:
     ///     <c>IAdditionOperators&lt;V, V, V&gt;.operator checked +</c> and
-    ///     <c>implicit IConvertibleShape&lt;C&gt;.operator C</c>.
+    ///     <c>implicit IConvertibleShape&lt;C&gt;.operator C</c>. A conversion's target type keeps the nullable
+    ///     annotations its signature shows (<c>implicit operator string?</c>, <c>explicit operator List&lt;string?&gt;</c>),
+    ///     so the heading, cref label, and signature of one operator never disagree.
     /// </remarks>
     /// <param name="method">The operator method. Must satisfy <see cref="IsOperator"/>.</param>
     /// <returns>
@@ -3310,11 +3588,12 @@ internal sealed class DotNetEmitter : IApiEmitter
         var explicitInterface = GetExplicitInterfaceDisplayName(method);
         var interfacePrefix = explicitInterface == null ? string.Empty : explicitInterface + ".";
 
-        // Conversion operators are named by their target type, like their declarations
+        // Conversion operators are named by their target type, like their declarations, with the
+        // nullable annotations the signature shows (implicit operator string?)
         var conversionKeywords = SplitConversionOperatorKeywords(simpleName);
         if (conversionKeywords != null)
         {
-            var returnType = TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace);
+            var returnType = TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace, CreateNullability(method.MethodReturnType.CustomAttributes, method));
             return $"{conversionKeywords.Value.Direction} {interfacePrefix}{conversionKeywords.Value.Operator} {returnType}";
         }
 
@@ -3619,7 +3898,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         var conversionKeywords = SplitConversionOperatorKeywords(simpleName);
         var name = conversionKeywords == null
             ? $"{interfacePrefix}operator {GetOperatorAnchorToken(simpleName)}"
-            : $"{conversionKeywords.Value.Direction} {interfacePrefix}{conversionKeywords.Value.Operator} {TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace)}";
+            : $"{conversionKeywords.Value.Direction} {interfacePrefix}{conversionKeywords.Value.Operator} {TypeNameSimplifier.Simplify(method.ReturnType, method.DeclaringType.Namespace, CreateNullability(method.MethodReturnType.CustomAttributes, method))}";
         var parameters = BuildParameterTypeList(method);
         return parameters.Length == 0 ? name : $"{name} {parameters}";
     }
@@ -3739,15 +4018,18 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <remarks>
     ///     A type qualifies when its name contains angle brackets (closures, state machines,
     ///     cached-lambda classes such as <c>&lt;&gt;c</c>), when it carries
-    ///     <c>CompilerGeneratedAttribute</c>, or when it is a tool-generated program entry point
-    ///     (see <see cref="IsToolGeneratedEntryPoint"/>).
+    ///     <c>CompilerGeneratedAttribute</c>, when it is a tool-generated program entry point
+    ///     (see <see cref="IsToolGeneratedEntryPoint"/>), or when it has the structure of a C# 14 extension
+    ///     grouping or marker type (see <see cref="DotNetExtensionBlocks.IsExtensionArtifact"/>), whose members
+    ///     are documented on the static class instead.
     /// </remarks>
     /// <param name="type">The type definition to inspect.</param>
     /// <returns><c>true</c> when the type is compiler- or tool-generated.</returns>
     internal static bool IsCompilerGenerated(TypeDefinition type) =>
         type.Name.Contains('<') || type.Name.Contains('>') ||
         IsCompilerGenerated((ICustomAttributeProvider)type) ||
-        IsToolGeneratedEntryPoint(type);
+        IsToolGeneratedEntryPoint(type) ||
+        DotNetExtensionBlocks.IsExtensionArtifact(type);
 
     /// <summary>
     ///     Returns <c>true</c> when <paramref name="type"/> declares its module's entry point and was

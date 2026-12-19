@@ -91,6 +91,9 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
           - ApiMarkDotNet-DotNetEmitter-ExplicitImplementationsFollowInterfaceVisibility
           - ApiMarkDotNet-DotNetEmitter-OmitInvisibleInterfacesFromTypeSignature
+          - ApiMarkDotNet-DotNetEmitter-DocumentExtensionBlockMembers
+          - ApiMarkDotNet-DotNetEmitter-RenderExtensionMemberSignatures
+          - ApiMarkDotNet-DotNetEmitter-NameExtensionMembersByReceiver
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespaceDocRemarksAndExamples
@@ -134,6 +137,9 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-ShowRefReturnsInTypeCells
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-CompleteEveryPage
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-ListExtensionBlocks
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-WriteExtensionMemberPages
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-LinkExtensionMemberCrefs
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAllApiIntoSingleFile
           - ApiMarkDotNet-DotNetEmitterSingleFile-OffsetHeadingsByHeadingDepth
           - ApiMarkDotNet-DotNetEmitterSingleFile-UseConfiguredTitle
@@ -164,6 +170,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-CompletePage
           - ApiMarkDotNet-DotNetEmitterSingleFile-IndexerParameterTable
           - ApiMarkDotNet-DotNetEmitterSingleFile-EscapeMarkdownInNames
+          - ApiMarkDotNet-DotNetEmitterSingleFile-DocumentExtensionBlocks
           - ApiMarkDotNet-TypeLinkResolver-ResolveIntraAssemblyTypesToMarkdownLinks
           - ApiMarkDotNet-TypeLinkResolver-ResolvePrimitiveAndSystemTypesToPlainText
           - ApiMarkDotNet-TypeLinkResolver-TrackNonSystemExternalTypesForExternalTypesSection
@@ -189,6 +196,7 @@ sections:
           - ApiMarkDotNet-TypeLinkResolver-NestedGenericTypeLinks
           - ApiMarkDotNet-TypeLinkResolver-EscapeMarkdownInTypeText
           - ApiMarkDotNet-TypeLinkResolver-FunctionPointerTypes
+          - ApiMarkDotNet-TypeLinkResolver-LinkExternalExtensionMemberCrefs
           - ApiMarkDotNet-CrefTargetResolver-DeclareOwnAssemblyCrefTypes
           - ApiMarkDotNet-CrefTargetResolver-IndexAssemblyTypesAndMembersByXmlDocId
           - ApiMarkDotNet-CrefTargetResolver-ResolveWithoutVisibilityFiltering
@@ -223,6 +231,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-CodeBlockLanguage
           - ApiMarkDotNet-XmlDocReader-EscapeProseCrefLabels
           - ApiMarkDotNet-XmlDocReader-FunctionPointerCrefLabels
+          - ApiMarkDotNet-XmlDocReader-LabelExtensionMemberCrefs
           - ApiMarkDotNet-ExternalXmlDocResolver-LocateAndCacheReferencedAssemblyDocs
           - ApiMarkDotNet-ExternalXmlDocResolver-RejectNullReferencePaths
           - ApiMarkDotNet-ExternalXmlDocResolver-ProbeHintedAssemblyBeforeFullScan
@@ -280,6 +289,7 @@ sections:
           - ApiMarkDotNet-DocumentationCoverageChecker-InheritDocCountsAsDocumented
           - ApiMarkDotNet-DocumentationCoverageChecker-ExemptImplicitDefaultConstructor
           - ApiMarkDotNet-DocumentationCoverageChecker-CheckExplicitImplementations
+          - ApiMarkDotNet-DocumentationCoverageChecker-CheckExtensionMembers
         tests:
           - DotNetGenerator_CheckDocumentationCoverage_AfterParse_ReturnsViolationsAndAllowsSubsequentEmit
           - ApiMark_DotNetEnforceDocs

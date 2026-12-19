@@ -215,6 +215,11 @@ internal sealed class DotNetNames
     }
 
     /// <summary>Registers a type, its operators page, its member pages and its nested types.</summary>
+    /// <remarks>
+    ///     The member pages of a static class include those of its C# 14 extension members, which the
+    ///     emitters write into the class's folder (see <see cref="DotNetEmitter.GetExtensionCandidateMembers"/>);
+    ///     the compiler-generated implementation methods are not candidates and get no name.
+    /// </remarks>
     /// <param name="registry">The registry.</param>
     /// <param name="type">The type.</param>
     /// <param name="parentKey">The key of the namespace or declaring type.</param>
@@ -224,7 +229,7 @@ internal sealed class DotNetNames
         registry.Register(key, parentKey, ArityBraces(type.Name), SymbolKind.Type);
         registry.Register("O:" + type.FullName, key, OperatorsPageName, SymbolKind.Reserved);
 
-        foreach (var member in DotNetEmitter.GetCandidateMembers(type))
+        foreach (var member in DotNetEmitter.GetCandidateMembers(type).Concat(DotNetEmitter.GetExtensionCandidateMembers(type)))
         {
             if (member is MethodDefinition method && DotNetEmitter.IsOperator(method))
             {

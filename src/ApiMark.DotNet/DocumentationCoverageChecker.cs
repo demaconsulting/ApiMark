@@ -137,6 +137,11 @@ internal static class DocumentationCoverageChecker
     }
 
     /// <summary>Enumerates the members of <paramref name="type"/> visible at <paramref name="visibility"/>.</summary>
+    /// <remarks>
+    ///     For a static class with C# 14 extension blocks, the compiler-generated implementation methods are
+    ///     left out and the extension members themselves are enumerated instead (see
+    ///     <see cref="DotNetExtensionBlocks"/>), as the emitters document them.
+    /// </remarks>
     /// <param name="type">The declaring type.</param>
     /// <param name="visibility">The enforcement visibility tier.</param>
     /// <param name="includeObsolete">Whether obsolete members are included.</param>
@@ -154,6 +159,8 @@ internal static class DocumentationCoverageChecker
         bool IsVisible(IMemberDefinition member) =>
             IsMemberVisible(member, visibility) && (includeObsolete || !DotNetEmitter.IsObsolete(member));
 
+        var extensionBlocks = DotNetExtensionBlocks.ForContainer(type);
+
         // Methods: exclude special-name accessors, compiler-generated methods, and the
         // compiler-synthesized implicit default constructor — it has no source line to attach a
         // <summary> to, and the C# compiler's own CS1591 missing-documentation warning does not
@@ -164,6 +171,13 @@ internal static class DocumentationCoverageChecker
         foreach (var method in type.Methods
             .Where(m => !DotNetEmitter.IsSpecialNameNonConstructor(m) && !DotNetEmitter.IsCompilerGenerated(m) && !DotNetEmitter.IsImplicitDefaultConstructor(m) && IsVisible(m)))
         {
+            // The compiler-generated implementation of a C# 14 extension member holds only an
+            // <inheritdoc> to the member, which is checked below instead
+            if (extensionBlocks?.IsImplementation(method) ?? false)
+            {
+                continue;
+            }
+
             yield return method;
         }
 
@@ -185,6 +199,13 @@ internal static class DocumentationCoverageChecker
         foreach (var evt in type.Events.Where(IsVisible))
         {
             yield return evt;
+        }
+
+        // The members of C# 14 extension blocks, which the compiler requires documentation for (CS1591),
+        // reported as Type.extension(Receiver).Member; the blocks themselves need none
+        foreach (var member in DotNetEmitter.GetExtensionCandidateMembers(type).Where(IsVisible))
+        {
+            yield return member;
         }
     }
 

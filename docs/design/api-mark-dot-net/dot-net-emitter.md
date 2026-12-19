@@ -27,7 +27,12 @@ without isolating any state or changing a dependency direction.
 **DotNetEmitter** holds a single `DotNetAstModel` reference (the `Model`
 property), which is the pre-parsed assembly data provided by
 `DotNetGenerator.Parse`. No other mutable state is held; all format-specific
-behavior is delegated to the sub-emitter instances.
+behavior is delegated to the sub-emitter instances. The per-module analysis of
+C# 14 extension blocks (`DotNetExtensionBlocks`, see *C# 14 extension blocks*
+below) is cached outside the instance, keyed weakly by the module, and holds the
+blocks of each static class, the block of every skeleton member and accessor, and
+the implementation methods of every extension member; it is built once and never
+changed afterwards.
 
 The class also defines five `internal const` string values shared by both
 sub-emitters (the first three below plus `GlobalNamespaceFolder` and
@@ -499,7 +504,10 @@ These helpers are grouped by concern:
   `explicit operator`, and `explicit operator checked` for `op_CheckedExplicit`), and
   `IsConversionOperatorName` is the test both member-ID builders use for the `~TargetType`
   suffix. A checked operator's heading therefore always differs from its unchecked
-  counterpart's, and so does its heading anchor.
+  counterpart's, and so does its heading anchor. A conversion's target type is written with the
+  nullable annotations of its return value (`implicit operator string?`, `explicit operator List<string?>`)
+  by both `GetOperatorCSharpName` and `BuildOperatorAnchorText`, as the signature writes it; the anchor is
+  unchanged by the annotation, because a heading slug drops the `?`.
 - *Nullable/annotation helpers* — `GetMemberTypeRef` extracts a member's primary type
   reference; `CreateNullability`, `CreateMemberTypeNullability`, and `ResolveNullableContext`
   build `NullabilityCursor` instances from Mono.Cecil custom attribute data (see the Key Methods
@@ -761,6 +769,92 @@ constructor, the summary stays empty and the emitters show the no-description pl
 `GetEffectiveSummary`/`GetEffectiveSummaryMarkdown` of `XmlDocReader` supply the text
 "Inherits documentation from base member." for a member with an unresolved bare `<inheritdoc/>`.
 
+#### C# 14 extension blocks
+
+The helper file `DotNetExtensionBlocks.cs` belongs to this unit. It holds the record `ExtensionBlock`
+(the declaring static class, the compiler's grouping type, the block's marker type, the marker method,
+and the block's documentable members) and the class `DotNetExtensionBlocks`, which recognizes the
+extension blocks of a module.
+
+*Metadata shape*: for every `extension<T>(Receiver r) { ... }` block the compiler emits, nested in the
+static class, a special-name sealed *grouping* type with `[Extension]` (`<G>$hash`, its type parameters
+renamed `$T0`, `$T1`, …, one grouping type per erased receiver type), which declares body-less *skeleton*
+members (methods, properties, accessors, and operators) that each carry
+`System.Runtime.CompilerServices.ExtensionMarkerAttribute("<M>$hash")`; and, nested in the grouping type, one
+special-name static *marker* type per block (`<M>$hash`), which re-declares the block's type parameters with
+their source names and constraints and has a single static `<Extension>$` method whose only parameter is the
+receiver (its name is empty when unnamed; it carries the `ref` kind, nullability, and attributes). Blocks
+with an identical declaration share one marker type. The static class holds one static *implementation*
+method per skeleton method or accessor, with the block's type parameters first and, for an instance member,
+the receiver as first parameter; no attribute links it to its skeleton. The XML documentation file holds the
+author's documentation under the skeleton IDs (`P:E.<G>$hash.Count`), the block's under the marker type's ID,
+and an `<inheritdoc cref>` to the skeleton under each implementation ID.
+
+*Detection* (`DotNetExtensionBlocks.For(module)`, cached per module in a `ConditionalWeakTable` and built
+once under a lock): a grouping type is a nested, special-name, sealed type with `ExtensionAttribute`
+that contains at least one marker type; a marker type is a nested, special-name, abstract and sealed type
+with exactly one static `<Extension>$` method of one parameter. A grouping type's properties and non-accessor
+methods are assigned to the marker their `ExtensionMarkerAttribute` names (matched by full name, because the
+specification's `ExtensionMarkerNameAttribute` is not what compilers emit, and assemblies for older
+frameworks embed an internal copy). The `<G>$`/`<M>$` name prefixes are never relied on. Each container's
+blocks are ordered by their declaration text (ordinal) and then marker name. `ForContainer(type)` answers
+`null` at once for every type that is not a top-level static class, and `FindBlock(member)` first checks
+that the declaring type is nested and special-name, so the per-member hot paths stay cheap.
+
+*Implementation IDs* (`BuildImplementationId`): from a skeleton with `m` own type parameters in a block of
+`n`, the implementation ID is `M:{Container}.{name}[``(n+m)][({receiver,}{parameters})][~{ReturnType}]`, where
+every block type-parameter position `` `k `` becomes ``` ``k ```, every member position ``` ``k ``` becomes
+``` ``(k+n) ```, and the receiver (from the marker method, instance members only) is written the same way. A
+conversion operator gets the `~{ReturnType}` suffix `BuildMethodId` writes, rewritten the same way; C# 14
+compilers reject conversion operators in extension blocks (CS9282), so the suffix is defensive and keeps the rule
+aligned with `BuildMethodId`. Matching that ID against
+the container's static methods links each member to its implementations (`GetImplementations`, the getter and
+setter for a property) and marks them (`IsImplementation`). An implementation that matches nothing stays an
+ordinary method, and a skeleton without an implementation is still documented, so an unexpected compiler
+output degrades to the previous behavior.
+
+*Rebinding*: a generic block's skeleton signatures refer to the grouping type's `$T0` parameters, which two
+blocks (`extension<T>(IEnumerable<T>)` and `extension<TItem>(IEnumerable<TItem>)`) share under different source
+names. During the analysis, each skeleton's return, parameter, property, and method-constraint types are
+rebuilt with the grouping's parameters replaced by the marker type's parameter at the same position (new
+`GenericInstanceType`, array, by-reference, pointer, and modifier references; shared references are never
+changed). Positions are kept, so every documentation ID is unchanged, and every existing signature builder
+then renders the block's own names (`Func<T, TResult>`, `TItem?`). This is the only change ApiMark makes to a
+loaded module; it touches only skeleton members, which nothing else renders, and `DotNetGenerator.Parse`
+runs the analysis right after reading the assembly so no consumer reads a skeleton signature before it.
+
+*Emitter helpers*:
+
+- `GetCandidateMembers` leaves out the implementation methods; `GetExtensionCandidateMembers` lists the
+  members of all blocks of a type and `GetVisibleExtensionBlocks` the blocks with members passing
+  `ShouldIncludeMember` (the shared tier rule, so an `internal` extension member appears only at `All`).
+  The page writers, the cref-link index, the name registry, and the coverage checker take the union of both
+  enumerations.
+- `TryGetExtensionBlock`, `GetDocumentingType` (the static class for an extension member), and
+  `GetTopLevelNamespace` let every name, label, and coverage entry name the static class, never the grouping
+  type; `BuildParameterTypeList` and `BuildMethodRowName` simplify type names against the documenting type's
+  namespace.
+- `BuildExtensionDeclaration` writes `extension<T>(List<T> list) where T : class` (constraints optional) from
+  the marker type and method through `FormatParameter` and `BuildGenericConstraints`;
+  `BuildExtensionReceiverDisplay` writes the cref-style receiver `extension<T>(IEnumerable<T>)`,
+  `extension(ref int)`, `extension(string?)`.
+- `BuildMethodDisplayName` and `GetMemberDisplayName` prefix an extension member with its receiver
+  (`extension(ExtensionReceiver).Add(int)`, `extension(ExtensionReceiver).Doubled`), so headings, both anchor
+  allocators, cref labels, and coverage reports agree with the compiler's own naming; `GetMethodGroupName`
+  (an overload page's H1) has no prefix. `GetMemberRowName` writes a block's member row without the receiver
+  and marks a static non-operator member `static` (`static Create(int value)`, `static Empty`).
+- `BuildMemberSignature` wraps an extension member's declaration in its block
+  (`extension(ExtensionReceiver receiver)\n{\n    public int Doubled { get; }\n}`); `HidesBaseMember` never
+  reports `new` for a member of a grouping type.
+- `BuildMemberTypeParameterRows` returns the block's type parameters (documented by the block's
+  `<typeparam>`) before a method's own; `GetExtensionReceiverBlock` and `BuildReceiverRow` give the Receiver
+  table (name, type with `ref` kind, block `<param>` text) of an instance member of a block with a named
+  receiver.
+- `IsCompilerGenerated(TypeDefinition)` also accepts the grouping and marker types by structure
+  (`DotNetExtensionBlocks.IsExtensionArtifact`), so they stay hidden even without their unspeakable names.
+
+Classic `this`-parameter extension methods take none of these paths and are rendered as before.
+
 ### Error Handling
 
 `DotNetEmitter.Emit` throws `ArgumentNullException` when any of `factory`, `config`, or
@@ -788,6 +882,10 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
 - A delegate with no `Invoke` method renders as `public delegate void Name()`.
 - `IsImplicitDefaultConstructor` tolerates `AssemblyResolutionException` in the same way (see the
   classification helpers above).
+- The extension-block analysis never throws for an unexpected shape: a grouping type without a
+  marker type, a marker type without exactly one `<Extension>$` method, a skeleton whose marker name
+  matches no marker, and an implementation that matches no skeleton are all left as they are, so the
+  affected members are documented as before.
 
 ### Dependencies
 
@@ -811,7 +909,9 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
 ### Callers
 
 - **DotNetGenerator.Parse** — constructs a DotNetEmitter wrapping the parsed
-  DotNetAstModel and returns it to the caller as an IApiEmitter. During Parse,
+  DotNetAstModel and returns it to the caller as an IApiEmitter. It runs
+  `DotNetExtensionBlocks.For` on the main module right after reading the assembly.
+  During Parse,
   DotNetGenerator also calls four static helpers on DotNetEmitter directly:
   `IsNamespaceDocCarrier` (to identify NamespaceDoc carrier types for exclusion
   and namespace description extraction), `IsCompilerGenerated` (to exclude

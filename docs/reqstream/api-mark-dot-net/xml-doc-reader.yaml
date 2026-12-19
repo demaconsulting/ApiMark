@@ -434,3 +434,13 @@ sections:
               op_Explicit instead of a readable reference.
             tests:
               - XmlDocReader_GetSummary_FunctionPointerMethodCrefs_RenderCSharpSyntax
+          - id: ApiMarkDotNet-XmlDocReader-LabelExtensionMemberCrefs
+            title: XmlDocReader shall label a cref to an extension member of the documented assembly with its static class and receiver (ExtensionBlockShapes.extension(ExtensionReceiver).Doubled), and a cref to an extension member of another assembly with its static class, leaving out the compiler's grouping type and listing the grouping type's type-parameter placeholders before a method's own.
+            justification: |
+              The member ID of an extension member names a compiler-generated grouping type
+              (E.<G>$4AA5....Doubled) that the reader never sees; the label must name the member the way
+              its page heading does, and every placeholder it uses must be declared in it.
+            tests:
+              - XmlDocReader_GetSummary_ExtensionMemberCrefs_LabelsByStaticClassAndReceiver
+              - XmlDocReader_GetSummary_UnresolvedExtensionMemberCref_DropsGroupingSegment
+              - XmlDocReader_GetSummary_UnresolvedGenericExtensionMemberCref_DeclaresBlockTypeParameters

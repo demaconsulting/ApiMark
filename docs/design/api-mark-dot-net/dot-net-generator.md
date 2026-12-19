@@ -140,6 +140,13 @@ memory and returns a `DotNetEmitter` ready to emit.
  If `BuildInheritanceChain` or `XmlDocReader` construction throws, the
  `AssemblyDefinition` is disposed before the exception propagates (resource leak
  prevention via try/catch).
+- *Extension blocks*: right after reading the assembly, before the inheritance chain, the cref
+  targets, the XML documentation reader, and the name registry are built, `Parse` calls
+  `DotNetExtensionBlocks.For(assembly.MainModule)`, which recognizes the C# 14 extension blocks and
+  rebinds the skeleton signatures of generic blocks to the blocks' own type-parameter names once per
+  module (see *C# 14 extension blocks* in the DotNetEmitter design). Every later consumer reads the same
+  cached analysis, so no signature is ever read before the rebinding, and the documentation IDs the
+  inheritance chain and cref targets compute are unchanged by it.
 - *Assembly resolver seeding*: Before reading the assembly, `Parse` constructs a
   Mono.Cecil `DefaultAssemblyResolver` and adds one search directory per distinct
   directory among `ReferencePaths` entries (`Path.GetDirectoryName`, normalized to

@@ -1404,4 +1404,66 @@ public class DocumentationCoverageCheckerTests
         Assert.Equal("Method", item.Kind);
         Assert.Equal("ApiMark.DotNet.Fixtures.ExplicitVisibilityHost.Implementer.IProtectedHook.Hook()", item.DisplayName);
     }
+
+    /// <summary>
+    ///     Validates that the members of C# 14 extension blocks are checked and an undocumented one is
+    ///     reported under the compiler's name (<c>Type.extension(Receiver).Member()</c>), while the blocks
+    ///     and the compiler-generated implementation methods are not checked.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_ExtensionBlockMembers_ReportsUndocumentedMemberByCompilerName()
+    {
+        // Arrange — scope the scan to the extension-block fixture and its real XML documentation
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.Public, includeObsolete: false, excludePatterns);
+
+        // Assert — the type (1), its two classic extension methods (2), and the 23 public extension
+        // members (the internal Hidden is not public) are checked; the 25 implementation methods and
+        // the 8 blocks are not, and only the undocumented extension member is reported
+        Assert.Equal(26, result.CheckedCount);
+        var item = Assert.Single(result.UndocumentedItems);
+        Assert.Equal("Method", item.Kind);
+        Assert.Equal("ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes.extension(ExtensionReceiver).Undocumented()", item.DisplayName);
+    }
+
+    /// <summary>
+    ///     Validates that an internal extension member is checked at the All tier, and that an extension
+    ///     property without documentation is reported as a property with its receiver.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_ExtensionBlockMembersAtAllTier_ChecksInternalMembersAndProperties()
+    {
+        // Arrange — the XML documents the static class but none of its extension members
+        using var assembly = LoadFixtureAssembly();
+        var docPath = WriteXmlDoc("""
+            <member name="T:ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes">
+              <summary>Extensions.</summary>
+            </member>
+            """);
+        try
+        {
+            var xmlDocs = new XmlDocReader(docPath);
+            var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes");
+
+            // Act
+            var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.All, includeObsolete: false, excludePatterns);
+
+            // Assert — the type, two classic methods, and all 24 extension members are checked
+            Assert.Equal(27, result.CheckedCount);
+            Assert.Equal(26, result.UndocumentedItems.Count);
+            Assert.Contains(result.UndocumentedItems, i => i.Kind == "Method" && i.DisplayName == "ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes.extension(ExtensionReceiver).Hidden()");
+            Assert.Contains(result.UndocumentedItems, i => i.Kind == "Property" && i.DisplayName == "ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes.extension(string?).IsBlank");
+            Assert.Contains(result.UndocumentedItems, i => i.Kind == "Property" && i.DisplayName == "ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes.extension(string?).Size");
+            Assert.Contains(result.UndocumentedItems, i => i.Kind == "Property" && i.DisplayName == "ApiMark.DotNet.Fixtures.ExtensionBlocks.ExtensionBlockShapes.extension(ref int).Size");
+            Assert.DoesNotContain(result.UndocumentedItems, i => i.DisplayName.Contains("get_", StringComparison.Ordinal) || i.DisplayName.Contains('$'));
+        }
+        finally
+        {
+            File.Delete(docPath);
+        }
+    }
 }
