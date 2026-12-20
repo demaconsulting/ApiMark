@@ -200,7 +200,7 @@ internal sealed class CppEmitterSingleFile
         // The signature names the class with its template parameters, like the gradual type page
         var qualifiedName = CppEmitter.Qualify(scope, cls.Name + CppEmitter.BuildTemplateParamDisplay(cls));
         writer.WriteSignature("cpp", CppEmitter.BuildClassSignature(cls, qualifiedName, _emitter.GetIncludePathOrNull(cls.Location)));
-        CppEmitter.WriteDocumentation(writer, cls.Doc, InlineLayout with { TemplateParams = cls.TemplateParams });
+        CppEmitter.WriteDocumentation(writer, cls.Doc, InlineLayout with { TemplateParams = cls.TemplateParams, Deprecation = cls.DeprecationMessage });
         WriteSingleFileClassMembers(writer, depth, scope, cls);
         WriteSingleFileClassTypeAliases(writer, depth, scope, cls);
         WriteSingleFileClassEnums(writer, depth, scope, cls);
@@ -338,7 +338,10 @@ internal sealed class CppEmitterSingleFile
         // namespace) with the shared builder so defaults, "...", and declarators match every other page
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? fn.Name : $"{nsDisplay}::{fn.Name}";
         writer.WriteSignature("cpp", CppEmitter.BuildFunctionDeclaration(fn, qualifiedName));
-        CppEmitter.WriteDocumentation(writer, fn.Doc, InlineLayout with { TemplateParams = fn.TemplateParams, Function = fn });
+        CppEmitter.WriteDocumentation(
+            writer,
+            fn.Doc,
+            InlineLayout with { TemplateParams = fn.TemplateParams, Function = fn, Deprecation = fn.DeprecationMessage });
     }
 
     /// <summary>
@@ -353,7 +356,7 @@ internal sealed class CppEmitterSingleFile
     {
         writer.WriteHeading(level, MarkdownEscaper.Escape(en.Name));
         writer.WriteSignature("cpp", CppEmitter.BuildEnumSignature(en, CppEmitter.Qualify(scope, en.Name), _emitter.GetIncludePathOrNull(en.Location)));
-        CppEmitter.WriteDocumentation(writer, en.Doc, InlineLayout);
+        CppEmitter.WriteDocumentation(writer, en.Doc, InlineLayout with { Deprecation = en.DeprecationMessage });
 
         if (en.Values.Count > 0)
         {
@@ -438,7 +441,10 @@ internal sealed class CppEmitterSingleFile
         var qualifiedName = string.IsNullOrEmpty(nsDisplay) ? variable.Name : $"{nsDisplay}::{variable.Name}";
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{CppEmitter.BuildVariableDeclaration(variable)}");
 
-        CppEmitter.WriteDocumentation(writer, variable.Doc, InlineLayout with { TemplateParams = variable.TemplateParams });
+        CppEmitter.WriteDocumentation(
+            writer,
+            variable.Doc,
+            InlineLayout with { TemplateParams = variable.TemplateParams, Deprecation = variable.DeprecationMessage });
     }
 
     /// <summary>
@@ -492,7 +498,10 @@ internal sealed class CppEmitterSingleFile
             : $"{nsDisplay}::{className}::{fn.Name}";
         var fnSig = CppEmitter.BuildFunctionDeclaration(fn);
         writer.WriteSignature("cpp", $"// {qualifiedName}\n{fnSig}");
-        CppEmitter.WriteDocumentation(writer, fn.Doc, InlineLayout with { TemplateParams = fn.TemplateParams, Function = fn });
+        CppEmitter.WriteDocumentation(
+            writer,
+            fn.Doc,
+            InlineLayout with { TemplateParams = fn.TemplateParams, Function = fn, Deprecation = fn.DeprecationMessage });
     }
 
     /// <summary>
@@ -515,7 +524,7 @@ internal sealed class CppEmitterSingleFile
         // The name goes inside the declarator, and a literal value of a constexpr/literal-initialized
         // constant is appended so readers can see compile-time values without opening the header
         writer.WriteSignature("cpp", $"// {qualifiedFieldName}\n{CppEmitter.BuildFieldDeclaration(field)}");
-        CppEmitter.WriteDocumentation(writer, field.Doc, InlineLayout);
+        CppEmitter.WriteDocumentation(writer, field.Doc, InlineLayout with { Deprecation = field.DeprecationMessage });
     }
 
     /// <summary>

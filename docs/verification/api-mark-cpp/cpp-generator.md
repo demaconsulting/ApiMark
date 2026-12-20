@@ -188,6 +188,22 @@ then `auto && get(this Self &&self)` and `int val(this Widget w)` on the member 
 single-file heading `val(this Widget)`; skipped when the installed clang rejects the header. Tested by
 `CppGenerator_Generate_ExplicitObjectParameters_ShownInBothFormats`.
 
+**Declaration specifiers in both formats**: Verifies `static inline int label;`, `static constexpr int max_value =
+100;`, `static constexpr int computed;`, `mutable int cache;`, `unsigned int flags : 2 + 1;`, `static thread_local int
+per_thread;`, `static constexpr auto value = V;`, `thread_local inline int g_per_thread;`, `static inline int
+internal_answer()`, `constinit int counter = 0;`, and `static inline constinit int count = 7;` on the gradual pages
+and in the single file. Tested by `CppGenerator_Generate_DeclarationSpecifiers_ShownAsDeclared`.
+
+**Attributes in both formats**: Verifies `[[nodiscard]]`, `[[nodiscard("...")]]`, `[[noreturn]]`, and
+`[[maybe_unused]]` on functions, a data member, and a variable, the GNU `warn_unused_result` as `[[nodiscard]]`, and,
+with deprecated declarations included, `[[deprecated("use value")]]` on `legacy` with the note `> **Deprecated:** use
+value`, the note `> **Deprecated**` on `oldest`, and `struct [[deprecated("use Specifiers")]] Retired` with its note.
+Tested by `CppGenerator_Generate_Attributes_ShownWithDeprecationNote`.
+
+**Literal values in both formats**: Verifies `static constexpr double pi = 3.14159;`, `static constexpr unsigned int
+mask = 0x10;`, and `inline constexpr double e = 2.71828;`. Tested by
+`CppGenerator_Generate_LiteralValues_ShownAsWritten`.
+
 **Union members appear under Public visibility**: Verifies that a union's field and method
 declared before any access specifier receive member pages and are listed on the union's type
 page under `Public` visibility. Tested by

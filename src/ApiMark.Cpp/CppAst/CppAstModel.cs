@@ -191,7 +191,8 @@ public record CppParameter(string Name, string TypeName, string? DefaultValue = 
 /// <summary>Represents a field (data member) of a C++ class or struct.</summary>
 /// <param name="Name">The field name.</param>
 /// <param name="TypeName">
-///     The field type as clang reports it in <c>type.qualType</c>.
+///     The field type as clang reports it in <c>type.qualType</c>, or the placeholder type as written
+///     (<c>auto</c>) for a static data member declared with one.
 /// </param>
 /// <param name="Accessibility">The access level of the field.</param>
 /// <param name="IsStatic">
@@ -203,10 +204,11 @@ public record CppParameter(string Name, string TypeName, string? DefaultValue = 
 /// <param name="Location">Source location of the field declaration, or <see langword="null"/> when unavailable.</param>
 /// <param name="Doc">Doxygen documentation attached to this field, or <see langword="null"/> when absent.</param>
 /// <param name="Value">
-///     The compile-time literal value as display text (e.g. <c>"42"</c>, <c>"\"default\""</c>), populated only
-///     when the field is <c>constexpr</c>/literal-initialized with a single simple-literal initializer
-///     (integer, floating-point, character, boolean, or string). Is <see langword="null"/> for computed
-///     expressions (e.g. <c>2 * 21</c>), non-<c>constexpr</c> fields, and fields with no initializer.
+///     The initializer as display text: a single simple literal (integer, floating-point, character, boolean, or
+///     string) as written in the header (<c>"0x10"</c>, <c>"3.14159"</c>, <c>"\"default\""</c>) on a
+///     <c>constexpr</c> or <c>constinit</c> member, or the whole initializer as written on a member declared with a
+///     placeholder type (<c>auto</c>). Is <see langword="null"/> for computed expressions (e.g. <c>2 * 21</c>) of a
+///     member with a declared type, non-constant members, and members with no initializer.
 /// </param>
 public record CppField(
     string Name,
@@ -216,7 +218,46 @@ public record CppField(
     bool IsDeprecated,
     CppSourceLocation? Location,
     CppDocComment? Doc,
-    string? Value = null);
+    string? Value = null)
+{
+    /// <summary>Gets a value indicating whether the static data member is declared with the <c>constexpr</c> specifier.</summary>
+    /// <remarks>
+    ///     A signature then shows <c>constexpr</c> and drops the top-level <c>const</c> it implies from
+    ///     <see cref="TypeName"/>. Only a written <c>constexpr</c> counts; one a macro produces is not seen.
+    /// </remarks>
+    public bool IsConstexpr { get; init; }
+
+    /// <summary>Gets a value indicating whether the static data member is declared with the <c>inline</c> specifier.</summary>
+    /// <remarks>A <c>static constexpr</c> data member is implicitly inline, but only a written <c>inline</c> counts.</remarks>
+    public bool IsInline { get; init; }
+
+    /// <summary>Gets a value indicating whether the data member is declared <c>mutable</c>.</summary>
+    public bool IsMutable { get; init; }
+
+    /// <summary>Gets a value indicating whether the static data member is declared with the C++20 <c>constinit</c> specifier.</summary>
+    public bool IsConstinit { get; init; }
+
+    /// <summary>Gets a value indicating whether the static data member has thread storage duration (<c>thread_local</c>).</summary>
+    public bool IsThreadLocal { get; init; }
+
+    /// <summary>
+    ///     Gets the width of a bit-field as written on one line (<c>3</c>, <c>2 + 1</c>), or <see langword="null"/>
+    ///     when the member is not a bit-field.
+    /// </summary>
+    public string? BitWidth { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the data member without brackets, in source order (<c>maybe_unused</c>,
+    ///     <c>deprecated("use y")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the data member's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the member has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
+}
 
 /// <summary>Represents a method, constructor, or free function in the C++ AST.</summary>
 /// <remarks>
@@ -376,6 +417,22 @@ public record CppFunction(
     ///     when there is none.
     /// </summary>
     public string? TrailingRequiresClause { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the function without brackets, in source order (<c>nodiscard</c>,
+    ///     <c>nodiscard("why")</c>, <c>noreturn</c>, <c>deprecated("use g")</c>); empty when there are none.
+    /// </summary>
+    /// <remarks>
+    ///     An attribute spelled another way (<c>__attribute__((warn_unused_result))</c>) is the standard attribute
+    ///     with the same meaning (<c>nodiscard</c>).
+    /// </remarks>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the function's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the function has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
 }
 
 /// <summary>Represents a C++ class or struct declaration.</summary>
@@ -460,6 +517,18 @@ public record CppClass(
     ///     one line (<c>std::copyable&lt;T&gt;</c>), or <see langword="null"/> when there is none.
     /// </summary>
     public string? RequiresClause { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the class without brackets, in source order (<c>nodiscard</c>,
+    ///     <c>deprecated("use Widget2")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the class's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the class has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
 }
 
 /// <summary>
@@ -523,6 +592,18 @@ public record CppEnum(
     ///     declaration line shows the typedef form.
     /// </summary>
     public bool IsTypedefNamed { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the enumeration without brackets, in source order
+    ///     (<c>deprecated("use Mode2")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the enumeration's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the enumeration has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
 }
 
 /// <summary>Represents a <c>using</c> type alias, <c>typedef</c>, or alias template declared in a C++ namespace or class.</summary>
@@ -600,9 +681,10 @@ public record CppConcept(
 /// <param name="IsInline"><see langword="true"/> when the variable is declared <c>inline</c>.</param>
 /// <param name="StorageClass">The storage class (<c>static</c> or <c>extern</c>), or <see langword="null"/> when none is written.</param>
 /// <param name="Value">
-///     The literal initializer as display text, populated with the same literal rule as <see cref="CppField.Value"/>
-///     on a <c>constexpr</c> variable, but only for a literal of at most 64 characters (fields have no length limit),
-///     otherwise <see langword="null"/>.
+///     The initializer as display text: a simple literal as written in the header (<c>16</c>, <c>0x10</c>,
+///     <c>3.14159</c>) on a <c>constexpr</c> or <c>constinit</c> variable, at most 64 characters (fields have no length
+///     limit), or the whole initializer as written for a variable with a placeholder type (<c>auto</c>), otherwise
+///     <see langword="null"/>.
 /// </param>
 /// <param name="IsDeprecated"><see langword="true"/> when the variable carries a <c>[[deprecated]]</c> attribute.</param>
 /// <param name="Location">Source location of the variable declaration, or <see langword="null"/> when unavailable.</param>
@@ -632,6 +714,24 @@ public record CppVariable(
     ///     one line, or <see langword="null"/> when there is none.
     /// </summary>
     public string? RequiresClause { get; init; }
+
+    /// <summary>Gets a value indicating whether the variable is declared with the C++20 <c>constinit</c> specifier.</summary>
+    public bool IsConstinit { get; init; }
+
+    /// <summary>Gets a value indicating whether the variable has thread storage duration (<c>thread_local</c>).</summary>
+    public bool IsThreadLocal { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the variable without brackets, in source order (<c>maybe_unused</c>,
+    ///     <c>deprecated("use y")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the variable's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the variable has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
 }
 
 /// <summary>

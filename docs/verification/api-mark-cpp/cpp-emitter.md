@@ -36,7 +36,9 @@ Tests run with the standard xUnit.net test runner.
   same line), `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
 - `BuildFieldDeclaration` puts a field's name inside its function-pointer, member-pointer, array, or pointer-to-array
-  declarator, keeps the `const` clang reports for a `constexpr` pointer field, and appends a literal value.
+  declarator, keeps the `const` clang reports for a pointer field not marked `constexpr`, and appends a literal value;
+  it writes the attributes and specifiers in one order, drops the `const` a `constexpr` member implies, and writes a
+  bit-field's width.
 - `BuildMethodSignature` puts each parameter name inside its function-pointer, member-function-pointer,
   array-reference, or array-pointer declarator, after a type whose template arguments hold a function pointer, and
   before a default value, and writes an unnamed parameter as its type alone.
@@ -165,6 +167,24 @@ and before `= delete`. Tested by `CppEmitter_BuildFunctionDeclaration_RequiresCl
 
 **Placeholder return types**: Verifies that `auto`, `decltype(auto)`, and `const auto &` precede the name as given.
 Tested by `CppEmitter_BuildMethodSignature_PlaceholderReturn_WrittenBeforeName`.
+
+**Function attributes**: Verifies that `[[nodiscard]] [[deprecated("use g")]]` precede `static`. Tested by
+`CppEmitter_BuildMethodSignature_Attributes_PrefixesAttributes`.
+
+**Field specifiers and bit widths**: Verifies `static constexpr int max_value = 100;` (the implied `const` dropped),
+`static inline int label;`, `mutable int cache;`, `unsigned int flags : 2 + 1;`, the order
+`[[maybe_unused]] static thread_local inline constinit`, and `static constexpr auto value = V;`. Tested by
+`CppEmitter_BuildFieldDeclaration_SpecifiersAndBitWidth_WritesAsDeclared`.
+
+**Variable specifiers**: Verifies `constinit int counter = 0;` and `[[maybe_unused]] static thread_local inline int
+g;`. Tested by `CppEmitter_BuildVariableDeclaration_ConstinitAndAttributes_Writes`.
+
+**Class and enumeration attributes**: Verifies `struct [[deprecated("use New")]] Old` and
+`enum class [[deprecated]] Mode`. Tested by `CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey`.
+
+**Deprecation note**: Verifies `> **Deprecated:** use \<g\>` (the message escaped) after the summary,
+`> **Deprecated**` without a message, and no note when the comment has a `@deprecated` section. Tested by
+`CppEmitter_WriteDocumentation_Deprecated_WritesDeprecationNote`.
 
 **WriteCombinedMemberPage for overloads**: Verifies that overloads of one member name are written
 onto a single shared page. Tested by

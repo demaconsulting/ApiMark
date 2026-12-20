@@ -56,8 +56,9 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Returns whether a child node of a declaration is its initializer expression rather than its doc comment or
-    ///     an attribute (<c>[[deprecated]]</c> on an enumerator).
+    ///     Returns whether a child node of a declaration is an expression (its initializer or a bit-field's width) rather
+    ///     than its doc comment, an attribute (<c>[[deprecated]]</c> on an enumerator), a template argument, or a
+    ///     declaration.
     /// </summary>
     /// <param name="child">The child JSON node.</param>
     /// <returns><see langword="true"/> when the child is an expression.</returns>
@@ -65,8 +66,9 @@ internal sealed partial class ClangAstParser
     {
         var kind = GetKind(child);
         return kind.Length > 0 &&
-            kind != FullCommentKind &&
-            !kind.EndsWith("Attr", StringComparison.Ordinal);
+            kind is not (FullCommentKind or "TemplateArgument") &&
+            !kind.EndsWith("Attr", StringComparison.Ordinal) &&
+            !kind.EndsWith("Decl", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -195,24 +197,28 @@ internal sealed partial class ClangAstParser
     /// <param name="Depth">The nesting depth; 0 outside any group.</param>
     private readonly record struct HeadToken(string Text, int Depth);
 
-    /// <summary>What the head of a function declaration (the text before its name) declares, as written.</summary>
+    /// <summary>
+    ///     What the head of a function, variable, or field declaration (the text before its name) declares, as written.
+    /// </summary>
     /// <param name="Specifiers">The decl-specifier keywords written outside any group, such as <c>constexpr</c>.</param>
-    /// <param name="PlaceholderReturnType">
-    ///     The placeholder return type as written (<c>auto</c>, <c>decltype(auto)</c>, <c>const auto &amp;</c>), or
-    ///     <see langword="null"/> when the return type is not a placeholder or cannot be read.
+    /// <param name="PlaceholderType">
+    ///     The placeholder type as written (<c>auto</c>, <c>decltype(auto)</c>, <c>const auto &amp;</c>): the return
+    ///     type of a function or the type of a variable, or <see langword="null"/> when the type is not a placeholder
+    ///     or cannot be read.
     /// </param>
-    private sealed record FunctionHead(IReadOnlySet<string> Specifiers, string? PlaceholderReturnType);
+    private sealed record DeclarationHead(IReadOnlySet<string> Specifiers, string? PlaceholderType);
 
     /// <summary>
     ///     Applies the parts of a function declaration that clang's JSON reports only in a normalized form, read as
     ///     written: the <c>inline</c>, <c>constexpr</c>, and <c>consteval</c> specifiers, <c>= default</c>, the
-    ///     trailing requires-clause, and a placeholder return type.
+    ///     trailing requires-clause, a placeholder return type, and the standard attributes (see
+    ///     <see cref="ReadAttributes"/>).
     /// </summary>
     /// <remarks>
     ///     clang's <c>constexpr</c> property is <c>isConstexpr()</c>, which is true for a defaulted special member or
     ///     comparison that is only implicitly <c>constexpr</c> (<c>Widget() = default;</c>), and its <c>immediate</c>
     ///     property also marks a <c>constexpr</c> function that escalates to an immediate one, so both specifiers are
-    ///     read from the header (see <see cref="ReadFunctionHead"/>); a specifier a macro produces, or one in a header
+    ///     read from the header (see <see cref="ReadDeclarationHead"/>); a specifier a macro produces, or one in a header
     ///     that cannot be read, is not shown. The <c>inline</c> property is <c>isInlineSpecified()</c>, true only for a
     ///     written <c>inline</c>, so it is taken from the JSON. <c>explicitlyDefaulted</c> is present for a written
     ///     <c>= default</c> (with the value <c>"deleted"</c> when the defaulted function is implicitly deleted, which is
@@ -226,8 +232,8 @@ internal sealed partial class ClangAstParser
     /// <returns>The function with its declaration parts as written.</returns>
     private CppFunction ApplyDeclarationAsWritten(CppFunction fn, JsonElement node)
     {
-        var head = ReadFunctionHead(node);
-        var placeholder = fn.IsConstructor || fn.IsConversion || fn.HasTrailingReturn ? null : head?.PlaceholderReturnType;
+        var head = ReadDeclarationHead(node);
+        var placeholder = fn.IsConstructor || fn.IsConversion || fn.HasTrailingReturn ? null : head?.PlaceholderType;
         return fn with
         {
             ReturnTypeName = placeholder ?? fn.ReturnTypeName,
@@ -236,6 +242,8 @@ internal sealed partial class ClangAstParser
             IsConsteval = head?.Specifiers.Contains("consteval") == true,
             IsDefaulted = node.TryGetProperty("explicitlyDefaulted", out _) && !GetBoolProperty(node, "explicitlyDeleted"),
             TrailingRequiresClause = ReadTrailingRequiresClause(node),
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
         };
     }
 
@@ -282,7 +290,7 @@ internal sealed partial class ClangAstParser
     /// </remarks>
     /// <param name="node">The function declaration node.</param>
     /// <returns>The head, or <see langword="null"/> when it cannot be read.</returns>
-    private FunctionHead? ReadFunctionHead(JsonElement node)
+    private DeclarationHead? ReadDeclarationHead(JsonElement node)
     {
         if (!node.TryGetProperty("range", out var range) ||
             !range.TryGetProperty("begin", out var begin) ||
@@ -311,7 +319,7 @@ internal sealed partial class ClangAstParser
             .Where(token => !IsDeclSpecifier(token))
             .Select(token => token.Text)
             .ToList();
-        return new FunctionHead(specifiers, FormatPlaceholderType(typeTokens));
+        return new DeclarationHead(specifiers, FormatPlaceholderType(typeTokens));
     }
 
     /// <summary>Returns whether a head token is a decl-specifier keyword written outside any group.</summary>
@@ -648,5 +656,228 @@ internal sealed partial class ClangAstParser
         return start >= 0 &&
             source.AsSpan(start, keyword.Length).SequenceEqual(keyword) &&
             (start == 0 || !(char.IsAsciiLetterOrDigit((char)source[start - 1]) || source[start - 1] == (byte)'_'));
+    }
+
+    // =========================================================================
+    // Attributes
+    // =========================================================================
+
+    /// <summary>
+    ///     The attribute nodes shown in a declaration, by clang node kind, with the standard attribute each one stands
+    ///     for.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports the same node for an attribute however it is spelled (<c>[[nodiscard]]</c>,
+    ///     <c>[[gnu::warn_unused_result]]</c>, and <c>__attribute__((warn_unused_result))</c> are all a
+    ///     <c>WarnUnusedResultAttr</c>), so a declaration shows the standard attribute with the same meaning.
+    ///     <c>constinit</c> is a <c>ConstInitAttr</c> too, but it is a specifier, so it is read separately.
+    /// </remarks>
+    private static readonly Dictionary<string, string> StandardAttributeNames = new(StringComparer.Ordinal)
+    {
+        ["WarnUnusedResultAttr"] = "nodiscard",
+        ["CXX11NoReturnAttr"] = "noreturn",
+        ["NoReturnAttr"] = "noreturn",
+        [DeprecatedAttrKind] = "deprecated",
+        ["UnusedAttr"] = "maybe_unused",
+        ["NoUniqueAddressAttr"] = "no_unique_address",
+    };
+
+    /// <summary>
+    ///     Reads the standard attributes of a declaration (<c>nodiscard</c>, <c>noreturn</c>, <c>deprecated</c>,
+    ///     <c>maybe_unused</c>, <c>no_unique_address</c>), in source order and without brackets, as written when the
+    ///     header spells them in the standard form (<c>nodiscard("why")</c>, <c>deprecated("use g")</c>).
+    /// </summary>
+    /// <remarks>
+    ///     The attributes come from the <c>*Attr</c> child nodes, never from scanning the declaration's head, because
+    ///     clang 22 starts a declaration's range at a leading <c>[[attribute]]</c> and clang 18 after it, while the
+    ///     attribute node's own range covers its name and arguments in both. An attribute clang adds itself
+    ///     (<c>implicit</c>) or copies from an earlier declaration (<c>inherited</c>) is not one the declaration
+    ///     writes, so it is left out. An attribute that is not spelled in the standard form here (a GNU or Microsoft
+    ///     spelling, or one a macro produces) shows the standard name, with the message of <c>deprecated</c>.
+    ///     Never throws.
+    /// </remarks>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns>The attribute spellings, such as <c>nodiscard</c>; empty when there are none.</returns>
+    private IReadOnlyList<string> ReadAttributes(JsonElement node)
+    {
+        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return inner.EnumerateArray()
+            .Where(child =>
+                StandardAttributeNames.ContainsKey(GetKind(child)) &&
+                !GetBoolProperty(child, "implicit") &&
+                !GetBoolProperty(child, "inherited"))
+            .Select(ReadAttributeSpelling)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>Reads one attribute as written in the standard form, else as the standard attribute it stands for.</summary>
+    /// <param name="attribute">The attribute node, of a kind listed in <see cref="StandardAttributeNames"/>.</param>
+    /// <returns>The attribute without brackets, such as <c>nodiscard("why")</c> or <c>deprecated</c>.</returns>
+    private string ReadAttributeSpelling(JsonElement attribute)
+    {
+        var name = StandardAttributeNames[GetKind(attribute)];
+        var written = ReadRangeSourceText(attribute);
+        if (written != null &&
+            written.StartsWith(name, StringComparison.Ordinal) &&
+            (written.Length == name.Length || written[name.Length] is '(' or ' '))
+        {
+            return written;
+        }
+
+        return name == "deprecated" && ReadAttributeMessage(attribute) is { Length: > 0 } message
+            ? $"deprecated(\"{EscapeStringLiteralText(message)}\")"
+            : name;
+    }
+
+    /// <summary>
+    ///     Reads the deprecation of a declaration from its <c>deprecated</c> attribute: the message, empty when the
+    ///     attribute has none, or <see langword="null"/> when the declaration has no such attribute.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports the message of <c>[[deprecated("message")]]</c> (and of the GNU and Microsoft spellings) in
+    ///     the <c>message</c> property of the <c>DeprecatedAttr</c> node, already unescaped, in clang 18 and 22. An
+    ///     attribute copied from an earlier declaration counts, because the declaration is deprecated all the same.
+    /// </remarks>
+    /// <param name="node">The declaration JSON node.</param>
+    /// <returns>The message, empty, or <see langword="null"/>.</returns>
+    private static string? ReadDeprecationMessage(JsonElement node)
+    {
+        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var attribute = inner.EnumerateArray().FirstOrDefault(child => GetKind(child) == DeprecatedAttrKind);
+        return attribute.ValueKind == JsonValueKind.Object ? ReadAttributeMessage(attribute) : null;
+    }
+
+    /// <summary>Reads the <c>message</c> property of an attribute node.</summary>
+    /// <param name="attribute">The attribute node.</param>
+    /// <returns>The message, or an empty string when there is none.</returns>
+    private static string ReadAttributeMessage(JsonElement attribute) =>
+        attribute.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
+            ? message.GetString() ?? string.Empty
+            : string.Empty;
+
+    /// <summary>Escapes text for a C++ string literal: a backslash before each backslash and double quote.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The escaped text.</returns>
+    private static string EscapeStringLiteralText(string text) =>
+        text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+
+    // =========================================================================
+    // Variables and fields as written
+    // =========================================================================
+
+    /// <summary>The decl-specifiers and declared type of a variable or data member, as written.</summary>
+    /// <param name="IsConstexpr">Whether <c>constexpr</c> is written.</param>
+    /// <param name="IsInline">Whether <c>inline</c> is written.</param>
+    /// <param name="IsConstinit">Whether <c>constinit</c> is written.</param>
+    /// <param name="IsThreadLocal">Whether the variable has thread storage duration (<c>thread_local</c>).</param>
+    /// <param name="PlaceholderType">The placeholder type as written (<c>auto</c>), or <see langword="null"/>.</param>
+    private sealed record VariableSpecifiers(
+        bool IsConstexpr,
+        bool IsInline,
+        bool IsConstinit,
+        bool IsThreadLocal,
+        string? PlaceholderType);
+
+    /// <summary>
+    ///     Reads the decl-specifiers and declared type of a <c>VarDecl</c> (a namespace-scope variable or a static data
+    ///     member) or a <c>FieldDecl</c> as written.
+    /// </summary>
+    /// <remarks>
+    ///     clang's <c>inline</c> property of a <c>VarDecl</c> is <c>isInline()</c>, which is also true for a
+    ///     <c>static constexpr</c> data member that is only implicitly inline, so <c>constexpr</c> and <c>inline</c> are
+    ///     read from the head of the declaration (see <see cref="ReadDeclarationHead"/>). When the head cannot be read
+    ///     (the name comes from a macro, or the header cannot be read), the JSON decides: <c>constexpr</c> as declared,
+    ///     and <c>inline</c> only where it cannot be implicit (<paramref name="inlineFallback"/>). <c>constinit</c> is a
+    ///     <c>ConstInitAttr</c> child and thread storage the <c>tls</c> property, in clang 18 and 22 alike. clang
+    ///     reports the deduced type of a variable declared <c>auto</c> (<c>const int</c>), or <c>const auto</c> in a
+    ///     template, so a placeholder written before the name replaces it.
+    /// </remarks>
+    /// <param name="node">The declaration node.</param>
+    /// <param name="inlineFallback">Whether the declaration is <c>inline</c> when its head cannot be read.</param>
+    /// <returns>The specifiers.</returns>
+    private VariableSpecifiers ReadVariableSpecifiers(JsonElement node, bool inlineFallback)
+    {
+        var head = ReadDeclarationHead(node);
+        var isConstinit = node.TryGetProperty(InnerProperty, out var inner) &&
+            inner.ValueKind == JsonValueKind.Array &&
+            inner.EnumerateArray().Any(child => GetKind(child) == "ConstInitAttr");
+        return new VariableSpecifiers(
+            head?.Specifiers.Contains("constexpr") ?? GetBoolProperty(node, "constexpr"),
+            head?.Specifiers.Contains("inline") ?? inlineFallback,
+            isConstinit,
+            node.TryGetProperty("tls", out _),
+            head?.PlaceholderType);
+    }
+
+    /// <summary>Returns the expression children of a declaration: its children that are not the doc comment or an attribute.</summary>
+    /// <param name="node">The declaration node.</param>
+    /// <returns>The expressions in order: a bit-field's width, then the initializer.</returns>
+    private static List<JsonElement> GetExpressionChildren(JsonElement node) =>
+        node.TryGetProperty(InnerProperty, out var inner) && inner.ValueKind == JsonValueKind.Array
+            ? inner.EnumerateArray().Where(IsInitializerExpression).ToList()
+            : [];
+
+    /// <summary>
+    ///     Reads the value a variable or data member declaration shows after <c>=</c>: the literal as written for a
+    ///     constant, or the whole initializer as written for a declaration with a placeholder type.
+    /// </summary>
+    /// <remarks>
+    ///     A <c>constexpr</c> or <c>constinit</c> declaration shows its initializer only when it is a simple literal
+    ///     (see <see cref="ExtractConstexprFieldValue"/>), never a computed value; the literal is shown as written
+    ///     (<c>3.14159</c>, <c>0x10</c>), not as clang prints the value (<c>3.1415899999999999</c>, <c>16</c>), and
+    ///     clang's value is the fallback when the header cannot be read. A declaration with a placeholder type
+    ///     (<c>static constexpr auto value = V;</c>) shows its initializer as written whatever it is, because without
+    ///     it the declaration is not valid C++; an initializer longer than <paramref name="maxLength"/> characters, or
+    ///     one that cannot be read, is shown as <c>/* ... */</c>. A literal longer than <paramref name="maxLength"/> is
+    ///     left out, because a cut literal is not valid C++.
+    /// </remarks>
+    /// <param name="initializer">The initializer expression node.</param>
+    /// <param name="isConstant">Whether the declaration is <c>constexpr</c> or <c>constinit</c>.</param>
+    /// <param name="hasPlaceholderType">Whether the declared type is a placeholder.</param>
+    /// <param name="maxLength">The longest value shown, in characters.</param>
+    /// <returns>The value, or <see langword="null"/> when none is shown.</returns>
+    private string? ReadDeclaredValue(JsonElement initializer, bool isConstant, bool hasPlaceholderType, int maxLength)
+    {
+        var literal = ExtractConstexprFieldValue(initializer);
+        if (hasPlaceholderType)
+        {
+            var text = ReadDefaultArgumentText(initializer) ?? literal ?? ElidedDefaultArgument;
+            return text.Length > maxLength ? ElidedDefaultArgument : text;
+        }
+
+        if (!isConstant || literal == null)
+        {
+            return null;
+        }
+
+        var written = ReadDefaultArgumentText(initializer) ?? literal;
+        return written.Length > maxLength ? null : written;
+    }
+
+    /// <summary>Reads the width of a bit-field as written (<c>3</c>, <c>2 + 1</c>), else as clang computed it.</summary>
+    /// <remarks>
+    ///     The width is the first expression child of a <c>FieldDecl</c> with <c>isBitfield</c>; its range covers the
+    ///     expression after the <c>:</c> in clang 18 and 22 alike. When the text cannot be read (a macro), the
+    ///     computed <c>ConstantExpr.value</c> is used.
+    /// </remarks>
+    /// <param name="node">The <c>FieldDecl</c> node.</param>
+    /// <returns>The width, or <see langword="null"/> when the field is not a bit-field.</returns>
+    private string? ReadBitWidth(JsonElement node)
+    {
+        if (!GetBoolProperty(node, "isBitfield") || GetExpressionChildren(node) is not [var width, ..])
+        {
+            return null;
+        }
+
+        return ReadRangeSourceText(width) ?? ReadConstantExpressionValue(width) ?? ElidedDefaultArgument;
     }
 }

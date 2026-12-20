@@ -87,6 +87,11 @@ internal sealed partial class CppEmitter
                 : $"> **{section.Label}**");
         }
 
+        if (BuildDeprecationNote(doc, layout.Deprecation) is { } note)
+        {
+            writer.WriteParagraph(note);
+        }
+
         if (!string.IsNullOrEmpty(doc?.Example))
         {
             writer.WriteCodeBlock(doc.ExampleLanguage, doc.Example);
@@ -104,6 +109,32 @@ internal sealed partial class CppEmitter
         WriteNamedEntries(writer, layout.SectionHeadingLevel, "Exceptions", "Exception", "Exception", doc?.Exceptions, layout.RenderType);
         WriteSeeAlso(writer, layout.SectionHeadingLevel, doc?.SeeAlso);
     }
+
+    /// <summary>
+    ///     Builds the deprecation note of a declaration with a <c>deprecated</c> attribute:
+    ///     <c>&gt; **Deprecated:** message</c>, or <c>&gt; **Deprecated**</c> when the attribute has no message.
+    /// </summary>
+    /// <remarks>
+    ///     The note is left out when the comment already has a <c>@deprecated</c> section, which says more than the
+    ///     attribute. The message is code-derived text, so it is escaped.
+    /// </remarks>
+    /// <param name="doc">The doc comment, or <see langword="null"/>.</param>
+    /// <param name="deprecation">The attribute's message, empty without one, or <see langword="null"/> without the attribute.</param>
+    /// <returns>The note, or <see langword="null"/> when none is written.</returns>
+    internal static string? BuildDeprecationNote(CppDocComment? doc, string? deprecation)
+    {
+        if (deprecation == null || (doc?.Sections.Any(section => section.Label == DeprecatedSectionLabel) ?? false))
+        {
+            return null;
+        }
+
+        return deprecation.Length > 0
+            ? $"> **{DeprecatedSectionLabel}:** {MarkdownEscaper.Escape(deprecation)}"
+            : $"> **{DeprecatedSectionLabel}**";
+    }
+
+    /// <summary>The label of the deprecation note, the same as that of a <c>@deprecated</c> section.</summary>
+    private const string DeprecatedSectionLabel = "Deprecated";
 
     /// <summary>Writes the parameters table of a function with at least one parameter.</summary>
     /// <param name="writer">The Markdown writer.</param>
@@ -604,4 +635,10 @@ internal sealed record CppDocLayout(int SectionHeadingLevel, Func<string, string
     ///     summary; <see langword="false"/> for a namespace, whose comment is optional.
     /// </summary>
     public bool WritePlaceholder { get; init; } = true;
+
+    /// <summary>
+    ///     Gets the message of the declaration's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the declaration has no such attribute; written as a deprecation note.
+    /// </summary>
+    public string? Deprecation { get; init; }
 }

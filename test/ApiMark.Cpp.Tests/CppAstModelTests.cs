@@ -367,6 +367,51 @@ public class CppAstModelTests
         Assert.Equal("Sized<T>", (cls with { RequiresClause = "Sized<T>" }).RequiresClause);
     }
 
+    /// <summary>
+    ///     Validates that the data member and variable specifiers, the bit-field width, and the attributes and
+    ///     deprecation message of functions, data members, variables, classes, and enumerations default to undeclared,
+    ///     and that each can be set.
+    /// </summary>
+    [Fact]
+    public void CppField_DeclarationDetails_DefaultToUndeclared()
+    {
+        // Arrange / Act
+        var field = new CppField("flags", "unsigned int", CppAccessibility.Public, false, false, null, null);
+        var declared = field with
+        {
+            IsConstexpr = true,
+            IsInline = true,
+            IsMutable = true,
+            IsConstinit = true,
+            IsThreadLocal = true,
+            BitWidth = "3",
+            Attributes = ["maybe_unused"],
+            DeprecationMessage = "use g",
+        };
+        var variable = new CppVariable("v", "int", [], false, false, null, null, false, null, null);
+        var fn = new CppFunction("get", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null);
+        var cls = new CppClass("Box", [], [], [], [], [], [], false, false, null, null);
+        var en = new CppEnum("Mode", [], false, null, null);
+
+        // Assert: the defaults
+        Assert.False(field.IsConstexpr || field.IsInline || field.IsMutable || field.IsConstinit || field.IsThreadLocal);
+        Assert.Null(field.BitWidth);
+        Assert.False(variable.IsConstinit || variable.IsThreadLocal);
+        Assert.Empty(field.Attributes);
+        Assert.Empty(variable.Attributes);
+        Assert.Empty(fn.Attributes);
+        Assert.Empty(cls.Attributes);
+        Assert.Empty(en.Attributes);
+        Assert.Null(field.DeprecationMessage ?? variable.DeprecationMessage ?? fn.DeprecationMessage ?? cls.DeprecationMessage ?? en.DeprecationMessage);
+
+        // Assert: the set values
+        Assert.True(declared.IsConstexpr && declared.IsInline && declared.IsMutable && declared.IsConstinit && declared.IsThreadLocal);
+        Assert.Equal("3", declared.BitWidth);
+        Assert.Equal(["maybe_unused"], declared.Attributes);
+        Assert.Equal("use g", declared.DeprecationMessage);
+        Assert.Equal(["nodiscard"], (fn with { Attributes = ["nodiscard"] }).Attributes);
+    }
+
     /// <summary>Validates that <see cref="CppClass"/> stores core properties correctly.</summary>
     [Fact]
     public void CppClass_Construction_SetsCoreProperties()

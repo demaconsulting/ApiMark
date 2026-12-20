@@ -1,8 +1,9 @@
 // C++20 fixture header whose function, class, alias, and variable heads are shown as written: leading
 // requires-clauses (one on the line after the template header, one joined from two lines), trailing
 // requires-clauses, abbreviated function templates (alone and after an explicit template parameter), a
-// consteval function, and defaulted comparison operators with a deduced return type. It uses its own
-// namespace so the tests over the other C++20 fixtures see only the declarations they list.
+// consteval function, constinit variables, an attribute with a reason, and defaulted comparison operators
+// with a deduced return type. It uses its own namespace so the tests over the other C++20 fixtures see only
+// the declarations they list.
 
 #pragma once
 
@@ -83,6 +84,19 @@ void mixed(T first, Sized auto second) {}
 /// @brief Returns the answer at compile time only.
 /// @return The answer.
 consteval int answer() { return 42; }
+
+/// @brief A counter initialized at compile time.
+constinit int counter = 0;
+
+/// @brief Returns the answer; the reason is given.
+/// @return The answer.
+[[nodiscard("the answer matters")]] int reasoned();
+
+/// @brief A record with a static member initialized at compile time.
+struct Initialized {
+    /// @brief The static counter of the record.
+    static constinit inline int count = 7;
+};
 
 /// @brief A record that compares by its value.
 struct Ordered {

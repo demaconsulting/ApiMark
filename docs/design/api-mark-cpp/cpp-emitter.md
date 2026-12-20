@@ -135,7 +135,10 @@ supplies non-null values).
   every gradual-disclosure page (namespace, type, member, combined member, operators, free function, enum, alias,
   concept, variable) and every single-file section and compact member call it once. It writes, in a fixed order:
   the summary (or `NoDescriptionPlaceholder` when `layout.WritePlaceholder`), the details, each `Sections` entry as
-  `> **Label:** text` (`> **Label**` when the text is empty) in source order, the `@code` example
+  `> **Label:** text` (`> **Label**` when the text is empty) in source order, the deprecation note of a `deprecated`
+  attribute (`BuildDeprecationNote`: `> **Deprecated:** message`, the message escaped, or `> **Deprecated**` without
+  one, from `layout.Deprecation`; left out when the comment has a `@deprecated` section, which says more), the `@code`
+  example
   (`WriteCodeBlock` with `ExampleLanguage`), the template parameters (`WriteTemplateParametersSection` with
   `layout.TemplateParams`), and for a `layout.Function` its parameters table (`Parameter`, `Type`, `Description`;
   name escaped, type through `layout.RenderType`, `@param` text or the placeholder) and its returns (only when it
@@ -162,7 +165,9 @@ supplies non-null values).
     (`a < b`, `see f()`, `operator bool is used`). The reader is linear in the text length.
   - Doc text is Markdown and written as it is; only code-derived text goes through `MarkdownEscaper`.
 - **CppDocLayout** (internal record): `SectionHeadingLevel` and `RenderType` (positional), and the init
-  properties `TemplateParams`, `Function`, and `WritePlaceholder` (default `true`; `false` for a namespace).
+  properties `TemplateParams`, `Function`, `WritePlaceholder` (default `true`; `false` for a namespace), and
+  `Deprecation` (the `DeprecationMessage` of the declaration, passed by every class, function, member, field, enum,
+  and variable page and section).
 - **RenderEscapedType** (in `CppEmitter.cs`) — the single-file type renderer: `SimplifyTypeName` then
   `MarkdownEscaper.Escape`.
 
@@ -175,7 +180,8 @@ supplies non-null values).
 
   | Part | Position | Example |
   | --- | --- | --- |
-  | `static` or `virtual` | first (never on a constructor) | `static void (*shared(int x = 4))(int)` |
+  | Attributes, each in its own brackets | first | `[[nodiscard]] [[deprecated("use g")]] int value()` |
+  | `static` or `virtual` | after the attributes (never on a constructor) | `static void (*shared(int x = 4))(int)` |
   | `ExplicitSpecifier` | after `static`/`virtual`, before the declarator | `explicit(sizeof(T) > 4) Box(T value)` |
   | `inline`, then `constexpr` or `consteval` | after the explicit specifier | `static constexpr int twice(int v)` |
   | `TemplateArguments` | after the name | `max_of<int>(const int &a, const int &b)` |
@@ -188,7 +194,8 @@ supplies non-null values).
   | `override`, `final`, then `= 0`, `= delete`, or `= default` | last | `Widget(Widget &&) = default` |
 
   Parameters are written with `BuildParameterDeclarator` and each default as written; `static` wins over `virtual`.
-  The method is split into `BuildSignaturePrefix` (the specifiers), `BuildFunctionDeclarator` (return type and
+  The method is split into `BuildSignaturePrefix` (the attributes, through `BuildAttributeSpecifiers`, and the
+  specifiers), `BuildFunctionDeclarator` (return type and
   declarator), and `BuildSignatureSuffix` (what follows the declarator), each building its parts from a list, so it
   stays small as parts are added. A placeholder return type (`auto`, `decltype(auto)`) is in `ReturnTypeName` as
   declared and precedes the name like any other type.
@@ -222,13 +229,14 @@ supplies non-null values).
   formats, so member function templates and constructor templates show their header the same way free function
   templates do.
 - **BuildClassDeclaration** — renders the declaration line of a class as declared: the class key (`CppClass.ClassKey`:
-  `class`, `struct`, or `union`), the name, `final`, and the base clause, each base as written: its written access
+  `class`, `struct`, or `union`), the attributes (`class [[deprecated]] Old`, where C++ puts them), the name, `final`,
+  and the base clause, each base as written: its written access
   (none when `CppBaseType.Access` is `null`, so `struct Crtp : Base<Crtp>` is not shown as `public Base<Crtp>`),
   `virtual`, and the type, with `...` after a pack expansion (`struct Mixed : private Point, protected virtual
   Widget, Bs...`). A typedef-named record (`IsTypedefNamed`) is shown in the typedef form
   (`typedef struct { ... } point;`) because it has no name of its own to declare.
 - **BuildEnumDeclaration** — renders the declaration line of an enumeration: `enum`, the scoped keyword
-  (`ScopedKeyword`, `class` or `struct`), the name, and `:` with the fixed underlying type as written
+  (`ScopedKeyword`, `class` or `struct`), the attributes, the name, and `:` with the fixed underlying type as written
   (`enum class Mode : unsigned char`, `enum Flags : unsigned`); a typedef-named enumeration is shown as
   `typedef enum { ... } mode_t;`.
 - **BuildClassSignature / BuildEnumSignature** — the signature block of a type page and of a single-file type
@@ -265,8 +273,9 @@ supplies non-null values).
   `using` form), after the template header line for an alias template; shared by the alias page and
   both single-file alias sections.
 - **BuildVariableDeclaration** — renders a namespace-scope variable as written: the template
-  header line (for a variable template), then `extern`/`static`, `inline`, `constexpr`, the
-  type, the name, and `= value` when known. For a `constexpr` variable the implied top-level
+  header line (for a variable template), then the attributes, `extern`/`static`, `thread_local`, `inline`,
+  `constexpr`, `constinit`, the type, the name, and `= value` when known. For a `constexpr` variable the implied
+  top-level
   `const` clang includes in the type is removed (a leading `const`, a pointer's trailing
   `const`, or the trailing `const` inside the declarator group of a function, member-function,
   or array pointer, as in `void (*const)(int)`), and a pointer or reference type binds to the
@@ -274,11 +283,12 @@ supplies non-null values).
   top-level `const`: the leading `const` of `const int &` qualifies the referred-to object, and
   a group ending in a reference, as in `void (*const &)(int)`, keeps its `const`. The type and
   name are combined by `BuildDeclarator`.
-- **BuildFieldDeclaration** — renders a class field as `{declarator} = {Value};` or `{declarator};`,
-  where the declarator is `BuildDeclarator` of the simplified type and the name
-  (`void (*callback)(int);`, `int values[4];`, `int Target::*member;`). A field signature shows
-  no `static` or `constexpr`, so the type keeps clang's spelling, including the top-level `const`
-  that `constexpr` implies (`void (*const noop)(int)`, `const int MaxCount = 42;`). Shared by the
+- **BuildFieldDeclaration** — renders a class field as declared: the attributes, then `static`, `thread_local`,
+  `inline`, `constexpr`, `constinit`, and `mutable` as set, the declarator (`BuildDeclarator` of the simplified type
+  and the name: `void (*callback)(int);`, `int values[4];`, `int Target::*member;`), ` : width` for a bit-field, and
+  `= value` when known. A `constexpr` member drops the top-level `const` it implies, as a variable does
+  (`static constexpr int MaxCount = 42;`); any other member keeps clang's spelling (`void (*const noop)(int)`).
+  `BuildVariableDeclaration` and `BuildFieldDeclaration` share `BuildDataDeclaration`. Shared by the
   gradual-disclosure field and combined member pages and the single-file member sections (including
   compact members).
 - **BuildDeclarator** — inserts a name into the abstract declarator clang prints as a type: into

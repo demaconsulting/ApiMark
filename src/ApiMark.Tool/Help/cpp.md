@@ -173,10 +173,10 @@ and aliases, names brought in by `using Base::f;`, and inherited
 constructors. Signatures are shown
 as declared, with their template, type, and function heads
 (`struct Crtp : Base<Crtp>`, `enum class Mode : unsigned char`,
-`requires`, `this`, `constexpr`, `= default`, `auto`) and enum values
+`requires`, `this`, `[[nodiscard]]`, `= default`, `auto`) and values
 (`On = 0x10`); inline namespaces are marked. A default over 64
-characters is `/* ... */`; a longer `constexpr`
-value is omitted. Calling conventions are left out; a redeclaration shares
+characters is `/* ... */`; a longer constant
+is omitted. Calling conventions are left out; a redeclaration shares
 one entry.
 
 Declarations a macro produces, such as `TEST_CLASS` and `TEST_METHOD`

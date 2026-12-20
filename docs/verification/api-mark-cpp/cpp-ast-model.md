@@ -101,6 +101,11 @@ inline) are stored. Tested by `CppTypeDeclarationDetails_Defaults_AreUndeclared`
 explicit object parameter, and a class, alias, and variable to no requires-clause, and that supplied values are
 stored. Tested by `CppFunction_HeadDetails_DefaultToUndeclared`.
 
+**Data member, variable, and attribute details default to undeclared**: Verifies that a field defaults to none of
+`constexpr`, `inline`, `mutable`, `constinit`, and `thread_local` and no bit-field width, a variable to neither
+`constinit` nor `thread_local`, and a function, field, variable, class, and enumeration to no attributes and no
+deprecation message, and that supplied values are stored. Tested by `CppField_DeclarationDetails_DefaultToUndeclared`.
+
 **CppField.IsDeprecated flag**: Verifies that a `CppField` constructed with `IsDeprecated = false`
 reports that value correctly from the `IsDeprecated` property. Tested by
 `CppField_Construction_SetsCoreProperties`.

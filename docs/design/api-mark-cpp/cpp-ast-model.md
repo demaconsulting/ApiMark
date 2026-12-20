@@ -65,6 +65,14 @@ The members of the larger model types are:
   specialization of a function template and the argument list written after its name, such as `<int>`, or `null`
   when deduced), `RequiresClause` (the constraint after the template header) and `TrailingRequiresClause` (the
   constraint after the declarator), both as written on one line without the `requires` keyword.
+- `CppFunction`, `CppField`, `CppVariable`, `CppClass`, and `CppEnum`: also `Attributes` (init property, default
+  empty), the standard attributes without brackets in source order (`nodiscard`, `nodiscard("why")`, `noreturn`,
+  `deprecated("msg")`, `maybe_unused`, `no_unique_address`), and `DeprecationMessage` (init property, default `null`),
+  the message of a `deprecated` attribute, empty when it has none, `null` without the attribute.
+- `CppField`: also the declaration specifiers as written, init properties defaulting to undeclared: `IsConstexpr`,
+  `IsInline` (only a written `inline`, not the implicit one of a `static constexpr` member), `IsMutable`,
+  `IsConstinit`, `IsThreadLocal`, and `BitWidth` (the width of a bit-field as written on one line, else `null`).
+- `CppVariable`: also `IsConstinit` and `IsThreadLocal` (init properties, default `false`).
 - `CppParameter`: also `IsExplicitObject` (init property, default `false`) for a C++23 explicit object parameter
   declared with `this`.
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
@@ -115,11 +123,13 @@ when the default is longer than 64 characters or cannot be represented; or `null
 parameter with a default never reads as required.
 
 `CppField.Value` is a nullable `string?` populated only when `ClangAstParser`
-determines the field is `constexpr` and literal-initialized with a single simple
+determines the field is `constexpr` or `constinit` and literal-initialized with a single simple
 literal (integer, floating-point, character, boolean, or string), including a
-leading unary `+`/`-` directly over a literal (e.g. `-5`); it is `null` for
-computed expressions (e.g. `2 * 21`), references to other named constants,
-non-`constexpr` fields, and fields with no initializer. A field literal is kept
+leading unary `+`/`-` directly over a literal (e.g. `-5`), as written in the header (`0x10`, `3.14159`); it is
+`null` for computed expressions (e.g. `2 * 21`), references to other named constants,
+non-constant fields, and fields with no initializer. A field declared with a placeholder type (`auto`) holds its
+whole initializer as written instead (or `/* ... */` when longer than 64 characters), and its `TypeName` the
+placeholder, so `static constexpr auto value = V;` is valid C++. A field literal is kept
 whatever its length. Both C++ emitters append `= {Value}` to the field signature
 line when it is non-null. `CppVariable.Value` follows the same rule, except that it
 is also `null` for a literal longer than 64 characters (omitted rather than cut).

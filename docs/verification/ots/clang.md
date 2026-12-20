@@ -49,6 +49,15 @@ and 22. Tested by `ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter`,
 `ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly`, and
 `ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten`.
 
+**Variable, data member, and attribute details are reported**: Verifies that clang reports the storage class,
+`constexpr`, thread storage, `mutable`, and bit-field width of variables and data members, the source span before
+their name from which `inline`, `constexpr`, and a placeholder type are read, the attribute nodes with the
+`deprecated` message and ranges that cover each attribute as written, the `constinit` attribute, and literal ranges
+from which a value is read as written, the same in clang 18 and 22. Tested by
+`ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly`,
+`ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage`, and
+`ClangAstParser_Parse_LiteralValues_ReadAsWritten`.
+
 **Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen comment data is
 available on parsed declarations so ClangAstParser can render `@brief` descriptions as paragraphs in the output, that
 block commands such as `@throws` carry their exception type (as a command argument in clang 22, as text in clang 18),

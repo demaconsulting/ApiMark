@@ -220,13 +220,18 @@ constructs.
   union or struct are documented as fields of the enclosing class, with the access in effect where the anonymous member
   is declared, and the doc comment of the anonymous member is shown with each of them as an *Anonymous union* (or
   *Anonymous struct*) note. A field is shown as declared, with its name inside a function-pointer, member-pointer, or
-  array declarator (`void (*callback)(int);`, `int values[4];`). A member-pointer type is written relative to the
+  array declarator (`void (*callback)(int);`, `int values[4];`), its `static`, `thread_local`, `inline`, `constexpr`,
+  `constinit` (C++20), and `mutable` specifiers where they are written (a `static constexpr` member, which is
+  implicitly `inline`, is not shown `inline`), and a bit-field's width as written (`unsigned int flags : 2 + 1;`). A
+  member-pointer type is written relative to the
   enclosing namespace and class (`int Statics::*member;` inside `Statics`), the same with every clang version, and
   without a leading global `::` (`int ::ns::Statics::*` and `int ::Thing::*` are shown as `int Statics::*` and
   `int Thing::*`, as clang 18 writes them; inside a namespace that also declares a `Thing`, `Thing::*` therefore does
   not tell the global `Thing` from that namespace's own); in the
   gradual-disclosure tables its class links to the class page when the class is documented. A
-  variable or static data member that holds a lambda is shown as `auto` (`inline auto on_event;`), and a field of an
+  variable or static data member declared `auto` is shown with its initializer as written
+  (`inline auto on_event = [](int x) { return x; };`, `static constexpr auto value = V;`; one longer than 64 characters
+  is shown as `/* ... */`), and a field of an
   unnamed type as `struct (unnamed) field;`: clang names these types after the path of the header, which never
   appears in the output
 - **Functions** — free functions and member functions, including member function templates and constructor templates
@@ -241,7 +246,8 @@ constructs.
   `this` of a C++23 explicit object parameter (`auto && get(this Self &&self)`), a placeholder return type as declared
   (`auto`, `decltype(auto)`, `const auto &`, and `auto operator<=>(const Widget &) const = default`, not the type the
   compiler deduces), a trailing requires-clause (`void sink(T value) requires (sizeof(T) > 1)`), `override`, `final`,
-  `= 0`, `= delete`, and `= default`. An `explicit`, `constexpr`, or `consteval` that a macro produces
+  `= 0`, `= delete`, and `= default`. A `static` free function shows `static`. An `explicit`, `constexpr`, or
+  `consteval` that a macro produces
   (`#define MY_EXPLICIT explicit`) is not shown. An explicit specialization of a function template is shown with
   `template <>` and its template arguments after the name
   (`constexpr const int & max_of<int>(const int &a, const int &b) noexcept`), on the page of the template's
@@ -283,15 +289,26 @@ constructs.
   parameter types, are not listed. In a class template, a using-declaration of a dependent base
   (`using Base<T>::f;`) is listed as written in a *Using Declarations* table, because what it names is not known until
   the template is instantiated
-- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`, `inline`, and
-  `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition of a static data member is
+- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`,
+  `thread_local`, `inline`, `constexpr`, and `constinit` specifiers, template parameters, and doc comment; the
+  out-of-line definition of a static data member is
   documented only as the field of its class. Explicit (`template <> constexpr int size_v<int> = 4;`) and partial
   variable template specializations get their own pages next to the primary template; instantiations are not documented
 
+- **Attributes** — the standard attributes `[[nodiscard]]` (with its reason), `[[noreturn]]`, `[[deprecated]]`
+  (with its message), `[[maybe_unused]]`, and `[[no_unique_address]]` of functions, fields, variables, classes, and
+  enumerations are shown in the signature where C++ puts them (`[[nodiscard]] int value() const noexcept`,
+  `struct [[deprecated("use Specifiers")]] Retired`). The same attribute written another way, such as
+  `__attribute__((warn_unused_result))`, is shown as the standard attribute (`[[nodiscard]]`). A declaration with
+  `[[deprecated]]` (documented with `--include-obsolete`) also gets a *Deprecated* note with the message, unless its
+  comment has a `@deprecated` section. clang ignores `[[no_unique_address]]` on Windows targets, so it is not shown
+  there
+
 Constructs are filtered by the `--api-headers` patterns — only declarations from
-matched headers appear in the output. `static constexpr` fields and `constexpr` variables
+matched headers appear in the output. `constexpr` and `constinit` fields and variables
 with a simple literal initializer (e.g. `static constexpr int MaxCount = 42;` or
-`inline constexpr int max_widgets = 16;`) render their value in the signature, including
+`inline constexpr int max_widgets = 16;`) render their value in the signature as written in the header
+(`static constexpr double pi = 3.14159;`, `static constexpr unsigned int mask = 0x10;`), including
 when the literal has a leading unary `+`/`-` directly over it (e.g.
 `static constexpr int Offset = -5;` still renders as a literal). Computed initializers
 (such as `2 * 21` or `T(3.14L)`) are not folded and render without a value. For a

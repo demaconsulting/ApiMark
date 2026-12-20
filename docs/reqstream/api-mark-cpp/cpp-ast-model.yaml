@@ -70,12 +70,14 @@ sections:
               ensures that the flag-based logic in the emitters operates on correct data. A record built without
               the declaration details (class key, written base access, scoped keyword, underlying type, enumerator
               initializer, inline namespace, function specifiers, = default, explicit specialization,
-              requires-clauses, explicit object parameter) must not claim any it was not given.
+              requires-clauses, explicit object parameter, data member and variable specifiers, bit-field width,
+              attributes, deprecation message) must not claim any it was not given.
             tests:
               - CppField_Construction_SetsCoreProperties
               - CppFunction_Construction_SetsCoreProperties
               - CppFunction_DeclaratorDetails_DefaultToUndeclared
               - CppFunction_HeadDetails_DefaultToUndeclared
+              - CppField_DeclarationDetails_DefaultToUndeclared
               - CppClass_Construction_SetsCoreProperties
               - CppTypeDeclarationDetails_Defaults_AreUndeclared
           - id: ApiMarkCpp-CppAstModel-ScanSpellingsOutsideLiterals

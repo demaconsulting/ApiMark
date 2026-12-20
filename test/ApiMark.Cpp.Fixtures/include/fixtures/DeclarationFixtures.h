@@ -196,4 +196,81 @@ int version();
 
 } // namespace v1
 
+/// @brief A record whose data members are shown with their specifiers, attributes, and values as written.
+struct Specifiers {
+    /// @brief An inline static label.
+    static inline int label = 1;
+
+    /// @brief The largest value; implicitly inline, but not declared so.
+    static constexpr int max_value = 100;
+
+    /// @brief An approximation of pi.
+    static constexpr double pi = 3.14159;
+
+    /// @brief A mask written in hexadecimal.
+    static constexpr unsigned mask = 0x10;
+
+    /// @brief A computed constant, whose value is not shown.
+    static constexpr int computed = 2 * 21;
+
+    /// @brief A cache that const members may update.
+    mutable int cache;
+
+    /// @brief Three bits of flags.
+    unsigned flags : 2 + 1;
+
+    /// @brief A counter per thread.
+    static thread_local int per_thread;
+
+    /// @brief A member that may go unused.
+    [[maybe_unused]] int spare;
+
+    /// @brief Returns the value.
+    /// @return The value.
+    [[nodiscard]] int value() const noexcept;
+
+    /// @brief Returns the value; the result must be used.
+    /// @return The value.
+    [[nodiscard("the value is the point")]] int checked() const;
+
+    /// @brief Stops the program.
+    [[noreturn]] void fail();
+
+    /// @brief Returns the value the old way.
+    /// @return The value.
+    [[deprecated("use value")]] int legacy() const;
+
+    /// @brief Returns the value the oldest way.
+    /// @return The value.
+    [[deprecated]] int oldest() const;
+};
+
+/// @brief A constant of a non-type template argument.
+/// @tparam V The value.
+template <int V>
+struct Constant {
+    /// @brief The value, of the type the argument has.
+    static constexpr auto value = V;
+};
+
+/// @brief A record that is no longer supported.
+struct [[deprecated("use Specifiers")]] Retired {};
+
+/// @brief An approximation of e at namespace scope.
+inline constexpr double e = 2.71828;
+
+/// @brief A namespace-scope variable per thread.
+inline thread_local int g_per_thread = 0;
+
+/// @brief A namespace-scope variable that may go unused.
+[[maybe_unused]] inline int g_spare = 0;
+
+/// @brief Returns the answer; internal to each translation unit.
+/// @return The answer.
+static inline int internal_answer() { return 42; }
+
+/// @brief Returns the answer, computed with a GNU attribute spelling.
+/// @return The answer.
+__attribute__((warn_unused_result)) int gnu_answer();
+
 } // namespace fixtures::declarations

@@ -2727,7 +2727,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     /// <summary>
     ///     Validates that the field pages of a class show each field name inside its declarator: a
     ///     function pointer, an array, a member-function pointer, a data-member pointer, a pointer to an
-    ///     array, a pointer array, an array of function pointers, a constexpr function pointer, which keeps its implied const,
+    ///     array, a pointer array, an array of function pointers, a constexpr function pointer, which drops its implied const,
     ///     and template arguments that hold a function pointer or an array pointer, which stay inside the type; a
     ///     namespace variable of such a type also shows its name after the type.
     /// </summary>
@@ -2745,8 +2745,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.EndsWith("\nint (*table)[3];", GetSignature(factory, "fixtures/DeclaratorHolder/table"), StringComparison.Ordinal);
         Assert.EndsWith("\nconst char *names[2];", GetSignature(factory, "fixtures/DeclaratorHolder/names"), StringComparison.Ordinal);
         Assert.EndsWith("\nvoid (*handlers[4])(int);", GetSignature(factory, "fixtures/DeclaratorHolder/handlers"), StringComparison.Ordinal);
-        Assert.Contains("\nvoid (*const noop)(int)", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
-        Assert.Contains("\nconst int sizes[2]", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
+        Assert.EndsWith("\nstatic constexpr void (*noop)(int);", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
+        Assert.EndsWith("\nstatic constexpr int sizes[2];", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
         Assert.EndsWith("DeclaratorBox<void (*)(int)> callbacks;", GetSignature(factory, "fixtures/DeclaratorHolder/callbacks"), StringComparison.Ordinal);
         Assert.EndsWith("DeclaratorBox<int, int (*)(char *)> cleanup;", GetSignature(factory, "fixtures/DeclaratorHolder/cleanup"), StringComparison.Ordinal);
         Assert.EndsWith("DeclaratorBox<int (*)[3]> rows;", GetSignature(factory, "fixtures/DeclaratorHolder/rows"), StringComparison.Ordinal);
@@ -3224,7 +3224,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: conversions
         var operators = Signatures("fixtures/ExplicitWidget/operators");
-        Assert.Contains(operators, s => s.EndsWith("\nexplicit operator bool() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\n[[nodiscard]] explicit operator bool() const", StringComparison.Ordinal));
         Assert.Contains(operators, s => s.EndsWith("\nvirtual explicit operator long() const", StringComparison.Ordinal));
         Assert.Contains(operators, s => s.EndsWith("\ntemplate <typename T>\nexplicit operator T *() const", StringComparison.Ordinal));
         Assert.Contains(operators, s => s.EndsWith("\noperator int() const", StringComparison.Ordinal));
@@ -3249,7 +3249,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert
         Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nexplicit ExplicitWidget(int value)", signatures);
         Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nExplicitWidget(double value)", signatures);
-        Assert.Contains("// fixtures::ExplicitWidget::operator bool\nexplicit operator bool() const", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::operator bool\n[[nodiscard]] explicit operator bool() const", signatures);
         Assert.Contains("// fixtures::ExplicitWidget::operator T *\ntemplate <typename T>\nexplicit operator T *() const", signatures);
         Assert.Contains("// fixtures::ExplicitDerived::ExplicitDerived\nexplicit ExplicitDerived(int value)", signatures);
     }
@@ -3742,7 +3742,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
     /// <summary>
     ///     Validates that no page of either output format holds the path of the fixture headers or a clang source
-    ///     location, and that variables holding a lambda are declared <c>auto</c>.
+    ///     location, and that variables holding a lambda are declared <c>auto</c> with the lambda as written.
     /// </summary>
     [Fact]
     public void CppGenerator_Generate_LambdaVariable_NoHostPathInAnyPage()
@@ -3769,8 +3769,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.DoesNotContain(texts, t => t.Contains(includeDir, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(texts, t => t.Contains(forwardIncludeDir, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(texts, t => t.Contains("lambda at", StringComparison.Ordinal));
-        Assert.Contains("inline auto on_event;", GetSignature(_fixture.PublicFactory, "fixtures.spelling/on_event"), StringComparison.Ordinal);
-        Assert.Contains("constexpr auto square;", GetSignature(_fixture.PublicFactory, "fixtures.spelling/square"), StringComparison.Ordinal);
+        Assert.Contains("inline auto on_event = [](int x) { return x; };", GetSignature(_fixture.PublicFactory, "fixtures.spelling/on_event"), StringComparison.Ordinal);
+        Assert.Contains("constexpr auto square = [](int x) { return x * x; };", GetSignature(_fixture.PublicFactory, "fixtures.spelling/square"), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -4246,5 +4246,75 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         {
             Directory.Delete(includeDir, recursive: true);
         }
+    }
+
+    /// <summary>
+    ///     Validates that data members, namespace-scope variables, and a <c>static</c> free function show their
+    ///     specifiers and bit widths as declared, and a member with a placeholder type its initializer, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DeclarationSpecifiers_ShownAsDeclared()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+        const string Specifiers = "fixtures.declarations/Specifiers";
+
+        // Act / Assert: data members
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/label", single, "static inline int label;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/max_value", single, "static constexpr int max_value = 100;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/computed", single, "static constexpr int computed;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/cache", single, "mutable int cache;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/flags", single, "unsigned int flags : 2 + 1;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/per_thread", single, "static thread_local int per_thread;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Constant/value", single, "static constexpr auto value = V;");
+
+        // Act / Assert: namespace scope
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/g_per_thread", single, "thread_local inline int g_per_thread;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/internal_answer", single, "static inline int internal_answer()", "static inline int fixtures::declarations::internal_answer()");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/counter", _fixture.Cpp20SingleFileFactory, "constinit int counter = 0;");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/Initialized/count", _fixture.Cpp20SingleFileFactory, "static inline constinit int count = 7;");
+    }
+
+    /// <summary>
+    ///     Validates that the standard attributes of functions, data members, variables, and classes are shown in their
+    ///     signatures in both formats, a GNU spelling as the standard attribute it stands for, and that a deprecated
+    ///     declaration gets a deprecation note with the attribute's message.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_Attributes_ShownWithDeprecationNote()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+        const string Specifiers = "fixtures.declarations/Specifiers";
+
+        // Act / Assert: attributes in both formats
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/value", single, "[[nodiscard]] int value() const noexcept");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/checked", single, "[[nodiscard(\"the value is the point\")]] int checked() const");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/fail", single, "[[noreturn]] void fail()");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/spare", single, "[[maybe_unused]] int spare;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/g_spare", single, "[[maybe_unused]] inline int g_spare;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/gnu_answer", single, "[[nodiscard]] int gnu_answer()", "[[nodiscard]] int fixtures::declarations::gnu_answer()");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/reasoned", _fixture.Cpp20SingleFileFactory, "[[nodiscard(\"the answer matters\")]] int reasoned()", "[[nodiscard(\"the answer matters\")]] int fixtures::declarations::reasoned()");
+
+        // Act / Assert: deprecated declarations, with their notes
+        var deprecated = _fixture.WithDeprecatedFactory;
+        Assert.EndsWith("\n[[deprecated(\"use value\")]] int legacy() const", GetSignature(deprecated, $"{Specifiers}/legacy"), StringComparison.Ordinal);
+        Assert.Contains("> **Deprecated:** use value", GetPageTexts(deprecated, $"{Specifiers}/legacy"));
+        Assert.Contains("> **Deprecated**", GetPageTexts(deprecated, $"{Specifiers}/oldest"));
+        Assert.EndsWith("\nstruct [[deprecated(\"use Specifiers\")]] Retired", GetSignature(deprecated, "fixtures.declarations/Retired"), StringComparison.Ordinal);
+        Assert.Contains("> **Deprecated:** use Specifiers", GetPageTexts(deprecated, "fixtures.declarations/Retired"));
+        Assert.False(_fixture.PublicFactory.Writers.ContainsKey($"{Specifiers}/legacy"));
+    }
+
+    /// <summary>Validates that floating-point and hexadecimal literals are shown as written in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_LiteralValues_ShownAsWritten()
+    {
+        // Act / Assert
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, "fixtures.declarations/Specifiers/pi", _fixture.PublicSingleFileFactory, "static constexpr double pi = 3.14159;");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, "fixtures.declarations/Specifiers/mask", _fixture.PublicSingleFileFactory, "static constexpr unsigned int mask = 0x10;");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, "fixtures.declarations/e", _fixture.PublicSingleFileFactory, "inline constexpr double e = 2.71828;");
     }
 }

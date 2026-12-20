@@ -2787,6 +2787,192 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that the specifiers of data members and namespace-scope variables are the ones written: a
+    ///     <c>static constexpr</c> member is not marked <c>inline</c> though clang reports it so, <c>mutable</c>,
+    ///     <c>thread_local</c>, and <c>constinit</c> are kept, a bit-field keeps its width as written, a placeholder
+    ///     type is kept as written with its initializer, and a namespace-scope <c>static</c> function is marked static.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief S.
+            struct S {
+                /// @brief A.
+                static inline int label = 1;
+                /// @brief B.
+                static constexpr int max_value = 100;
+                /// @brief C.
+                mutable int cache;
+                /// @brief D.
+                unsigned flags : 2 + 1;
+                /// @brief E.
+                static thread_local int per_thread;
+                /// @brief F.
+                static constinit inline int count = 7;
+            };
+            /// @brief T.
+            template <int V>
+            struct T {
+                /// @brief G.
+                static constexpr auto value = V;
+            };
+            /// @brief H.
+            constinit int counter = 0;
+            /// @brief I.
+            inline thread_local int g_per_thread = 0;
+            /// @brief J.
+            static inline int internal() { return 1; }
+            }
+            """;
+
+        // Act
+        var lib = ParseInlineHeader(header, "c++20").Namespaces.Single(ns => ns.QualifiedName == "lib");
+        var fields = lib.Classes.Single(c => c.Name == "S").Fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var value = lib.Classes.Single(c => c.Name == "T").Fields.Single();
+        var variables = lib.Variables.ToDictionary(v => v.Name, StringComparer.Ordinal);
+
+        // Assert: data members
+        Assert.Equal((true, true, false), (fields["label"].IsStatic, fields["label"].IsInline, fields["label"].IsConstexpr));
+        Assert.Equal((true, false, true), (fields["max_value"].IsStatic, fields["max_value"].IsInline, fields["max_value"].IsConstexpr));
+        Assert.True(fields["cache"].IsMutable);
+        Assert.Equal("2 + 1", fields["flags"].BitWidth);
+        Assert.Null(fields["cache"].BitWidth);
+        Assert.True(fields["per_thread"].IsThreadLocal);
+        Assert.Equal((true, true, "7"), (fields["count"].IsConstinit, fields["count"].IsInline, fields["count"].Value));
+        Assert.Equal(("auto", true, "V"), (value.TypeName, value.IsConstexpr, value.Value));
+
+        // Assert: namespace scope
+        Assert.Equal((true, "0"), (variables["counter"].IsConstinit, variables["counter"].Value));
+        Assert.Equal((true, true), (variables["g_per_thread"].IsThreadLocal, variables["g_per_thread"].IsInline));
+        Assert.True(lib.FreeFunctions.Single(f => f.Name == "internal").IsStatic);
+    }
+
+    /// <summary>
+    ///     Validates that the standard attributes of functions, data members, variables, classes, and enumerations are
+    ///     read from their attribute nodes, as written in the standard form or as the standard attribute a GNU
+    ///     spelling stands for, with the message of <c>deprecated</c>.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief A.
+            [[nodiscard]] int value();
+            /// @brief B.
+            [[nodiscard("why")]] int why();
+            /// @brief C.
+            [[noreturn]] void fail();
+            /// @brief D.
+            [[deprecated("use \"value\"")]] int legacy();
+            /// @brief E.
+            [[deprecated]] int oldest();
+            /// @brief F.
+            __attribute__((warn_unused_result)) int gnu();
+            /// @brief G.
+            int plain();
+            /// @brief H.
+            struct [[deprecated("use S2")]] S {
+                /// @brief I.
+                [[maybe_unused]] int spare;
+            };
+            /// @brief J.
+            enum class [[deprecated]] E { A };
+            /// @brief K.
+            [[maybe_unused]] inline int g_spare = 0;
+            }
+            """;
+
+        // Act
+        var lib = ParseInlineHeader(header, "c++20").Namespaces.Single(ns => ns.QualifiedName == "lib");
+        var functions = lib.FreeFunctions.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var cls = lib.Classes.Single();
+
+        // Assert: functions
+        Assert.Equal(["nodiscard"], functions["value"].Attributes);
+        Assert.Equal(["nodiscard(\"why\")"], functions["why"].Attributes);
+        Assert.Equal(["noreturn"], functions["fail"].Attributes);
+        Assert.Equal(["deprecated(\"use \\\"value\\\"\")"], functions["legacy"].Attributes);
+        Assert.Equal("use \"value\"", functions["legacy"].DeprecationMessage);
+        Assert.Equal(["deprecated"], functions["oldest"].Attributes);
+        Assert.Equal(string.Empty, functions["oldest"].DeprecationMessage);
+        Assert.Equal(["nodiscard"], functions["gnu"].Attributes);
+        Assert.Empty(functions["plain"].Attributes);
+        Assert.Null(functions["plain"].DeprecationMessage);
+
+        // Assert: other declarations
+        Assert.Equal(["deprecated(\"use S2\")"], cls.Attributes);
+        Assert.Equal("use S2", cls.DeprecationMessage);
+        Assert.Equal(["maybe_unused"], cls.Fields.Single().Attributes);
+        Assert.Equal(["deprecated"], lib.Enums.Single().Attributes);
+        Assert.Equal(["maybe_unused"], lib.Variables.Single().Attributes);
+    }
+
+    /// <summary>
+    ///     Validates that the literal value of a constant is read as written in the header (<c>3.14159</c>,
+    ///     <c>0x10</c>), not as clang prints it, and that a computed value is still not shown.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralValues_ReadAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief A.
+            inline constexpr double pi = 3.14159;
+            /// @brief B.
+            inline constexpr unsigned mask = 0x10;
+            /// @brief C.
+            inline constexpr int computed = 2 * 21;
+            /// @brief S.
+            struct S {
+                /// @brief D.
+                static constexpr double e = 2.71828;
+                /// @brief E.
+                static constexpr int neg = -0x1;
+            };
+            }
+            """;
+
+        // Act
+        var lib = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "lib");
+        var variables = lib.Variables.ToDictionary(v => v.Name, StringComparer.Ordinal);
+        var fields = lib.Classes.Single().Fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
+
+        // Assert
+        Assert.Equal("3.14159", variables["pi"].Value);
+        Assert.Equal("0x10", variables["mask"].Value);
+        Assert.Null(variables["computed"].Value);
+        Assert.Equal("2.71828", fields["e"].Value);
+        Assert.Equal("-0x1", fields["neg"].Value);
+    }
+
+    /// <summary>
     ///     Validates that a namespace-scope <c>inline constexpr</c> variable is returned with its type,
     ///     qualifiers, literal value, and doc comment.
     /// </summary>
@@ -5861,7 +6047,7 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that a namespace-scope variable and a static data member that hold a lambda have the type
-    ///     <c>auto</c> (keeping the <c>const</c> that <c>constexpr</c> implies), with no source path in any type.
+    ///     <c>auto</c>, as written, with no source path in any type.
     /// </summary>
     [Fact]
     public void ClangAstParser_Parse_LambdaVariable_TypeIsAutoWithoutSourcePath()
@@ -5894,7 +6080,7 @@ public partial class ClangAstParserTests
 
         // Assert
         Assert.Equal("auto", lib.Variables.Single(v => v.Name == "lam").TypeName);
-        Assert.Equal("const auto", lib.Variables.Single(v => v.Name == "square").TypeName);
+        Assert.Equal("auto", lib.Variables.Single(v => v.Name == "square").TypeName);
         Assert.Equal("auto", lib.Classes.Single().Fields.Single(f => f.Name == "callback").TypeName);
     }
 

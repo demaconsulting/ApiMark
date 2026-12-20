@@ -405,7 +405,7 @@ public class CppEmitterTests
     /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> puts the field name inside the
     ///     declarator of a function-pointer, array, member-pointer, and pointer-to-array type, keeps the
-    ///     <c>const</c> of a constexpr pointer field, appends a literal value, and writes the name after a
+    ///     <c>const</c> of a pointer field that is not marked <c>constexpr</c>, appends a literal value, and writes the name after a
     ///     type whose template arguments hold a function pointer or an array pointer.
     /// </summary>
     [Fact]
@@ -821,6 +821,85 @@ public class CppEmitterTests
         Assert.Equal("static consteval int answer()", CppEmitter.BuildMethodSignature(answer));
         Assert.Equal("inline constexpr int count() const", CppEmitter.BuildMethodSignature(count));
         Assert.Equal("explicit constexpr Widget(int v)", CppEmitter.BuildMethodSignature(constructor));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes each attribute in its own brackets
+    ///     before the specifiers.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_Attributes_PrefixesAttributes()
+    {
+        // Arrange
+        var value = MakeFunction("value", "int") with { Attributes = ["nodiscard", "deprecated(\"use g\")"], IsStatic = true, Qualifiers = "noexcept" };
+
+        // Act / Assert
+        Assert.Equal("[[nodiscard]] [[deprecated(\"use g\")]] static int value() noexcept", CppEmitter.BuildMethodSignature(value));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildFieldDeclaration"/> writes the attributes, then the specifiers in
+    ///     one order, drops the <c>const</c> a <c>constexpr</c> member implies, and writes a bit-field's width before
+    ///     any value.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFieldDeclaration_SpecifiersAndBitWidth_WritesAsDeclared()
+    {
+        // Arrange
+        static CppField Field(string name, string type, bool isStatic = false, string? value = null) =>
+            new(name, type, CppAccessibility.Public, isStatic, false, null, null, value);
+
+        // Act / Assert
+        Assert.Equal("static constexpr int max_value = 100;", CppEmitter.BuildFieldDeclaration(Field("max_value", "const int", true, "100") with { IsConstexpr = true }));
+        Assert.Equal("static inline int label;", CppEmitter.BuildFieldDeclaration(Field("label", "int", true) with { IsInline = true }));
+        Assert.Equal("mutable int cache;", CppEmitter.BuildFieldDeclaration(Field("cache", "int") with { IsMutable = true }));
+        Assert.Equal("unsigned int flags : 2 + 1;", CppEmitter.BuildFieldDeclaration(Field("flags", "unsigned int") with { BitWidth = "2 + 1" }));
+        Assert.Equal(
+            "[[maybe_unused]] static thread_local inline constinit int count = 7;",
+            CppEmitter.BuildFieldDeclaration(Field("count", "int", true, "7") with
+            {
+                Attributes = ["maybe_unused"],
+                IsThreadLocal = true,
+                IsInline = true,
+                IsConstinit = true,
+            }));
+        Assert.Equal("static constexpr auto value = V;", CppEmitter.BuildFieldDeclaration(Field("value", "auto", true, "V") with { IsConstexpr = true }));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes the attributes, then
+    ///     <c>thread_local</c> and <c>constinit</c> in their places among the specifiers.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildVariableDeclaration_ConstinitAndAttributes_Writes()
+    {
+        // Arrange
+        var counter = new CppVariable("counter", "int", [], false, false, null, "0", false, null, null) { IsConstinit = true };
+        var perThread = new CppVariable("g", "int", [], false, true, "static", null, false, null, null)
+        {
+            IsThreadLocal = true,
+            Attributes = ["maybe_unused"],
+        };
+
+        // Act / Assert
+        Assert.Equal("constinit int counter = 0;", CppEmitter.BuildVariableDeclaration(counter));
+        Assert.Equal("[[maybe_unused]] static thread_local inline int g;", CppEmitter.BuildVariableDeclaration(perThread));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildClassDeclaration"/> and <see cref="CppEmitter.BuildEnumDeclaration"/>
+    ///     write the attributes between the key and the name.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey()
+    {
+        // Arrange
+        var cls = new CppClass("Old", [], [], [], [], [], [], true, false, null, null) { ClassKey = "struct", Attributes = ["deprecated(\"use New\")"] };
+        var en = new CppEnum("Mode", [], true, null, null) { ScopedKeyword = "class", Attributes = ["deprecated"] };
+
+        // Act / Assert
+        Assert.Equal("struct [[deprecated(\"use New\")]] Old", CppEmitter.BuildClassDeclaration(cls));
+        Assert.Equal("enum class [[deprecated]] Mode", CppEmitter.BuildEnumDeclaration(en));
     }
 
     /// <summary>
@@ -1725,5 +1804,30 @@ public class CppEmitterTests
         var tables = writer.Operations.OfType<TableOperation>().ToList();
         Assert.Equal(["\\*ptr", "Set."], tables[0].Rows[0]);
         Assert.Equal(["[lib::Error](Error.md)", "*No description provided.*"], tables[1].Rows[0]);
+    }
+
+    /// <summary>
+    ///     Validates that a declaration with a <c>deprecated</c> attribute gets a deprecation note with its escaped
+    ///     message, or without one, and none when its comment already has a <c>@deprecated</c> section.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_Deprecated_WritesDeprecationNote()
+    {
+        // Arrange
+        var withMessage = new InMemoryMarkdownWriter();
+        var withoutMessage = new InMemoryMarkdownWriter();
+        var withSection = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("S.", null, [], null);
+        var sectionDoc = doc with { Sections = [new CppDocSection("Deprecated", "Use g.")] };
+
+        // Act
+        CppEmitter.WriteDocumentation(withMessage, doc, new CppDocLayout(0, type => type) { Deprecation = "use <g>" });
+        CppEmitter.WriteDocumentation(withoutMessage, doc, new CppDocLayout(0, type => type) { Deprecation = string.Empty });
+        CppEmitter.WriteDocumentation(withSection, sectionDoc, new CppDocLayout(0, type => type) { Deprecation = "use g" });
+
+        // Assert
+        Assert.Equal(["P S.", "P > **Deprecated:** use \\<g\\>"], withMessage.Operations.Select(Describe));
+        Assert.Equal(["P S.", "P > **Deprecated**"], withoutMessage.Operations.Select(Describe));
+        Assert.Equal(["P S.", "P > **Deprecated:** Use g."], withSection.Operations.Select(Describe));
     }
 }

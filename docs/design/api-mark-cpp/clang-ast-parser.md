@@ -529,8 +529,9 @@ to a member function a macro declares together with a hidden helper (for example
 - **HandleTypeAliasInClass / HandleTypeAliasTemplateInClass** — parse public class-scoped aliases and alias
   templates through `BuildTypeAlias` / `BuildTypeAliasTemplate`.
 - **ParseFreeFunction** — unwraps `FunctionTemplateDecl` when needed (`ParseFreeFunctionTemplate`, which passes the
-  template's parameters and requires-clause as a `TemplateHead`) and builds namespace-level `CppFunction` records; the
-  declaration parts clang normalizes are applied by `ApplyDeclarationAsWritten`, and a `FunctionDecl` that is not in a
+  template's parameters and requires-clause as a `TemplateHead`) and builds namespace-level `CppFunction` records,
+  `static` when its `storageClass` is `static` (internal linkage); the declaration parts clang normalizes are applied by
+  `ApplyDeclarationAsWritten`, and a `FunctionDecl` that is not in a
   template is checked for an explicit specialization (`ApplyExplicitSpecialization`, both in the source text readers
   below).
 - **AddOrMerge** — adds a namespace-scope function, variable, enum, or type alias to its
@@ -542,10 +543,12 @@ to a member function a macro declares together with a hidden helper (for example
     non-empty name and the first default argument win, so `int f(int, int = 2);` then
     `int f(int a, int b) {}` gives `int f(int a, int b = 2)`); the first doc comment found wins; the
     function is deprecated when any declaration is. The qualifiers and trailing-return flag are part of the
-    first declaration's signature and stay.
+    first declaration's signature and stay. The attributes and deprecation message come from the first declaration
+    that has them (a prototype without `[[nodiscard]]` and a definition with it), as for variables and enums.
   - **MergeVariable** — the first literal value and doc comment found win; deprecation is OR-ed. When the first
     declaration is `extern` and the later one is not, the later one is the definition and supplies the type, storage
-    class, and `inline`/`constexpr` flags, so the entry does not claim that a variable the header defines is defined
+    class, and `inline`/`constexpr`/`constinit`/`thread_local` flags, so the entry does not claim that a variable the
+    header defines is defined
     elsewhere.
   - **MergeEnum** — the values come from the declaration that has them (an opaque declaration has
     none); the first doc comment wins; deprecation is OR-ed.
@@ -579,10 +582,11 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   when clang reports no fixed underlying type.
 - **ApplyDeclarationAsWritten** — applied to every function `ParseMethod` and `ParseFreeFunction` build: `IsInline`
   from the JSON `inline` property (`isInlineSpecified()`, true only for a written `inline`, also one a macro produces);
-  `IsConstexpr` and `IsConsteval` from the declaration head (`ReadFunctionHead`), because clang's `constexpr`
+  `IsConstexpr` and `IsConsteval` from the declaration head (`ReadDeclarationHead`), because clang's `constexpr`
   (`isConstexpr()`) is also true for a defaulted member that is only implicitly constexpr (`Widget() = default`,
   defaulted `operator<=>`) and its `immediate` also marks a `constexpr` function that escalates to an immediate one;
-  `IsDefaulted` when `explicitlyDefaulted` is present (`"default"`, or `"deleted"` for a written `= default` that is
+  `Attributes` and `DeprecationMessage` (`ReadAttributes`, `ReadDeprecationMessage`); `IsDefaulted` when
+  `explicitlyDefaulted` is present (`"default"`, or `"deleted"` for a written `= default` that is
   implicitly deleted) and `explicitlyDeleted` is not; `TrailingRequiresClause` (`ReadTrailingRequiresClause`); and the
   placeholder return type of the head in place of clang's deduced type (`int ()` for `auto deduced()`), except for a
   constructor, a conversion function, or a trailing-return declaration. **Design decision**: a specifier is shown only
@@ -594,7 +598,8 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   `IsSpecialization`, and its `TemplateArguments` are the list written after the name (`ReadTemplateArgumentText`, with
   `(` as the follower), else clang's arguments (`BuildTemplateArgumentFallback`), else `null` when no `<` follows the
   name (the arguments are deduced).
-- **ReadFunctionHead / TokenizeDeclarationHead** — the head of a function declaration is the text from `range.begin`
+- **ReadDeclarationHead / TokenizeDeclarationHead** — the head of a function, variable, or data member declaration is
+  the text from `range.begin`
   to `loc` (the name, or the `operator` keyword). It is tokenized (identifiers, literals, `::`, `&&`, `->`, single
   punctuation, each with its parenthesis depth; whitespace and comments dropped) without the parts that are never
   decl-specifiers or the type: a standard attribute (`[[...]]`), the keyword and argument list of `__attribute__`,
@@ -607,6 +612,31 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   name), so a declarator group (`auto (*f())(int)`) keeps clang's type. The tokens are joined the way clang spells a
   type (`NeedsSpaceBetween`): `const auto &`, `auto &&`, `decltype(auto)`, `std::integral auto`. A name in a macro or
   a header that cannot be read gives no head.
+- **ReadAttributes / ReadAttributeSpelling / ReadDeprecationMessage** — the standard attributes come from the
+  `*Attr` child nodes (`WarnUnusedResultAttr` → `nodiscard`, `CXX11NoReturnAttr` and `NoReturnAttr` → `noreturn`,
+  `DeprecatedAttr` → `deprecated`, `UnusedAttr` → `maybe_unused`, `NoUniqueAddressAttr` → `no_unique_address`),
+  never from the declaration head, because clang 22 starts the declaration's range at a leading `[[attribute]]` and
+  clang 18 after it, while the attribute node's range covers its name and arguments in both. Nodes clang adds
+  (`implicit`) or copies from an earlier declaration (`inherited`) are skipped. The spelling is the node's source text
+  when it starts with the standard name (`nodiscard("why")`), else the standard name, with the `message` property for
+  `deprecated` (escaped for a string literal), so a GNU or Microsoft spelling or one from a macro shows the standard
+  attribute with the same meaning. `ReadDeprecationMessage` returns the `message` of the `DeprecatedAttr` child (also
+  an inherited one), empty without one, `null` without the attribute. **Design decision**: only these attributes are
+  shown, because they change how callers use the declaration; `constinit` is a `ConstInitAttr` but a specifier, read
+  by `ReadVariableSpecifiers`.
+- **ReadVariableSpecifiers** — the specifiers of a `VarDecl` or `FieldDecl`: `constexpr` and `inline` from the
+  declaration head (`ReadDeclarationHead`), because clang's `inline` of a `VarDecl` is `isInline()`, also true for a
+  `static constexpr` data member that is only implicitly inline; when the head cannot be read, the JSON `constexpr`
+  and the caller's `inline` fallback (clang's `inline` at namespace scope; for a data member only when it is not
+  `constexpr`). `constinit` is a `ConstInitAttr` child and `thread_local` the `tls` property. The head's placeholder
+  type (`auto`) replaces clang's deduced type (`const int`, or `const auto` in a template).
+- **ReadDeclaredValue** — the value after `=`: for a declaration with a placeholder type, the whole initializer as
+  written (`ReadDefaultArgumentText`, else the literal, else `/* ... */`, which also replaces a longer text), because
+  `static constexpr auto value;` is not valid C++; otherwise, for a `constexpr` or `constinit` declaration whose
+  initializer is a simple literal (`ExtractConstexprFieldValue`), the literal as written (`3.14159`, `0x10`), else
+  clang's value, omitted when longer than the limit. A computed initializer of a declared type is never shown.
+- **ReadBitWidth** — the first expression child of a `FieldDecl` with `isBitfield`, read from its range
+  (`ReadRangeSourceText`, `2 + 1`), else its computed `ConstantExpr` value.
 - **ReadLeadingRequiresClause / ReadTrailingRequiresClause / ReadRequiresConstraint** — clang reports a
   requires-clause as an expression child of the template node (after its template parameters) or of the function node
   (between the parameters and the body), whose range covers the constraint but not the `requires` keyword, the same in
@@ -628,8 +658,10 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   the type from `type.qualType` (which already holds the implied `const` of a `constexpr`
   variable), the `constexpr` and `inline` flags, `storageClass` (`static` or `extern`),
   deprecation, and the doc comment (the variable's own, else the enclosing template's, else
-  the use-site comment). The value is read only for a `constexpr` variable, through
-  `ExtractVariableLiteralValue`. A `VarDecl` with `parentDeclContextId` is the out-of-line definition
+  the use-site comment). The specifiers come from `ReadVariableSpecifiers` (with clang's `inline` as the fallback) and
+  the value from `ReadDeclaredValue`, with literals of at most `MaxVariableLiteralLength` (64) characters: a longer
+  literal is omitted rather than cut, because a cut literal is not valid C++. A `VarDecl` with `parentDeclContextId` is
+  the out-of-line definition
   of a static data member (`inline int Host::count = 0;`), which is already a field of its
   class, so it is skipped, as are implicit and reserved-name variables.
 - **ParseVariableTemplate** — collects the parameters and the requires-clause of a `VarTemplateDecl` and builds its
@@ -735,18 +767,12 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   as a bare location, so it is still documented even when its name alone is spelled
   through a macro (`#define NAME Widget` then `NAME() = default;`). An implicit member
   has no tokens of its own and follows the origin of its class.
-- **ParseField** — builds `CppField` records for instance and static members.
-  `VarDecl` nodes (static class members) and `FieldDecl` nodes are both inspected
-  for a `constexpr` flag (`node.constexpr`); when the field is `constexpr`, the
-  sole non-comment/non-attribute child of `inner` (the initializer expression, if
-  any) is passed to `ExtractConstexprFieldValue` and the resulting display string
-  (or `null`) is stored as `CppField.Value`. Non-`constexpr` initializers are never
-  inspected, since they are not guaranteed to be compile-time constant.
-- **ExtractVariableLiteralValue** — used for namespace-scope variables only: returns the
-  value `ExtractConstexprFieldValue` recovers, or `null` when it is longer than
-  `MaxVariableLiteralLength` (64) characters. A longer literal is omitted rather than cut,
-  because a cut literal is not valid C++ and misrepresents the value. Fields do not use it,
-  so a constexpr field shows its literal at any length, as before variables were documented.
+- **ParseField** — builds `CppField` records for instance and static members (`FieldDecl` and class-scope
+  `VarDecl` nodes): the specifiers and a placeholder type from `ReadVariableSpecifiers`, `mutable` from the JSON, the
+  bit-field width from `ReadBitWidth`, the attributes and deprecation message (`ReadAttributes`,
+  `ReadDeprecationMessage`), and the value from `ReadDeclaredValue` over the initializer (the expression child after a
+  bit-field's width), with no length limit for a literal. Non-constant initializers of a declared type are never
+  shown, since they are not guaranteed to be compile-time constant.
 - **ExtractConstexprFieldValue** — recursively unwraps pure pass-through wrapper
   nodes clang inserts around literals (`ImplicitCastExpr`, `ConstantExpr`,
   `MaterializeTemporaryExpr`, `ExprWithCleanups`), then renders a display string

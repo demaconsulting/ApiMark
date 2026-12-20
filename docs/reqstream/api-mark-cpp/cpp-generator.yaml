@@ -441,6 +441,51 @@ sections:
             tests:
               - CppGenerator_Generate_FunctionSpecifiers_ShownAsDeclared
               - CppGenerator_Generate_FunctionTemplateSpecialization_ShowsTemplateArguments
+          - id: ApiMarkCpp-CppGenerator-RenderDeclarationSpecifiers
+            title: >-
+              CppGenerator shall show the static, thread_local, inline, constexpr, constinit, and mutable specifiers
+              and the bit-field width of each data member and namespace-scope variable, and static on a
+              namespace-scope function, where they are declared, in both output formats.
+            justification: |
+              The specifiers were dropped (static constexpr int max_value = 100; was shown as const int max_value =
+              100;, unsigned flags : 3; as unsigned int flags;), and a static constexpr auto member was shown as the
+              invalid const auto value;. Readers need them to know whether a member is shared, constant, or
+              thread-local, and how many bits it holds.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDeclarationSpecifiers
+              - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+            tests:
+              - CppGenerator_Generate_DeclarationSpecifiers_ShownAsDeclared
+              - CppGenerator_Generate_FieldDeclarators_NameInsideDeclarator
+              - CppGenerator_Generate_LambdaVariable_NoHostPathInAnyPage
+          - id: ApiMarkCpp-CppGenerator-RenderAttributes
+            title: >-
+              CppGenerator shall show the standard attributes (nodiscard, noreturn, deprecated, maybe_unused,
+              no_unique_address) of each function, data member, variable, class, and enumeration in its signature,
+              and a deprecation note with the message of a deprecated attribute, in both output formats.
+            justification: |
+              [[nodiscard]] and [[noreturn]] change how a caller may use a function, and a deprecated declaration
+              documented with --include-obsolete gave no sign that it is deprecated.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseAttributes
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppEmitter-BuildClassDeclaration
+              - ApiMarkCpp-CppEmitter-WriteDocumentationSections
+            tests:
+              - CppGenerator_Generate_Attributes_ShownWithDeprecationNote
+              - CppGenerator_Generate_ExplicitSpecifiers_ShownOnConstructorsAndConversions
+              - CppGenerator_SingleFile_ExplicitSpecifiers_ShownOnConstructorsAndConversions
+          - id: ApiMarkCpp-CppGenerator-RenderLiteralsAsWritten
+            title: >-
+              CppGenerator shall show the literal value of a constant data member or variable as written in the
+              header (3.14159, 0x10), in both output formats.
+            justification: |
+              clang prints a floating literal with excess precision (3.1415899999999999) and an integer literal in
+              decimal (16 for 0x10), which is not what the header says.
+            children:
+              - ApiMarkCpp-ClangAstParser-ReadLiteralsAsWritten
+            tests:
+              - CppGenerator_Generate_LiteralValues_ShownAsWritten
           - id: ApiMarkCpp-CppGenerator-EmitIntraDocLinksInTableCells
             title: CppGenerator shall emit Markdown links in type and parameter type table cells when the referenced type is documented in the same library.
             justification: |

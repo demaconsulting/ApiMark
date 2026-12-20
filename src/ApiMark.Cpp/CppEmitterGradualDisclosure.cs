@@ -242,7 +242,11 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             ctx.Class.Doc,
-            CreateLayout(2, ctx.CppResolver, ctx.PageDirectory, externalTypes, ctx.Scope) with { TemplateParams = ctx.Class.TemplateParams });
+            CreateLayout(2, ctx.CppResolver, ctx.PageDirectory, externalTypes, ctx.Scope) with
+            {
+                TemplateParams = ctx.Class.TemplateParams,
+                Deprecation = ctx.Class.DeprecationMessage,
+            });
         WriteClassBaseTypesParagraph(writer, ctx.Class);
 
         // Collect visible constructors, methods, and fields; sorted alphabetically for deterministic output
@@ -728,7 +732,12 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             fn.Doc,
-            CreateLayout(parametersHeadingLevel, cppResolver, currentFolder, externalTypes, nsDisplayName) with { TemplateParams = fn.TemplateParams, Function = fn });
+            CreateLayout(parametersHeadingLevel, cppResolver, currentFolder, externalTypes, nsDisplayName) with
+            {
+                TemplateParams = fn.TemplateParams,
+                Function = fn,
+                Deprecation = fn.DeprecationMessage,
+            });
     }
 
     /// <summary>
@@ -806,6 +815,7 @@ internal sealed class CppEmitterGradualDisclosure
             {
                 TemplateParams = method.TemplateParams,
                 Function = method,
+                Deprecation = method.DeprecationMessage,
             });
     }
 
@@ -845,7 +855,10 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             field.Doc,
-            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes, ctx.Scope));
+            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes, ctx.Scope) with
+            {
+                Deprecation = field.DeprecationMessage,
+            });
     }
 
     /// <summary>
@@ -890,7 +903,10 @@ internal sealed class CppEmitterGradualDisclosure
 
         // Emit the documentation with the shared doc-comment writer
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
-        CppEmitter.WriteDocumentation(writer, cppEnum.Doc, CreateLayout(2, _cppResolver, _names.Directory(enumKey), externalTypes, nsDisplayName));
+        CppEmitter.WriteDocumentation(
+            writer,
+            cppEnum.Doc,
+            CreateLayout(2, _cppResolver, _names.Directory(enumKey), externalTypes, nsDisplayName) with { Deprecation = cppEnum.DeprecationMessage });
 
         // Emit a values table so readers can see all valid values, as written, and their meanings
         if (cppEnum.Values.Count > 0)
@@ -1042,7 +1058,11 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             variable.Doc,
-            CreateLayout(2, cppResolver, variableFolder, externalTypes, nsDisplayName) with { TemplateParams = variable.TemplateParams });
+            CreateLayout(2, cppResolver, variableFolder, externalTypes, nsDisplayName) with
+            {
+                TemplateParams = variable.TemplateParams,
+                Deprecation = variable.DeprecationMessage,
+            });
 
         // Resolve the variable type to track any non-std external type references
         cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), variableFolder, externalTypes, nsDisplayName);

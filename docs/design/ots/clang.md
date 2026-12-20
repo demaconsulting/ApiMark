@@ -101,6 +101,19 @@ users to control the exact compiler version used for parsing.
   `"loc"` is the name, followed in the source by the argument list. All of these were verified identical in clang 18
   and 22, except that a declaration's `"range"."begin"` is at a leading `[[attribute]]` in clang 22 and after it in
   clang 18, so the source scans skip attributes.
+- **Variables, data members, and attributes** — a `VarDecl` reports `"storageClass"`, `"constexpr"` as declared, and
+  `"tls"` for thread storage, but `"inline"` is `isInline()`, also true for a `static constexpr` data member that is
+  only implicitly inline, so `ClangAstParser` reads `inline` and `constexpr` from the source span before the name. A
+  `FieldDecl` reports `"mutable"` and `"isBitfield"`, with the width as its first expression child, whose range covers
+  the width as written. The `"type"."qualType"` of a variable declared `auto` is the deduced type (`const int`, or
+  `const auto` in a template). Attributes are child nodes: `WarnUnusedResultAttr` (`[[nodiscard]]`, also the GNU
+  `warn_unused_result`), `CXX11NoReturnAttr`, `DeprecatedAttr` with its `"message"`, `UnusedAttr`
+  (`[[maybe_unused]]`), `NoUniqueAddressAttr`, and `ConstInitAttr` (`constinit`), whose ranges cover the attribute name
+  and arguments (`nodiscard("why")`); `"implicit"` and `"inherited"` mark attributes clang adds or copies from an
+  earlier declaration. A literal initializer's range covers the literal as written, while its `"value"` is clang's
+  printing (`3.1415899999999999` for `3.14159`, `16` for `0x10`). All of these were verified identical in clang 18 and
+  22. On a Windows (MSVC) target clang ignores `[[no_unique_address]]` (it expects `[[msvc::no_unique_address]]`), so
+  no node is reported there.
 - **Unnamed-entity and member-pointer spellings** — clang names a lambda's closure type and an unnamed type after
   its source location, with the absolute path of the header: `ns::(lambda at C:\src\p.hpp:18:19)`; clang 18 writes
   `(unnamed struct at ...)` where clang 22 writes `(unnamed at ...)`. clang 18 also writes the class of a member

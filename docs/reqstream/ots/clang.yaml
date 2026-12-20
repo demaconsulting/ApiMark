@@ -78,8 +78,9 @@ sections:
               Clang shall report, for each declaration in the JSON AST, the byte offsets and token
               lengths of its name and of the first and last tokens of its source range (for a function, from its
               first decl-specifier, or from template <> for an explicit specialization), and of each
-              default-argument, enumerator initializer, and requires-clause constraint expression, using the macro
-              expansion location when a token comes from a macro.
+              default-argument, enumerator initializer, variable initializer, bit-field width, attribute, and
+              requires-clause constraint expression, using the macro expansion location when a token comes from a
+              macro.
             justification: |
               Clang exposes the constraint expression of a C++20 concept, a default argument, an enumerator
               initializer, and a requires-clause only as an expression tree (or its computed value), and a placeholder
@@ -104,6 +105,9 @@ sections:
               - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
               - ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten
               - ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments
+              - ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage
+              - ClangAstParser_Parse_LiteralValues_ReadAsWritten
           - id: Clang-AstDump-ExposesDeclarationDetails
             title: >-
               Clang shall report in the JSON AST the class key of each record (tagUsed), the type, written access
@@ -113,12 +117,16 @@ sections:
               parameter is an explicit object parameter (explicitObjectParameter), whether each function is declared
               inline (inline), = default (explicitlyDefaulted), or = delete (explicitlyDeleted), the template
               arguments of an explicit specialization of a function template, the requires-clause constraint of each
-              template and function as an expression child, and the template parameters it invents for an abbreviated
-              function template as implicit (isImplicit).
+              template and function as an expression child, the template parameters it invents for an abbreviated
+              function template as implicit (isImplicit), the storage class (storageClass), constexpr, mutable,
+              thread storage (tls), and bit-field width (isBitfield and an expression child) of each variable and data
+              member, and each nodiscard, noreturn, deprecated (with its message), maybe_unused, no_unique_address,
+              and constinit attribute as an attribute node, marking those it adds or copies (implicit, inherited).
             justification: |
-              ClangAstParser shows class, enumeration, and function declarations as declared and marks inline
-              namespaces, which needs these details of the declaration as written rather than as clang resolved them
-              (the access in effect, the computed enumerator value, the invented template parameters).
+              ClangAstParser shows class, enumeration, function, variable, and data member declarations as declared
+              and marks inline namespaces, which needs these details of the declaration as written rather than as
+              clang resolved them (the access in effect, the computed enumerator value, the invented template
+              parameters).
             tests:
               - ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack
               - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
@@ -129,6 +137,8 @@ sections:
               - ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments
               - ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted
               - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |

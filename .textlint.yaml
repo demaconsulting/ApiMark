@@ -43,6 +43,7 @@ words:
   - archs
   - arities
   - bicc
+  - Bitfield
   - bodyless
   - boxable
   - casefold

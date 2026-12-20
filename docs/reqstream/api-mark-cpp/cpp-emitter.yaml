@@ -83,8 +83,9 @@ sections:
           - id: ApiMarkCpp-CppEmitter-BuildClassDeclaration
             title: >-
               CppEmitter shall render the declaration line of a class as declared: its class key (class, struct, or
-              union), its name, final, and its direct bases, each with the access specifier and virtual written in
-              the header and the ellipsis of a pack expansion, and a record named by a typedef in the typedef form.
+              union), its standard attributes after the class key, its name, final, and its direct bases, each with
+              the access specifier and virtual written in the header and the ellipsis of a pack expansion, and a
+              record named by a typedef in the typedef form.
             justification: |
               The class declaration line gives readers the class key, inheritance, and finality without opening the
               source header; showing an access that was not written, or class for a struct or union, misstates the
@@ -97,16 +98,18 @@ sections:
               - CppEmitter_BuildClassDeclaration_StructWithUnwrittenAccess_OmitsAccess
               - CppEmitter_BuildClassDeclaration_VirtualAndPackBases_RendersAsWritten
               - CppEmitter_BuildClassDeclaration_TypedefNamedRecord_WritesTypedefForm
+              - CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey
           - id: ApiMarkCpp-CppEmitter-BuildEnumDeclaration
             title: >-
               CppEmitter shall render the declaration line of an enumeration as declared: enum, its scoped keyword
-              (class or struct), its name, and its fixed underlying type, and an enumeration named by a typedef in
-              the typedef form.
+              (class or struct), its standard attributes, its name, and its fixed underlying type, and an enumeration
+              named by a typedef in the typedef form.
             justification: |
               Readers need to know whether enumerators are scoped and which type holds them to use the enumeration
               correctly.
             tests:
               - CppEmitter_BuildEnumDeclaration_ScopedWithUnderlyingType_ReturnsEnumClassLine
+              - CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey
           - id: ApiMarkCpp-CppEmitter-BuildTypeSignatures
             title: >-
               CppEmitter shall build the signature block of a class as the qualified-name comment, the #include
@@ -135,16 +138,17 @@ sections:
               an explicit specialization, and the requires-clause after the template parameters on the header
               line, as written), the using declaration of a type alias (a typedef in the
               equivalent using form), the declaration of a namespace-scope variable as written,
-              with its storage class, inline, and constexpr qualifiers and its value, and the
-              declaration of a class field with its name inside its declarator and its value, also when a
+              with its attributes, its storage class, thread_local, inline, constexpr, and constinit specifiers, and
+              its value, and the declaration of a class field with its attributes, its static, thread_local, inline,
+              constexpr, constinit, and mutable specifiers, its name inside its declarator, its bit-field width, and
+              its value, also when a
               template argument of the type holds a comparison or shift, parenthesized or not or inside array
               bounds (Box<(1 > 2)> values[2], Box<1 < 2> values[2]).
             justification: |
               Both output formats show the same declaration text for a variable, field, or template, so
               the text is built once. clang reports the implied const of a constexpr variable as part of
-              its type; repeating it would not read as the header was written. A field declaration
-              shows no constexpr, so it keeps that const. A declaration such as Box<(1 > 2)>[2] values is
-              not valid C++.
+              its type; repeating it would not read as the header was written, for a constexpr variable and a
+              constexpr data member alike. A declaration such as Box<(1 > 2)>[2] values is not valid C++.
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
@@ -164,6 +168,8 @@ sections:
               - CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition
               - CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds
               - CppEmitter_BuildFunctionDeclaration_RequiresClauses_WritesLeadingAndTrailing
+              - CppEmitter_BuildFieldDeclaration_SpecifiersAndBitWidth_WritesAsDeclared
+              - CppEmitter_BuildVariableDeclaration_ConstinitAndAttributes_Writes
           - id: ApiMarkCpp-CppEmitter-BuildParameterDeclarators
             title: >-
               CppEmitter shall render each named parameter of a function signature with its name inside the
@@ -197,8 +203,8 @@ sections:
               form when declared with a trailing return type; without a return type for a constructor or
               conversion function; with a placeholder return type (auto, decltype(auto)) as declared; with this
               before an explicit object parameter; with the template arguments of an explicit specialization after
-              the name and template <> before it; with static or virtual first, then the explicit specifier as
-              written, then inline, then constexpr or consteval; with the trailing requires-clause, override, final,
+              the name and template <> before it; with the standard attributes first, each in its own brackets, then
+              static or virtual, then the explicit specifier as written, then inline, then constexpr or consteval; with the trailing requires-clause, override, final,
               and = 0, = delete, or = default last; and with a given declared name such as a namespace-qualified
               one.
             justification: |
@@ -224,6 +230,7 @@ sections:
               - CppEmitter_BuildMethodSignature_Defaulted_AppendsEqualsDefault
               - CppEmitter_BuildMethodSignature_Specifiers_WritesCanonicalOrder
               - CppEmitter_BuildMethodSignature_PlaceholderReturn_WrittenBeforeName
+              - CppEmitter_BuildMethodSignature_Attributes_PrefixesAttributes
           - id: ApiMarkCpp-CppEmitter-BuildParameterTypeLists
             title: >-
               CppEmitter shall render the parameter-type list shown after a function name in headings and overload
@@ -249,8 +256,9 @@ sections:
           - id: ApiMarkCpp-CppEmitter-WriteDocumentationSections
             title: >-
               CppEmitter shall write the documentation of a declaration in one fixed order for both output
-              formats (summary or placeholder, details, labeled sections, example, template parameters,
-              parameters, returns, return values, exceptions, see also), under headings on gradual-disclosure
+              formats (summary or placeholder, details, labeled sections, the deprecation note of a deprecated
+              attribute unless a @deprecated section is present, example, template parameters, parameters, returns,
+              return values, exceptions, see also), under headings on gradual-disclosure
               pages and as tables and labeled lines without headings in the single file, writing code-derived
               text (names, types, values) literally.
             justification: |
@@ -263,6 +271,7 @@ sections:
               - CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans
               - CppEmitter_WriteDocumentation_NullDoc_WritesPlaceholderOnly
               - CppEmitter_WriteDocumentation_ExceptionTypes_UseTypeRenderer
+              - CppEmitter_WriteDocumentation_Deprecated_WritesDeprecationNote
           - id: ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
             title: >-
               CppEmitter shall write a see-also reference that is a list of C++ names, split only at the commas

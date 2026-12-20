@@ -873,6 +873,21 @@ defined in its class is not `inline`, `max_of` is `constexpr`, the free `deduced
 produces is seen, and that `auto` in a comment does not count. Tested by
 `ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten`.
 
+**Declaration specifiers as written**: Verifies, in a C++20 inline header, that a `static inline` data member is
+`inline` and a `static constexpr` one is not (clang reports it inline), that `mutable`, `thread_local`, and
+`constinit` are kept, that a bit-field's width is `2 + 1` as written, that `static constexpr auto value = V;` keeps
+the type `auto` and the value `V`, that a namespace-scope `constinit` variable has the value `0`, and that a
+namespace-scope `static` function is static. Tested by
+`ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly`.
+
+**Attributes**: Verifies `nodiscard`, `nodiscard("why")`, `noreturn`, `deprecated` with and without a message (the
+message unescaped, the spelling as written), the GNU `warn_unused_result` as `nodiscard`, no attributes on a plain
+function, and the attributes of a class, a data member, an enumeration, and a variable. Tested by
+`ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage`.
+
+**Literal values as written**: Verifies that `3.14159`, `0x10`, `2.71828`, and `-0x1` are returned as written and a
+computed `2 * 21` is not returned. Tested by `ClangAstParser_Parse_LiteralValues_ReadAsWritten`.
+
 **Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
 specialization `inner<T*>` (parameter `T`). Tested by

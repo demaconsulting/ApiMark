@@ -2831,6 +2831,8 @@ internal sealed partial class ClangAstParser
             Enums = state.Enums,
             UsingDeclarations = state.UsingDeclarations,
             ClassKey = tagUsed is "struct" or "union" ? tagUsed : "class",
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
         };
     }
 
@@ -4116,7 +4118,7 @@ internal sealed partial class ClangAstParser
             functionType.ReturnType,
             body.Parameters,
             CppAccessibility.Public,
-            false,
+            GetStorageClass(node) == "static",
             false,
             false,
             isVariadic,
@@ -4307,6 +4309,8 @@ internal sealed partial class ClangAstParser
         {
             ScopedKeyword = scopedKeyword is "class" or "struct" ? scopedKeyword : null,
             UnderlyingType = ReadEnumUnderlyingType(node),
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
         };
     }
 
@@ -4507,8 +4511,8 @@ internal sealed partial class ClangAstParser
     ///     carries <c>parentDeclContextId</c> is the out-of-line definition of a static data member
     ///     (for example <c>inline int Host::count = 0;</c>); that member is already documented as a
     ///     field of its class, so the definition is skipped. The literal initializer is read only for a
-    ///     <c>constexpr</c> variable, under the same literal rule as constexpr fields, and is omitted
-    ///     when it is long (<see cref="ExtractVariableLiteralValue"/>). A variable declared and then
+    ///     <c>constexpr</c> or <c>constinit</c> variable, under the same literal rule as constexpr fields, and is
+    ///     omitted when it is long (see <see cref="ReadDeclaredValue"/>). A variable declared and then
     ///     defined (<c>extern int count;</c> then <c>inline int count = 0;</c>) shares one entry
     ///     (see <see cref="MergeVariable"/>).
     /// </remarks>
@@ -4605,13 +4609,12 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var isConstexpr = GetBoolProperty(node, "constexpr");
+        var specifiers = ReadVariableSpecifiers(node, GetBoolProperty(node, "inline"));
         var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
         var location = GetCurrentSourceLocation();
         CppDocComment? doc = null;
-        string? value = null;
 
-        // The inner children are the doc comment, attributes, and the initializer expression
+        // The inner children are the doc comment, attributes, template arguments, and the initializer expression
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
             foreach (var child in inner.EnumerateArray())
@@ -4624,29 +4627,36 @@ internal sealed partial class ClangAstParser
                     case DeprecatedAttrKind:
                         isDeprecated = true;
                         break;
-                    default:
-                        if (isConstexpr)
-                        {
-                            value ??= ExtractVariableLiteralValue(child);
-                        }
-
-                        break;
                 }
             }
         }
 
+        var value = GetExpressionChildren(node)
+            .Select(expression => ReadDeclaredValue(
+                expression,
+                specifiers.IsConstexpr || specifiers.IsConstinit,
+                specifiers.PlaceholderType != null,
+                MaxVariableLiteralLength))
+            .FirstOrDefault();
+
         // A variable a macro produces takes the comment above the macro use when clang attaches none
         return new CppVariable(
             name,
-            DeclareClosureTypeAuto(ReadType(node)),
+            specifiers.PlaceholderType ?? DeclareClosureTypeAuto(ReadType(node)),
             templateParams,
-            isConstexpr,
-            GetBoolProperty(node, "inline"),
+            specifiers.IsConstexpr,
+            specifiers.IsInline,
             GetStorageClass(node),
             value,
             isDeprecated,
             location,
-            doc ?? fallbackDoc ?? GetUseSiteDoc());
+            doc ?? fallbackDoc ?? GetUseSiteDoc())
+        {
+            IsConstinit = specifiers.IsConstinit,
+            IsThreadLocal = specifiers.IsThreadLocal,
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
+        };
     }
 
     /// <summary>
@@ -5261,20 +5271,20 @@ internal sealed partial class ClangAstParser
         var kind = GetKind(node);
         var isStatic = kind == "VarDecl" || GetStorageClass(node) == "static";
 
+        // The specifiers and a placeholder type as written; a static constexpr member is implicitly inline
+        var specifiers = ReadVariableSpecifiers(node, GetBoolProperty(node, "inline") && !GetBoolProperty(node, "constexpr"));
+
         // A static data member holding a lambda is declared auto, since its closure type has no name
-        var typeName = kind == "VarDecl" ? DeclareClosureTypeAuto(ReadType(node)) : ReadType(node);
+        var typeName = specifiers.PlaceholderType ??
+            (kind == "VarDecl" ? DeclareClosureTypeAuto(ReadType(node)) : ReadType(node));
 
         var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
-        var isConstexpr = GetBoolProperty(node, "constexpr");
         CppDocComment? doc = null;
-        string? value = null;
-
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
             foreach (var child in inner.EnumerateArray())
             {
-                var childKind = GetKind(child);
-                switch (childKind)
+                switch (GetKind(child))
                 {
                     case FullCommentKind:
                         doc = ParseFullComment(child);
@@ -5282,22 +5292,33 @@ internal sealed partial class ClangAstParser
                     case DeprecatedAttrKind:
                         isDeprecated = true;
                         break;
-                    default:
-                        // The remaining child is the initializer expression (when present) -
-                        // only attempt to extract a literal value for constexpr fields, since
-                        // non-constexpr initializers are not guaranteed to be compile-time constant
-                        if (isConstexpr)
-                        {
-                            value ??= ExtractConstexprFieldValue(child);
-                        }
-
-                        break;
                 }
             }
         }
 
+        // The initializer follows a bit-field's width; only constants and placeholder types show it
+        var expressions = GetExpressionChildren(node);
+        var initializer = GetBoolProperty(node, "isBitfield") ? expressions.Skip(1) : expressions;
+        var value = initializer
+            .Select(expression => ReadDeclaredValue(
+                expression,
+                specifiers.IsConstexpr || specifiers.IsConstinit,
+                specifiers.PlaceholderType != null,
+                int.MaxValue))
+            .FirstOrDefault();
+
         // A field a macro produces takes the comment above the macro use when clang attaches none
-        return new CppField(name, typeName, accessibility, isStatic, isDeprecated, null, doc ?? GetUseSiteDoc(), value);
+        return new CppField(name, typeName, accessibility, isStatic, isDeprecated, null, doc ?? GetUseSiteDoc(), value)
+        {
+            IsConstexpr = specifiers.IsConstexpr,
+            IsInline = specifiers.IsInline,
+            IsMutable = GetBoolProperty(node, "mutable"),
+            IsConstinit = specifiers.IsConstinit,
+            IsThreadLocal = specifiers.IsThreadLocal,
+            BitWidth = ReadBitWidth(node),
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
+        };
     }
 
     /// <summary>
@@ -5409,19 +5430,6 @@ internal sealed partial class ClangAstParser
     ///     their output is unchanged.
     /// </summary>
     private const int MaxVariableLiteralLength = 64;
-
-    /// <summary>
-    ///     Extracts the display value of a constexpr namespace-scope variable initializer: the simple
-    ///     literal recovered by <see cref="ExtractConstexprFieldValue"/>, omitted when it is longer than
-    ///     <see cref="MaxVariableLiteralLength"/> characters.
-    /// </summary>
-    /// <param name="node">The initializer expression node.</param>
-    /// <returns>The literal display text, or <see langword="null"/> when there is none or it is too long.</returns>
-    private static string? ExtractVariableLiteralValue(JsonElement node)
-    {
-        var value = ExtractConstexprFieldValue(node);
-        return value is { Length: > MaxVariableLiteralLength } ? null : value;
-    }
 
     /// <summary>
     ///     Extracts a display string for a <c>constexpr</c> field's initializer expression,
@@ -8338,6 +8346,8 @@ internal sealed partial class ClangAstParser
             Parameters = parameters,
             IsDeprecated = first.IsDeprecated || later.IsDeprecated,
             Doc = first.Doc ?? later.Doc,
+            Attributes = first.Attributes.Count > 0 ? first.Attributes : later.Attributes,
+            DeprecationMessage = first.DeprecationMessage ?? later.DeprecationMessage,
         };
     }
 
@@ -8362,9 +8372,13 @@ internal sealed partial class ClangAstParser
             StorageClass = signature.StorageClass,
             IsInline = signature.IsInline,
             IsConstexpr = signature.IsConstexpr,
+            IsConstinit = signature.IsConstinit,
+            IsThreadLocal = signature.IsThreadLocal,
             Value = first.Value ?? later.Value,
             IsDeprecated = first.IsDeprecated || later.IsDeprecated,
             Doc = first.Doc ?? later.Doc,
+            Attributes = first.Attributes.Count > 0 ? first.Attributes : later.Attributes,
+            DeprecationMessage = first.DeprecationMessage ?? later.DeprecationMessage,
         };
     }
 
@@ -8382,6 +8396,8 @@ internal sealed partial class ClangAstParser
             Values = first.Values.Count > 0 ? first.Values : later.Values,
             IsDeprecated = first.IsDeprecated || later.IsDeprecated,
             Doc = first.Doc ?? later.Doc,
+            Attributes = first.Attributes.Count > 0 ? first.Attributes : later.Attributes,
+            DeprecationMessage = first.DeprecationMessage ?? later.DeprecationMessage,
         };
 
     /// <summary>Merges a repeated <c>typedef</c> into the entry of its first documented declaration.</summary>
