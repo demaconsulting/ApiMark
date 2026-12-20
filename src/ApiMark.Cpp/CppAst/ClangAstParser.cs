@@ -6332,7 +6332,7 @@ internal sealed partial class ClangAstParser
         {
             var code = MarkdownEscaper.CodeSpan(words[0]);
             var label = string.Join(' ', words.Skip(1));
-            var reference = label.Length > 0 ? $"{MarkdownEscaper.Escape(label)} ({code})" : code;
+            var reference = label.Length > 0 ? $"{EscapeProseText(label)} ({code})" : code;
             target.Append(new CollectedText(reference, false, restLines[0].Length > 0 && char.IsWhiteSpace(restLines[0][0])));
         }
 
@@ -6367,7 +6367,7 @@ internal sealed partial class ClangAstParser
             }
 
             current ??= state.StartText();
-            current.Append(new CollectedText(MarkdownEscaper.Escape(content), char.IsWhiteSpace(lines[i][0]) || i > 0, true));
+            current.Append(new CollectedText(EscapeProseText(content), char.IsWhiteSpace(lines[i][0]) || i > 0, true));
         }
     }
 
@@ -6758,7 +6758,7 @@ internal sealed partial class ClangAstParser
 
         var text = new DocText();
         text.Append(CollectTextPiece(paragraph, preserveLists: false, skip));
-        state.Sections.Add((MarkdownEscaper.Escape(title), text));
+        state.Sections.Add((EscapeProseText(title), text));
         return text;
     }
 
@@ -7001,7 +7001,8 @@ internal sealed partial class ClangAstParser
 
         /// <summary>
         ///     Escapes a code span that is still open at the end of the text: CommonMark shows its backticks literally,
-        ///     so the text from the opening backticks on is escaped line by line like any other text.
+        ///     so the text from the opening backticks on is escaped like any other prose (see
+        ///     <see cref="EscapeProseText"/>).
         /// </summary>
         public void EscapeUnterminatedCodeSpan()
         {
@@ -7012,14 +7013,9 @@ internal sealed partial class ClangAstParser
 
             var raw = Builder.ToString(CodeSpanStart, Builder.Length - CodeSpanStart);
             Builder.Length = CodeSpanStart;
-            Builder.AppendJoin('\n', raw.Split('\n').Select(line => GetIndentText(line) + MarkdownEscaper.Escape(line.TrimStart())));
+            Builder.Append(EscapeProseText(raw));
             CodeFence = 0;
         }
-
-        /// <summary>Returns the leading whitespace of a line.</summary>
-        /// <param name="line">The line.</param>
-        /// <returns>The whitespace the line starts with.</returns>
-        private static string GetIndentText(string line) => line[..(line.Length - line.TrimStart().Length)];
 
         /// <summary>
         ///     Gets the stack of currently open HTML emphasis tag instances. Tags nested inside an open tag of the
@@ -7146,7 +7142,7 @@ internal sealed partial class ClangAstParser
 
         if (core.Length == 0)
         {
-            builder.Append(MarkdownEscaper.Escape(word));
+            builder.Append(EscapeProseText(word));
             return null;
         }
 
@@ -7166,7 +7162,7 @@ internal sealed partial class ClangAstParser
         // Keep trailing punctuation outside the markers; code goes through the shared code-span rule
         if (marker == null)
         {
-            builder.Append(MarkdownEscaper.Escape(word));
+            builder.Append(EscapeProseText(word));
         }
         else if (marker == "`")
         {
@@ -7174,7 +7170,7 @@ internal sealed partial class ClangAstParser
         }
         else
         {
-            builder.Append(marker).Append(MarkdownEscaper.Escape(core)).Append(marker).Append(MarkdownEscaper.Escape(trailing));
+            builder.Append(marker).Append(EscapeProseText(core)).Append(marker).Append(EscapeProseText(trailing));
         }
 
         return null;
@@ -7199,7 +7195,7 @@ internal sealed partial class ClangAstParser
             RefLabelRegex().Match(nextText) is { Success: true } match &&
             match.Groups[1].Value.Trim().Length > 0)
         {
-            builder.Append(MarkdownEscaper.Escape(match.Groups[1].Value.Trim())).Append(" (").Append(code).Append(')').Append(trailing);
+            builder.Append(EscapeProseText(match.Groups[1].Value.Trim())).Append(" (").Append(code).Append(')').Append(trailing);
             return nextText[match.Length..];
         }
 
@@ -7445,7 +7441,7 @@ internal sealed partial class ClangAstParser
                     {
                         // A heading tag is shown as written, so a comment cannot add a heading to the page
                         var tagText = isStart ? $"<{GetName(child)}>" : $"</{GetName(child)}>";
-                        builder.Append(state.InCode ? tagText : MarkdownEscaper.Escape(tagText));
+                        builder.Append(state.InCode ? tagText : EscapeProseText(tagText));
                     }
 
                     // A tag is not a line break: keep adjacent text concatenated as-is
@@ -7554,13 +7550,14 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Appends comment text, escaped so it renders as written (see <see cref="MarkdownEscaper.Escape"/>), except
-    ///     inside a code span, whose content is written as it is.
+    ///     Appends comment text with the characters HTML would misread escaped (see <see cref="EscapeProseText"/>),
+    ///     except inside a code span, whose content is written as it is.
     /// </summary>
     /// <remarks>
-    ///     Doc-comment prose is shown as written: <c>A angle &lt;T&gt; and a &lt; b &amp;&amp; c &gt; d</c> must not
-    ///     lose <c>&lt;T&gt;</c> to an HTML tag, and <c>*</c> or <c>_</c> must not start emphasis. Doxygen's own markup
-    ///     (<c>@b</c>, <c>@c</c>, HTML tags) is converted to Markdown separately. A Markdown code span (backticks) is
+    ///     Doxygen reads Markdown in comments by default (<c>MARKDOWN_SUPPORT</c>), so emphasis, links, inline code,
+    ///     and lists written in a comment pass through as Markdown; only <c>A angle &lt;T&gt; and a &lt; b</c> must not
+    ///     lose <c>&lt;T&gt;</c> to an HTML tag. Doxygen's own markup (<c>@b</c>, <c>@c</c>, HTML tags) is converted to
+    ///     Markdown separately. A Markdown code span (backticks) is
     ///     kept, because Doxygen renders it as code too: a run of backticks opens a span and the next run of the same
     ///     length closes it, also when clang splits the span over several text nodes (it splits text at <c>&lt;</c> and
     ///     <c>&amp;</c>), so the state is kept in <paramref name="state"/>. The content of an open <c>&lt;tt&gt;</c> or
@@ -7581,7 +7578,7 @@ internal sealed partial class ClangAstParser
             if (end > index)
             {
                 var segment = text[index..end];
-                builder.Append(state.InCode ? segment : MarkdownEscaper.Escape(segment));
+                builder.Append(state.InCode ? segment : EscapeProseText(segment));
             }
 
             if (tick < 0)
@@ -7612,35 +7609,65 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Removes the backslash escapes that <see cref="MarkdownEscaper.Escape"/> adds: a backslash before ASCII
-    ///     punctuation.
+    ///     Escapes doc-comment prose only where HTML would misread it: every <c>&lt;</c> and <c>&gt;</c>, and an
+    ///     <c>&amp;</c> before a letter or <c>#</c> that does not start an entity reference (<c>&amp;amp;</c>,
+    ///     <c>&amp;#169;</c>), so <c>A angle &lt;T&gt;</c> is not swallowed as an HTML tag.
     /// </summary>
     /// <remarks>
-    ///     Doc text is escaped when it is collected; a part of it that is later shown as code (the exception type of a
-    ///     <c>@throws</c> on clang 18, a see-also name) is unescaped first, so it is not escaped twice. Pure.
+    ///     Markdown written in a comment (emphasis, links, inline code, lists) passes through as written, because
+    ///     Doxygen supports it by default; <c>a &amp;&amp; b</c> stays as written. Heading syntax is escaped separately
+    ///     (see <see cref="EscapeHeadingSyntax"/>), and the pipes of table cells by the table writer. Pure.
     /// </remarks>
-    /// <param name="text">The escaped text.</param>
-    /// <returns>The text without the escapes.</returns>
-    internal static string UnescapeMarkdown(string text)
+    /// <param name="text">The prose.</param>
+    /// <returns>The prose with those characters escaped.</returns>
+    internal static string EscapeProseText(string text)
     {
-        if (!text.Contains('\\', StringComparison.Ordinal))
+        if (text.AsSpan().IndexOfAny('<', '>', '&') < 0)
         {
             return text;
         }
 
-        var builder = new StringBuilder(text.Length);
+        var builder = new StringBuilder(text.Length + 8);
         for (var i = 0; i < text.Length; i++)
         {
-            var escapes = text[i] == '\\' && i + 1 < text.Length && char.IsAscii(text[i + 1]) &&
-                (char.IsPunctuation(text[i + 1]) || char.IsSymbol(text[i + 1]));
-            if (!escapes)
+            var c = text[i];
+            var escapes = c is '<' or '>' ||
+                (c == '&' && i + 1 < text.Length && (char.IsAsciiLetter(text[i + 1]) || text[i + 1] == '#') &&
+                 !EntityReferenceRegex().IsMatch(text.AsSpan(i)));
+            if (escapes)
             {
-                builder.Append(text[i]);
+                builder.Append('\\');
             }
+
+            builder.Append(c);
         }
 
         return builder.ToString();
     }
+
+    /// <summary>Matches an HTML entity reference at the start of the text: <c>&amp;name;</c>, <c>&amp;#123;</c>, or <c>&amp;#x1F;</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^&(?:[A-Za-z][A-Za-z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});")]
+    private static partial Regex EntityReferenceRegex();
+
+    /// <summary>
+    ///     Removes the backslash escapes that <see cref="EscapeProseText"/> adds: a backslash before <c>&lt;</c>,
+    ///     <c>&gt;</c>, or <c>&amp;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Doc text is escaped when it is collected; a part of it that is later shown as code (the exception type of a
+    ///     <c>@throws</c> on clang 18, a see-also name) is unescaped first, so it is not escaped twice. Other backslashes
+    ///     are Markdown the author wrote and stay. Pure.
+    /// </remarks>
+    /// <param name="text">The escaped text.</param>
+    /// <returns>The text without the escapes.</returns>
+    internal static string UnescapeMarkdown(string text) =>
+        text.Contains('\\', StringComparison.Ordinal) ? ProseEscapeRegex().Replace(text, "$1") : text;
+
+    /// <summary>Matches a backslash escape that <see cref="EscapeProseText"/> adds, capturing the escaped character.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"\\([<>&])")]
+    private static partial Regex ProseEscapeRegex();
 
     /// <summary>
     ///     Escapes the Markdown heading syntax in doc-comment prose so a comment cannot add a heading to the page: a

@@ -165,8 +165,8 @@ supplies non-null values).
     and `operator,` therefore stay in their name. When the whole text reads as such names, each trimmed name is
     written through `MarkdownEscaper.CodeSpan`, joined by `, `; otherwise the text is the doc Markdown it is
     (`a < b`, `see f()`, `operator bool is used`). The reader is linear in the text length.
-  - Doc text is already escaped by the parser (outside code spans) and written as it is; code-derived text goes
-    through `MarkdownEscaper`. A see-also text is read as names after `ClangAstParser.UnescapeMarkdown`, so an
+  - Doc text is Markdown (HTML-significant characters escaped by the parser) and written as it is; code-derived text
+    goes through `MarkdownEscaper`. A see-also text is read as names after `ClangAstParser.UnescapeMarkdown`, so an
     escaped `std::vector\<int\>` is still the name `std::vector<int>`.
 - **CppDocLayout** (internal record): `SectionHeadingLevel` and `RenderType` (positional), and the init
   properties `TemplateParams`, `Function`, `WritePlaceholder` (default `true`; `false` for a namespace), and

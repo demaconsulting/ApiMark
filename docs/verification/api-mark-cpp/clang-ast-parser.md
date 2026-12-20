@@ -902,10 +902,12 @@ escaped), and that an unclosed `\link` ends at its line. Tested by
 `ClangAstParser_Parse_LinkCommand_RendersTextAndTarget`.
 
 **Escaped doc text**: Verifies `A angle \<T\> and a \< b && c \> d.`, that backtick code spans (also ones clang splits
-at `<` and `&`) are kept while `*care*` is escaped and `@b bold` still converts, that an unterminated span is escaped,
-that list markers are kept with escaped item text, that the clang 18 `@throws` name is not escaped, that a `@par`
-title is escaped, and that a see-also text is escaped. Tested by `ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans`,
-`ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis` (`Plain \*\*raw\*\* text.`), and
+at `<` and `&`), `*care*`, a Markdown link, `_this_`, `&amp;`, and list markers pass through while `@b bold` still
+converts, that a stray `&b` and an unterminated span are escaped, that the clang 18 `@throws` name is not escaped, and
+that a see-also text has its `<` escaped. `EscapeProseText` escapes only `<`, `>`, and an `&` that starts no entity
+reference, and `UnescapeMarkdown` reverses only those escapes. Tested by
+`ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans`, `ClangAstParser_EscapeProseText_HtmlSignificantOnly_Escaped`,
+`ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis` (`Plain **raw** text.`), and
 `ClangAstParser_Parse_SeeAlsoTemplateAndOperatorNames_KeepsTextAsWritten`.
 
 **Heading syntax escaped**: Verifies that a paragraph starting with `#` and a raw `<h2>` tag are escaped while `<h3>`

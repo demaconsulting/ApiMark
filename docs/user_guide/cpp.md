@@ -447,11 +447,12 @@ A `@see` or `@sa` text that is a comma-separated list of C++ names is written as
 names, template names such as `std::vector<int>`, and operator names such as `operator<<`, `operator()`, and
 `operator bool`, with or without a parameter list. Any other text is written as you wrote it.
 
-Doc-comment text is shown as you wrote it: characters that Markdown would read as markup are escaped, so
-`A angle <T> and a < b && c > d` keeps its `<T>`, and `**bold**` or `[text](url)` written in a comment are shown
-literally (use the Doxygen markup below to format text). Text in backticks (`` `std::vector<int> &v` ``) is kept as a
-code span. A line that starts with `#` and a raw HTML heading tag such as `<h2>` are shown as text, so a comment
-cannot add a heading to the page.
+Markdown in comments is passed through, as Doxygen supports it by default: emphasis (`**bold**`, `*em*`), links
+(`[text](url)`), inline code (`` `std::vector<int> &v` ``), and lists render as Markdown. Only the characters HTML
+would misread are escaped outside code: `<`, `>`, and an `&` that does not start an entity reference, so
+`A angle <T> and a < b && c > d` keeps its `<T>` (raw HTML tags other than the Doxygen ones listed below are shown as
+text). A line that starts with `#` and a raw HTML heading tag such as `<h2>` are shown as text too, so a comment cannot
+add a heading to the page.
 
 clang reads `\link` as a block that runs to the end of the comment, so everything after the link (the rest of the
 text, and commands such as `@param` written after it) is shown as plain text, in the text the link is in and in
@@ -613,8 +614,8 @@ texts, and table cells: `int* operator*(int* b)` is written as `operator\*(int \
 `std::vector<int>` as `std::vector\<int\>`, so the asterisk does not start emphasis and the angle
 brackets do not disappear as an HTML tag. An underscore inside a word (`set_value`) stays as written.
 A pipe is escaped only inside tables, so the heading of `operator|` reads `operator|(Flags, Flags)`.
-Using-declarations are shown as code spans. Doc-comment text is escaped the same way outside code
-spans, so it reads as you wrote it (see *Doc Comments*).
+Using-declarations are shown as code spans. Doc-comment text is Markdown and is passed through, with
+only the characters HTML would misread escaped (see *Doc Comments*).
 
 The escapes do not change heading anchors: the anchor is the GitHub slug of the rendered heading,
 which is the slug of the name as declared, so `operator\*(int \*)` and `operator*(int *)` give the

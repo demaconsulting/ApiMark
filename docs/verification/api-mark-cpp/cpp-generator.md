@@ -205,8 +205,8 @@ mask = 0x10;`, and `inline constexpr double e = 2.71828;`. Tested by
 `CppGenerator_Generate_LiteralValues_ShownAsWritten`.
 
 **Escaped doc text in both formats**: Verifies that `copy_values` shows `a angle \<T\> and a \< b && c \> d`, the code
-span `` `std::vector<int> &v` ``, `\*many\*`, `\# Not a heading`, and `\<h2\>Raw\</h2\>`, with no heading added, on its
-page and in the single file. Tested by `CppGenerator_Generate_DocText_EscapedInBothFormats`.
+span `` `std::vector<int> &v` ``, the emphasis `*many*`, `\# Not a heading`, and `\<h2\>Raw\</h2\>`, with no heading
+added, on its page and in the single file. Tested by `CppGenerator_Generate_DocText_EscapedInBothFormats`.
 
 **Several code blocks in both formats**: Verifies both examples of `copy_values` in order (`cpp`, then `py`). Tested by
 `CppGenerator_Generate_SeveralCodeBlocks_AllShown`.

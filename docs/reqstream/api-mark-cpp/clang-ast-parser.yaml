@@ -258,18 +258,21 @@ sections:
               - ClangAstParser_Parse_LinkCommand_RendersTextAndTarget
           - id: ApiMarkCpp-ClangAstParser-EscapeDocCommentText
             title: >-
-              ClangAstParser shall escape doc-comment prose with MarkdownEscaper so it renders as written, except
-              inside a backtick code span (also one clang splits into several text nodes) and an HTML tt or code tag,
-              while converting Doxygen inline markup, keep Markdown list markers, and escape the heading syntax of
-              prose (a # that starts a line and raw HTML h1 to h6 tags) but never inside code.
+              ClangAstParser shall escape in doc-comment prose only the characters HTML would misread (<, >, and an &
+              that does not start an entity reference), never inside a backtick code span (also one clang splits into
+              several text nodes) or an HTML tt or code tag, shall pass Markdown written in the comment (emphasis,
+              links, inline code, lists) through as written while converting Doxygen inline markup, and shall escape
+              the heading syntax of prose (a # that starts a line and raw HTML h1 to h6 tags) but never inside code.
             justification: |
-              Comment text such as A angle <T> and a < b && c > d is not Markdown; written raw, <T> is swallowed as
-              an HTML tag and * or _ starts emphasis. Code spans are code in Doxygen too, so they are kept. A heading
-              in a comment would add a heading the page does not expect, whose anchor can collide with another.
+              Written raw, <T> in A angle <T> and a < b && c > d is swallowed as an HTML tag. Doxygen supports
+              Markdown in comments by default, so real headers rely on emphasis, links, and inline code, which must
+              not be escaped. A heading in a comment would add a heading the page does not expect, whose anchor can
+              collide with another.
             tests:
               - ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans
               - ClangAstParser_Parse_DocText_HeadingSyntaxEscaped
               - ClangAstParser_EscapeHeadingSyntax_ProseOnly_EscapesHeadings
+              - ClangAstParser_EscapeProseText_HtmlSignificantOnly_Escaped
               - ClangAstParser_Parse_SeeAlsoTemplateAndOperatorNames_KeepsTextAsWritten
               - ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis
           - id: ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey

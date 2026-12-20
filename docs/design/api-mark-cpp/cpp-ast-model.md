@@ -67,8 +67,8 @@ The members of the larger model types are:
   constraint after the declarator), both as written on one line without the `requires` keyword.
 - `CppDocComment`: `Examples` (init property, default empty), one `CppCodeExample` (`Code`, `Language`) per `@code`
   block in source order; `CppParamDoc`: `Direction` (init property, default `null`), the direction written on
-  `@param[in]`, `@param[out]`, or `@param[in,out]` (`in`, `out`, `in,out`). The doc text is escaped Markdown outside
-  code spans.
+  `@param[in]`, `@param[out]`, or `@param[in,out]` (`in`, `out`, `in,out`). The doc text is Markdown with `<`, `>`, and
+  a stray `&` escaped outside code spans.
 - `CppFunction`, `CppField`, `CppVariable`, `CppClass`, and `CppEnum`: also `Attributes` (init property, default
   empty), the standard attributes without brackets in source order (`nodiscard`, `nodiscard("why")`, `noreturn`,
   `deprecated("msg")`, `maybe_unused`, `no_unique_address`), and `DeprecationMessage` (init property, default `null`),

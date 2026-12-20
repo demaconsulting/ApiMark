@@ -338,7 +338,7 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that text clang splits into several text nodes within one source line (at <c>&lt;</c> and
-    ///     <c>&amp;</c>) is joined as written (and escaped for Markdown): in the summary, in a details list item (which
+    ///     <c>&amp;</c>) is joined as written (with HTML-significant characters escaped): in the summary, in a details list item (which
     ///     does not end the list), and in see-also references naming templates and operators.
     /// </summary>
     /// <remarks>
@@ -933,7 +933,7 @@ public partial class ClangAstParserTests
         Assert.Equal("A *result*.", doc.Returns);
         var plain = docs["Plain"];
         Assert.NotNull(plain);
-        Assert.Equal("Plain \\*\\*raw\\*\\* text.", plain.Summary);
+        Assert.Equal("Plain **raw** text.", plain.Summary);
         Assert.Equal("Details with unclosed bold", plain.Details);
     }
 
@@ -1110,6 +1110,21 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="ClangAstParser.EscapeProseText"/> escapes only <c>&lt;</c>, <c>&gt;</c>, and an
+    ///     <c>&amp;</c> that could start an entity reference but does not, leaving Markdown and entity references as
+    ///     written, and that <see cref="ClangAstParser.UnescapeMarkdown"/> reverses exactly those escapes.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_EscapeProseText_HtmlSignificantOnly_Escaped()
+    {
+        // Act / Assert
+        Assert.Equal("a \\< b && c \\> d", ClangAstParser.EscapeProseText("a < b && c > d"));
+        Assert.Equal("x &amp; y &#169; &#x1F; \\&b & c", ClangAstParser.EscapeProseText("x &amp; y &#169; &#x1F; &b & c"));
+        Assert.Equal("**b** [t](u) `c` _e_ | p \\*", ClangAstParser.EscapeProseText("**b** [t](u) `c` _e_ | p \\*"));
+        Assert.Equal("std::vector<int> \\* &b", ClangAstParser.UnescapeMarkdown("std::vector\\<int\\> \\* \\&b"));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="ClangAstParser.EscapeHeadingSyntax"/> escapes a leading <c>#</c> and raw HTML
     ///     heading tags in prose, but not inside a code span (also one that spans lines) or a fenced code block, and
     ///     leaves already escaped text alone.
@@ -1157,9 +1172,10 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
-    ///     Validates that doc-comment prose is escaped so it renders as written, while backtick code spans (also one
-    ///     clang splits at <c>&lt;</c> and <c>&amp;</c>) are kept as written, an unterminated span is escaped, inline
-    ///     markup is still converted, and Markdown list markers are kept.
+    ///     Validates that only the characters HTML would misread are escaped in doc-comment prose (<c>&lt;</c>,
+    ///     <c>&gt;</c>, an <c>&amp;</c> that starts no entity reference), that Markdown written in a comment (emphasis,
+    ///     links, list markers) passes through, that backtick code spans (also one clang splits at <c>&lt;</c> and
+    ///     <c>&amp;</c>) are kept as written, that an unterminated span is escaped, and that inline markup is converted.
     /// </summary>
     [Fact]
     public void ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans()
@@ -1177,6 +1193,9 @@ public partial class ClangAstParserTests
 
             /// @brief Use `std::vector<int> &v` or `a && b` with *care* and @b bold.
             void Spans();
+
+            /// @brief See [the docs](https://example.com/d) and _this_, x &amp; y, a &b.
+            void Markdown();
 
             /// @brief An `unterminated <span>.
             void Unterminated();
@@ -1201,11 +1220,13 @@ public partial class ClangAstParserTests
 
         // Assert
         Assert.Equal("A angle \\<T\\> and a \\< b && c \\> d.", docs["Angles"]!.Summary);
-        Assert.Equal("Use `std::vector<int> &v` or `a && b` with \\*care\\* and **bold**.", docs["Spans"]!.Summary);
-        Assert.Equal("An \\`unterminated \\<span\\>.", docs["Unterminated"]!.Summary);
-        Assert.Equal("Details:\n\n- item_one \\<x\\>\n* item \\[two\\]", docs["Lists"]!.Details);
+        Assert.Equal("Use `std::vector<int> &v` or `a && b` with *care* and **bold**.", docs["Spans"]!.Summary);
+        Assert.StartsWith("See [the docs](https://example.com/d) and _this_, x ", docs["Markdown"]!.Summary, StringComparison.Ordinal);
+        Assert.EndsWith(" y, a \\&b.", docs["Markdown"]!.Summary, StringComparison.Ordinal);
+        Assert.Equal("An `unterminated \\<span\\>.", docs["Unterminated"]!.Summary);
+        Assert.Equal("Details:\n\n- item_one \\<x\\>\n* item [two]", docs["Lists"]!.Details);
         Assert.Equal("std::out_of_range", Assert.Single(docs["Throws"]!.Exceptions).Name);
-        Assert.Equal("Title \\[x\\]", Assert.Single(docs["Throws"]!.Sections).Label);
+        Assert.Equal("Title [x]", Assert.Single(docs["Throws"]!.Sections).Label);
         Assert.Equal("std::vector\\<int\\>", Assert.Single(docs["Throws"]!.SeeAlso));
     }
 

@@ -914,20 +914,22 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   so `std::vector<int>`, `operator<<`, and `const Widget&` keep their spelling. Inserted code spans and links are
   Markdown and written as they are.
 - **Escaping (AppendCommentText, CommentTextState.CodeFence / InCode / EscapeUnterminatedCodeSpan)** — comment
-  prose is not Markdown-safe (`A angle <T> and a < b && c > d` loses `<T>` to an HTML tag, `*` starts emphasis),
-  so every piece of raw comment text is escaped with `MarkdownEscaper.Escape` as it is appended: the text of
+  prose is Markdown, which Doxygen supports by default, but `A angle <T> and a < b && c > d` would lose `<T>` to an
+  HTML tag, so every piece of raw comment text goes through `EscapeProseText` as it is appended, which escapes only
+  `<`, `>`, and an `&` before a letter or `#` that starts no entity reference (`EntityReferenceRegex`): the text of
   `TextComment` nodes (a list item keeps its marker, `AppendListItem`), the words of `@b`/`@em` and unknown inline
   commands, `@ref` labels, `@par` titles, and `\link` text. A Markdown code span is kept, because Doxygen renders it
   as code too: a backtick run opens a span and the next run of the same length closes it, tracked in
   `CommentTextState.CodeFence` across the text nodes clang splits at `<` and `&`; inside it text is written as it
   is, an HTML tag is written as the tag, and an inline command as `@name args`. The content of an open `<tt>` or
   `<code>` tag is not escaped either (`InCode`), because the end tag makes it a code span. A span still open at
-  the end of the piece is escaped from its backticks on, line by line (CommonMark shows the backticks literally).
+  the end of the piece is escaped from its backticks on (CommonMark shows the backticks literally).
   A raw HTML heading tag (`<h1>` to `<h6>`) is written escaped, as text. A part that is later shown as code (the
   exception type clang 18 gives as the first word of a `@throws` text, a see-also name) is unescaped first
-  (`UnescapeMarkdown`, which removes a backslash before ASCII punctuation, the inverse of `Escape` on one line).
-  **Design decision**: Markdown written in a comment (`**bold**`, `[t](u)`) is shown literally; Doxygen's own
-  markup is the way to format a comment.
+  (`UnescapeMarkdown`, which removes exactly those escapes, `\<`, `\>`, and `\&`).
+  **Design decision**: Markdown written in a comment (`**bold**`, `[t](u)`, `` `code` ``, lists) passes through as
+  written, because real headers rely on Doxygen's Markdown support; only what HTML would misread is escaped, and the
+  pipes of table cells are escaped by the table writer.
 - **EscapeHeadingSyntax** — applied to every collected text (`DocText.Text`): a `#` that starts a line (after at
   most three spaces) and the `<` of a raw HTML heading tag (`<h1>` to `<h6>`, start or end, not already escaped)
   get a backslash, so a comment cannot add a heading whose anchor collides with the page's own; never inside a

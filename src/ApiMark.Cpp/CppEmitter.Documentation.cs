@@ -51,7 +51,7 @@ internal sealed partial class CppEmitter
     ///         <c>**See also:**</c> line.
     ///     </para>
     ///     <para>
-    ///         Doc text is Markdown, already escaped by the parser outside code spans, and is written as it is; a
+    ///         Doc text is Markdown, with HTML-significant characters escaped by the parser, written as it is; a
     ///         parameters table gets a Direction column when a <c>@param</c> entry has a direction. Code-derived
     ///         text goes through <see cref="MarkdownEscaper"/>: parameter names and return values are escaped,
     ///         types (parameter, return, and exception types) go through <see cref="CppDocLayout.RenderType"/>, and

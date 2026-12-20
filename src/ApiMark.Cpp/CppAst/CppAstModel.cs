@@ -65,8 +65,8 @@ public record CppDocSection(string Label, string Text);
 ///     and embedded newlines have been collapsed to single spaces where appropriate.
 ///     <see langword="null"/> means no documentation was found for that slot, and an empty
 ///     list means no entry of that kind was found. Text is Markdown: inline markup of the
-///     comment (emphasis, code, links, references, formulas) is already converted, and the prose is escaped
-///     outside code spans so it renders as written, without heading syntax.
+///     comment (emphasis, code, links, references, formulas) is already converted, Markdown written in the comment is
+///     kept, and outside code only <c>&lt;</c>, <c>&gt;</c>, a stray <c>&amp;</c>, and heading syntax are escaped.
 /// </remarks>
 /// <param name="Summary">
 ///     The brief description from <c>@brief</c>, or the first plain paragraph when

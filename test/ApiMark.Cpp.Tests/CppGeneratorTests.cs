@@ -4309,9 +4309,9 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
-    ///     Validates that doc-comment prose is escaped in both formats (<c>\&lt;T\&gt;</c>, <c>\*many\*</c>), that a
-    ///     backtick code span is kept as written, and that a leading <c>#</c> and a raw HTML heading tag do not make a
-    ///     heading.
+    ///     Validates that doc-comment prose escapes only what HTML would misread in both formats (<c>\&lt;T\&gt;</c>),
+    ///     that Markdown emphasis (<c>*many*</c>) and a backtick code span pass through, and that a leading <c>#</c> and
+    ///     a raw HTML heading tag do not make a heading.
     /// </summary>
     [Fact]
     public void CppGenerator_Generate_DocText_EscapedInBothFormats()
@@ -4320,7 +4320,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         string[] expected =
         [
             "Copies values; a angle \\<T\\> and a \\< b && c \\> d.",
-            "Use `std::vector<int> &v` for \\*many\\* values.\n\n\\# Not a heading\n\n\\<h2\\>Raw\\</h2\\> heading tag.\n\nOr in Python:",
+            "Use `std::vector<int> &v` for *many* values.\n\n\\# Not a heading\n\n\\<h2\\>Raw\\</h2\\> heading tag.\n\nOr in Python:",
         ];
 
         // Act
