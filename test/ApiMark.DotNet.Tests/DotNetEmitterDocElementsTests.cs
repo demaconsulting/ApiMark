@@ -492,4 +492,101 @@ public class DotNetEmitterDocElementsTests
         Assert.Contains(Expected, single);
         Assert.DoesNotContain("A three-dimensional point.", gradual);
     }
+
+    /// <summary>
+    ///     Validates the signal <see cref="DotNetEmitter.IsRecordPrimaryConstructor"/> relies on: the compiler
+    ///     marks the <c>Deconstruct</c> it synthesizes for a positional record — base and derived record
+    ///     classes, generic records, and readonly and mutable record structs — with
+    ///     <c>CompilerGeneratedAttribute</c>, its <c>out</c> parameters match the primary constructor's, and the
+    ///     constructor is recognized as primary.
+    /// </summary>
+    /// <param name="typeName">The full metadata name of the positional record.</param>
+    [Theory]
+    [InlineData("ApiMark.DotNet.Fixtures.DocElements.DocPoint")]
+    [InlineData("ApiMark.DotNet.Fixtures.DocElements.DocPoint3")]
+    [InlineData("ApiMark.DotNet.Fixtures.Listing.ListedPoint")]
+    [InlineData("ApiMark.DotNet.Fixtures.Listing.ListedPoint3")]
+    [InlineData("ApiMark.DotNet.Fixtures.Listing.ListedPair`1")]
+    [InlineData("ApiMark.DotNet.Fixtures.Listing.ListedValue")]
+    [InlineData("ApiMark.DotNet.Fixtures.Listing.ListedMutable")]
+    [InlineData("ApiMark.DotNet.Fixtures.RecordConstructors.Base")]
+    public void DotNetEmitter_IsRecordPrimaryConstructor_PositionalRecord_MatchesCompilerGeneratedDeconstruct(string typeName)
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var type = assembly.MainModule.GetType(typeName);
+        var deconstruct = type.Methods.Single(m => m.Name == "Deconstruct");
+        var ctor = type.Methods.Single(m =>
+            m.Name == DotNetEmitter.ConstructorMethodName && !m.IsStatic &&
+            m.Parameters.Select(p => p.Name).SequenceEqual(deconstruct.Parameters.Select(p => p.Name)));
+
+        // Act
+        var isPrimary = DotNetEmitter.IsRecordPrimaryConstructor(ctor);
+
+        // Assert
+        Assert.True(DotNetEmitter.IsCompilerGenerated(deconstruct));
+        Assert.All(deconstruct.Parameters, p => Assert.True(p.IsOut));
+        Assert.True(isPrimary);
+    }
+
+    /// <summary>
+    ///     Validates that a hand-written <c>Deconstruct</c> carries no <c>CompilerGeneratedAttribute</c> and so
+    ///     never marks a constructor as primary, while the record's synthesized one still does.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_IsRecordPrimaryConstructor_HandWrittenDeconstruct_IsNotCompilerGenerated()
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var type = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.Listing.HandWrittenRecord");
+        var handWritten = type.Methods.Single(m => m.Name == "Deconstruct" && m.Parameters.Count == 2);
+        var synthesized = type.Methods.Single(m => m.Name == "Deconstruct" && m.Parameters.Count == 1);
+        var ctor = type.Methods.Single(m =>
+            m.Name == DotNetEmitter.ConstructorMethodName && m.Parameters.Count == 1 &&
+            m.Parameters[0].ParameterType.FullName == "System.Int32");
+
+        // Act
+        var isPrimary = DotNetEmitter.IsRecordPrimaryConstructor(ctor);
+
+        // Assert
+        Assert.False(DotNetEmitter.IsCompilerGenerated(handWritten));
+        Assert.True(DotNetEmitter.IsCompilerGenerated(synthesized));
+        Assert.True(isPrimary);
+    }
+
+    /// <summary>
+    ///     Validates that the hand-written constructor of a non-positional record derived from a positional
+    ///     one is not a primary constructor, although its parameter names match inherited properties and an
+    ///     inherited synthesized <c>Deconstruct</c> matches it, and keeps its own summary even when that text
+    ///     equals the type summary; the other non-primary constructors of records are not recognized either.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_GetMemberSummary_NonPositionalDerivedRecordConstructor_KeepsOwnSummary()
+    {
+        // Arrange
+        using var assembly = LoadFixture();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var derived = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.RecordConstructors.Derived");
+        var ctor = derived.Methods.Single(m => m.Name == DotNetEmitter.ConstructorMethodName && m.Parameters.Count == 1 &&
+                                               m.Parameters[0].Name == "X");
+        var explicitCtor = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.RecordWithExplicitConstructor").Methods
+            .Single(m => m.Name == DotNetEmitter.ConstructorMethodName && m.Parameters.Count == 1 && m.Parameters[0].Name == "value");
+        var extraCtor = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.RecordWithExtraConstructor").Methods
+            .Single(m => m.Name == DotNetEmitter.ConstructorMethodName && m.Parameters.Count == 1 && m.Parameters[0].Name == "id");
+
+        // Act
+        var isPrimary = DotNetEmitter.IsRecordPrimaryConstructor(ctor);
+        var summary = DotNetEmitter.GetMemberSummary(ctor, xmlDocs, null, multiLine: false);
+        var gradual = Gradual.Value.Writers["ApiMark.DotNet.Fixtures/RecordConstructors/Derived/Derived"].Operations
+            .OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+
+        // Assert
+        Assert.DoesNotContain(derived.Methods, m => m.Name == "Deconstruct");
+        Assert.False(isPrimary);
+        Assert.Equal("Own summary.", summary);
+        Assert.Contains("Own summary.", gradual);
+        Assert.DoesNotContain("Initializes a new instance of the `Derived` record.", gradual);
+        Assert.False(DotNetEmitter.IsRecordPrimaryConstructor(explicitCtor));
+        Assert.False(DotNetEmitter.IsRecordPrimaryConstructor(extraCtor));
+    }
 }

@@ -852,11 +852,19 @@ an unresolved group, rendered as a note that names `--reference-paths`. The rows
 emitters as an "Inherited Members" section; they never enter `MemberPageIndex`, `CrefLinkIndices`, or
 documentation coverage, and the declaring type's link never adds to the External Types table.
 
-`IsRecordPrimaryConstructor` identifies a record's parameterized, non-copy constructor whose parameters all
-match properties or fields (compared ignoring case) of the record or of a base type (private
-`DeclaresPositionalMember`, which walks the resolvable base chain), so the primary constructor of a derived
-positional record (`Point3(int X, int Y, int Z) : Point(X, Y)`), whose `X` and `Y` are the base record's
-properties, qualifies; `GetMemberSummary` replaces its summary, when identical to the type summary, with
+`IsRecordPrimaryConstructor` identifies a record's parameterized instance constructor by the `Deconstruct` the
+compiler synthesizes for every positional record: the record must itself declare (not inherit) an instance
+`Deconstruct` carrying `CompilerGeneratedAttribute` whose parameters are all `out` and match the constructor's
+parameters in count, order, name, and type (private `IsPositionalDeconstructOf`; an `in` constructor parameter is
+compared by its element type). The compiler marks this method for record classes and record structs, base and
+derived alike, so the primary constructor of a derived positional record (`Point3(int X, int Y, int Z) : Point(X, Y)`)
+qualifies. A hand-written constructor of a non-positional record derived from a positional one
+(`record Derived : Base { public Derived(int X) : base(X) { } }`) does not, although its parameter names match
+inherited properties, because `Derived` declares no `Deconstruct` of its own; a hand-written `Deconstruct` carries no
+`CompilerGeneratedAttribute`, and the copy constructor has no matching `Deconstruct`. A positional record whose
+author declares the exact `Deconstruct` the compiler would synthesize gets none synthesized, so its primary
+constructor is not recognized and keeps the copied summary. `GetMemberSummary` replaces the summary of a
+recognized primary constructor, when identical to the type summary, with
 "Initializes a new instance of the `{Type}` record." (`record struct` for structs). Other constructor
 summaries are kept. When a member has no summary of its own and `IsImplicitDefaultConstructor` is `true`,
 `GetMemberSummary` returns "Initializes a new instance of the `{Type}` class with default values." (`record`

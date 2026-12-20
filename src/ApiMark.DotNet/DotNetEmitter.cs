@@ -1988,11 +1988,24 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns <see langword="true"/> when <paramref name="method"/> is the positional (primary)
-    ///     constructor of a record: a parameterized instance constructor whose parameters all map
-    ///     to same-named properties or fields of the record or of a base type (a derived positional
-    ///     record passes inherited positional parameters to its base record), excluding the
-    ///     synthesized copy constructor.
+    ///     constructor of a record: a parameterized instance constructor of a record that itself
+    ///     declares a compiler-generated <c>Deconstruct</c> matching the constructor's parameters.
     /// </summary>
+    /// <remarks>
+    ///     For every positional record (record class or record struct, derived or not) the compiler
+    ///     synthesizes an instance <c>Deconstruct</c> carrying <c>CompilerGeneratedAttribute</c>, with
+    ///     one <c>out</c> parameter per positional parameter, in order, with the same name and type.
+    ///     That method is the signal: the constructor qualifies only when the record declares (not
+    ///     inherits) such a <c>Deconstruct</c> whose parameters match the constructor's by name and
+    ///     type. A hand-written constructor of a non-positional record derived from a positional one
+    ///     (<c>record Derived : Base { public Derived(int X) : base(X) { } }</c>) does not qualify, even
+    ///     though its parameter names match inherited properties, because <c>Derived</c> declares no
+    ///     <c>Deconstruct</c> of its own; neither does a hand-written <c>Deconstruct</c>, which carries
+    ///     no <c>CompilerGeneratedAttribute</c>, nor the synthesized copy constructor. A positional
+    ///     record whose author declares the <c>Deconstruct</c> the compiler would synthesize gets none
+    ///     synthesized, so its primary constructor is not recognized and keeps its copied summary.
+    ///     Reads only metadata; thread-safe.
+    /// </remarks>
     /// <param name="method">The method to test.</param>
     /// <returns><see langword="true"/> for a record primary constructor.</returns>
     internal static bool IsRecordPrimaryConstructor(MethodDefinition method)
@@ -2003,30 +2016,39 @@ internal sealed class DotNetEmitter : IApiEmitter
             return false;
         }
 
-        // The compiler-synthesized copy constructor takes the record itself
-        if (method.Parameters.Count == 1 && method.Parameters[0].ParameterType.GetElementType().FullName == type.FullName)
-        {
-            return false;
-        }
-
-        return method.Parameters.All(p => DeclaresPositionalMember(type, p.Name));
+        return type.Methods.Any(deconstruct => IsPositionalDeconstructOf(deconstruct, method));
     }
 
     /// <summary>
-    ///     Determines whether <paramref name="type"/> or one of its base types declares a property or
-    ///     field that a positional parameter named <paramref name="name"/> can map to.
+    ///     Determines whether <paramref name="deconstruct"/> is the compiler-synthesized positional
+    ///     <c>Deconstruct</c> of a record whose positional parameters are those of
+    ///     <paramref name="constructor"/>.
     /// </summary>
-    /// <remarks>
-    ///     A base type that cannot be resolved ends the search with <see langword="false"/>.
-    /// </remarks>
-    /// <param name="type">The type to search first, or <see langword="null"/> to end the search.</param>
-    /// <param name="name">The positional parameter name, compared ignoring case.</param>
-    /// <returns><see langword="true"/> when a matching property or field exists.</returns>
-    private static bool DeclaresPositionalMember(TypeDefinition? type, string name) =>
-        type != null &&
-        (type.Properties.Any(prop => string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase)) ||
-         type.Fields.Any(field => string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase)) ||
-         DeclaresPositionalMember(type.BaseType is { } baseRef ? TryResolve(baseRef) : null, name));
+    /// <param name="deconstruct">The candidate method, declared by the record itself.</param>
+    /// <param name="constructor">The constructor whose parameters must match, in order.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the candidate is a compiler-generated instance <c>Deconstruct</c> whose
+    ///     parameters are all <c>out</c> and match the constructor's parameters in count, order, name, and type.
+    /// </returns>
+    private static bool IsPositionalDeconstructOf(MethodDefinition deconstruct, MethodDefinition constructor) =>
+        deconstruct.Name == "Deconstruct" &&
+        !deconstruct.IsStatic &&
+        IsCompilerGenerated(deconstruct) &&
+        deconstruct.Parameters.Count == constructor.Parameters.Count &&
+        deconstruct.Parameters.Zip(constructor.Parameters).All(pair =>
+            pair.First.IsOut &&
+            pair.First.ParameterType is ByReferenceType byRef &&
+            pair.First.Name == pair.Second.Name &&
+            byRef.ElementType.FullName == StripByReference(pair.Second.ParameterType).FullName);
+
+    /// <summary>
+    ///     Returns the element type of a by-reference type (an <c>in</c> positional parameter), or the
+    ///     type itself otherwise.
+    /// </summary>
+    /// <param name="type">The parameter type.</param>
+    /// <returns>The type without its by-reference wrapper.</returns>
+    private static TypeReference StripByReference(TypeReference type) =>
+        type is ByReferenceType byRef ? byRef.ElementType : type;
 
     /// <summary>The record members the C# compiler synthesizes that the documentation lists.</summary>
     private enum ListedRecordMember

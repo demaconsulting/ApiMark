@@ -179,7 +179,9 @@ base type's assembly cannot be resolved, a note says so; supply the assembly wit
 The primary constructor of a positional `record` or `record struct`, including a derived record whose positional
 parameters are partly passed on to its base record (`record Point3(int X, int Y, int Z) : Point(X, Y)`), is described as
 "Initializes a new instance of the `Type` record." ("`Type` record struct." for a record struct) instead of repeating
-the type summary the compiler copies onto it; explicitly documented constructors keep their own text.
+the type summary the compiler copies onto it; explicitly documented constructors keep their own text. A constructor
+you write yourself is never treated as a primary constructor, even in a record derived from a positional record whose
+parameter names it reuses (`record Derived : Base { public Derived(int X) : base(X) { } }`).
 
 A record also lists the members the compiler adds to it that you call in C#: the `Deconstruct` method of a positional
 record, the `Equals` method that takes the record itself, and the `==` and `!=` operators (on the operators page).

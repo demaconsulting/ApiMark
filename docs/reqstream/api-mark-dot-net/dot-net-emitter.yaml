@@ -387,15 +387,21 @@ sections:
             title: DotNetEmitter shall replace the compiler-copied type summary on a record's primary constructor with "Initializes a new instance of the `Type` record." and preserve explicitly documented constructors.
             justification: |
               The compiler copies the record's summary onto the primary constructor, so the
-              constructor would otherwise repeat the type description verbatim. A derived positional
-              record passes some positional parameters to its base record, whose properties back them,
-              so the primary constructor is recognized through the base records' properties too.
+              constructor would otherwise repeat the type description verbatim. The primary constructor
+              is recognized by the compiler-generated Deconstruct the record itself declares with
+              matching out parameters, which every positional record (derived or not, class or struct)
+              has; matching parameter names against inherited properties instead misclassified a
+              hand-written constructor of a non-positional derived record and replaced its own summary
+              (review of PR #174).
             tests:
               - DotNetEmitterGradualDisclosure_Emit_RecordPrimaryConstructor_UsesStandardSummary
               - DotNetEmitterGradualDisclosure_Emit_RecordExplicitConstructor_PreservesSummary
               - DotNetEmitterSingleFile_Emit_RecordPrimaryConstructor_UsesStandardSummary
               - DotNetEmitter_GetMemberSummary_DerivedRecordPrimaryConstructor_UsesStandardSummary
               - DotNetEmitterGradualDisclosure_Emit_DerivedRecordPrimaryConstructor_UsesStandardSummary
+              - DotNetEmitter_IsRecordPrimaryConstructor_PositionalRecord_MatchesCompilerGeneratedDeconstruct
+              - DotNetEmitter_IsRecordPrimaryConstructor_HandWrittenDeconstruct_IsNotCompilerGenerated
+              - DotNetEmitter_GetMemberSummary_NonPositionalDerivedRecordConstructor_KeepsOwnSummary
           - id: ApiMarkDotNet-DotNetEmitter-ImplicitConstructorSummary
             title: DotNetEmitter shall describe a compiler-generated parameterless constructor of a class or record that has no summary of its own as "Initializes a new instance of the `Type` class with default values." (record for a record) when the assembly's debug symbols identify it, also when the type's field and property initializers use switch expressions, lambdas, conditional or null-coalescing operators, or collection expressions, and shall keep the no-description placeholder for an undocumented hand-written constructor, including a struct's, and when debug symbols are absent.
             justification: |
