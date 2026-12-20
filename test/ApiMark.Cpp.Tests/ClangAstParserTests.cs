@@ -234,7 +234,13 @@ public partial class ClangAstParserTests
     /// <summary>Parses an inline header written to a temporary include root and returns the parse result.</summary>
     /// <param name="headerText">The header source.</param>
     /// <returns>The compilation result of the header.</returns>
-    private static CppCompilationResult ParseInlineHeader(string headerText)
+    private static CppCompilationResult ParseInlineHeader(string headerText) => ParseInlineHeader(headerText, null);
+
+    /// <summary>Parses an inline header written to a temporary include root with a language standard and returns the parse result.</summary>
+    /// <param name="headerText">The header source.</param>
+    /// <param name="cppStandard">The language standard, such as <c>c++2b</c>, or <see langword="null"/> for the default.</param>
+    /// <returns>The compilation result of the header, including any errors clang reported.</returns>
+    private static CppCompilationResult ParseInlineHeader(string headerText, string? cppStandard)
     {
         var dir = Path.Join(Path.GetTempPath(), $"apimark-emphasis-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
@@ -243,6 +249,11 @@ public partial class ClangAstParserTests
             var header = Path.Join(dir, "emphasis.h");
             File.WriteAllText(header, headerText);
             var options = new CppGeneratorOptions { LibraryName = "Emphasis", PublicIncludeRoots = [dir] };
+            if (cppStandard != null)
+            {
+                options.CppStandard = cppStandard;
+            }
+
             return ClangAstParser.Parse([header], options);
         }
         finally
@@ -327,8 +338,8 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that text clang splits into several text nodes within one source line (at <c>&lt;</c> and
-    ///     <c>&amp;</c>) is joined as written: in the summary, in a details list item (which does not end the list),
-    ///     and in see-also references naming templates and operators.
+    ///     <c>&amp;</c>) is joined as written (with HTML-significant characters escaped): in the summary, in a details list item (which
+    ///     does not end the list), and in see-also references naming templates and operators.
     /// </summary>
     /// <remarks>
     ///     Regression test: a space was inserted between the split nodes (<c>std::vector &lt;int &gt;</c>,
@@ -365,10 +376,10 @@ public partial class ClangAstParserTests
         // Assert
         var doc = docs["convert"];
         Assert.NotNull(doc);
-        Assert.Equal("Converts x<int&y values.", doc.Summary);
-        Assert.Equal("Items:\n\n- returns std::vector<int> items\n- second item\n\nAfter the list.", doc.Details);
+        Assert.Equal("Converts x\\<int\\&y values.", doc.Summary);
+        Assert.Equal("Items:\n\n- returns std::vector\\<int\\> items\n- second item\n\nAfter the list.", doc.Details);
         Assert.Equal(
-            ["std::vector<int>", "operator<<, operator()", "ns::Widget::operator==(const Widget&) const"],
+            ["std::vector\\<int\\>", "operator\\<\\<, operator()", "ns::Widget::operator==(const Widget&) const"],
             doc.SeeAlso);
     }
 
@@ -988,12 +999,269 @@ public partial class ClangAstParserTests
         var docs = ParseEmphasisHeader(header);
 
         // Assert
-        Assert.Equal("py", docs["WithHint"]!.ExampleLanguage);
-        Assert.Equal("print(1)", docs["WithHint"]!.Example);
-        Assert.Equal("cpp", docs["WithBadHint"]!.ExampleLanguage);
-        Assert.Equal("x", docs["WithBadHint"]!.Example);
-        Assert.Equal("cpp", docs["NoHint"]!.ExampleLanguage);
-        Assert.Equal("int a = 1;", docs["NoHint"]!.Example);
+        Assert.Equal(new CppCodeExample("print(1)", "py"), Assert.Single(docs["WithHint"]!.Examples));
+        Assert.Equal(new CppCodeExample("x", "cpp"), Assert.Single(docs["WithBadHint"]!.Examples));
+        Assert.Equal(new CppCodeExample("int a = 1;", "cpp"), Assert.Single(docs["NoHint"]!.Examples));
+    }
+
+    /// <summary>Validates that every <c>@code</c> block of a comment is returned, in source order, each with its language.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Two examples.
+            /// @code
+            /// int a = 1;
+            /// @endcode
+            /// Then in Python:
+            /// @code{.py}
+            /// a = 1
+            /// @endcode
+            void Two();
+            """;
+
+        // Act
+        var doc = ParseEmphasisHeader(header)["Two"]!;
+
+        // Assert
+        Assert.Equal([new CppCodeExample("int a = 1;", "cpp"), new CppCodeExample("a = 1", "py")], doc.Examples);
+        Assert.Equal("Then in Python:", doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that an empty <c>@code</c>/<c>@endcode</c> block, also one with only a language hint, is kept as an
+    ///     empty example, because the author wrote the block.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_EmptyCodeBlocks_KeptAsEmptyExamples()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Empty.
+            /// @code
+            /// @endcode
+            void Empty();
+
+            /// @brief Hint only.
+            /// @code{.py}
+            /// @endcode
+            void HintOnly();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal(new CppCodeExample(string.Empty, "cpp"), Assert.Single(docs["Empty"]!.Examples));
+        Assert.Equal(new CppCodeExample(string.Empty, "py"), Assert.Single(docs["HintOnly"]!.Examples));
+    }
+
+    /// <summary>
+    ///     Validates that the direction written on <c>@param[in]</c>, <c>@param[out]</c>, and <c>@param[in,out]</c> is
+    ///     returned, and that a plain <c>@param</c> has none.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ParamDirections_Returned()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Copies.
+            /// @param[in] source The source.
+            /// @param[out] target The target.
+            /// @param[in,out] state The state.
+            /// @param count The count.
+            void Copy(const int *source, int *target, int *state, int count);
+            """;
+
+        // Act
+        var parameters = ParseEmphasisHeader(header)["Copy"]!.Params;
+
+        // Assert
+        Assert.Equal(["in", "out", "in,out", null], parameters.Select(p => p.Direction));
+    }
+
+    /// <summary>
+    ///     Validates that a <c>\link</c> command is shown as <c>text (`target`)</c> in the text it is written in, and
+    ///     that the comment after it, which clang reads as part of the command, is kept as text.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LinkCommand_RendersTextAndTarget()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Uses \link Widget the widget\endlink for drawing.
+            /// More text here.
+            /// @param x The value.
+            void Draw(int x);
+
+            /** Summary.
+             *  See \link Paint \endlink and more.
+             *
+             *  Second <paragraph>.
+             */
+            void Paint();
+
+            /// @brief Unclosed \link Other the other
+            /// Next line.
+            void Unclosed();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("Uses the widget (`Widget`) for drawing. More text here.", docs["Draw"]!.Summary);
+        Assert.Equal("@param x The value.", docs["Draw"]!.Details);
+        Assert.Equal("Summary. See `Paint` and more.", docs["Paint"]!.Summary);
+        Assert.Equal("Second \\<paragraph\\>.", docs["Paint"]!.Details);
+        Assert.Equal("Unclosed the other (`Other`) Next line.", docs["Unclosed"]!.Summary);
+        Assert.Null(docs["Unclosed"]!.Details);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ClangAstParser.EscapeProseText"/> escapes only <c>&lt;</c>, <c>&gt;</c>, and an
+    ///     <c>&amp;</c> that could start an entity reference but does not, leaving Markdown and entity references as
+    ///     written, and that <see cref="ClangAstParser.UnescapeMarkdown"/> reverses exactly those escapes.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_EscapeProseText_HtmlSignificantOnly_Escaped()
+    {
+        // Act / Assert
+        Assert.Equal("a \\< b && c \\> d", ClangAstParser.EscapeProseText("a < b && c > d"));
+        Assert.Equal("x &amp; y &#169; &#x1F; \\&b & c", ClangAstParser.EscapeProseText("x &amp; y &#169; &#x1F; &b & c"));
+        Assert.Equal("**b** [t](u) `c` _e_ | p \\*", ClangAstParser.EscapeProseText("**b** [t](u) `c` _e_ | p \\*"));
+        Assert.Equal("std::vector<int> \\* &b", ClangAstParser.UnescapeMarkdown("std::vector\\<int\\> \\* \\&b"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ClangAstParser.EscapeHeadingSyntax"/> escapes a leading <c>#</c> and raw HTML
+    ///     heading tags in prose, but not inside a code span (also one that spans lines) or a fenced code block, and
+    ///     leaves already escaped text alone.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_EscapeHeadingSyntax_ProseOnly_EscapesHeadings()
+    {
+        // Act / Assert
+        Assert.Equal("\\# Title", ClangAstParser.EscapeHeadingSyntax("# Title"));
+        Assert.Equal("a\n  \\## Sub", ClangAstParser.EscapeHeadingSyntax("a\n  ## Sub"));
+        Assert.Equal("Text \\<h2>x\\</H3 class=\"y\">", ClangAstParser.EscapeHeadingSyntax("Text <h2>x</H3 class=\"y\">"));
+        Assert.Equal("`<h2>` and `a\n# b`", ClangAstParser.EscapeHeadingSyntax("`<h2>` and `a\n# b`"));
+        Assert.Equal("```\n# code\n<h1>\n```\n\\# after", ClangAstParser.EscapeHeadingSyntax("```\n# code\n<h1>\n```\n# after"));
+        Assert.Equal("\\<h2\\> and a#b and <hr>", ClangAstParser.EscapeHeadingSyntax("\\<h2\\> and a#b and <hr>"));
+    }
+
+    /// <summary>
+    ///     Validates that a doc comment cannot add a heading to the page: a paragraph that starts with <c>#</c> and a raw
+    ///     HTML heading tag are escaped, while a heading tag inside a code span is kept.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DocText_HeadingSyntaxEscaped()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Summary.
+            ///
+            /// # Not a heading
+            ///
+            /// <h2>Raw</h2> tag and `<h3>` code.
+            void Headings();
+            """;
+
+        // Act
+        var doc = ParseEmphasisHeader(header)["Headings"]!;
+
+        // Assert
+        Assert.Equal("\\# Not a heading\n\n\\<h2\\>Raw\\</h2\\> tag and `<h3>` code.", doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that only the characters HTML would misread are escaped in doc-comment prose (<c>&lt;</c>,
+    ///     <c>&gt;</c>, an <c>&amp;</c> that starts no entity reference), that Markdown written in a comment (emphasis,
+    ///     links, list markers) passes through, that backtick code spans (also one clang splits at <c>&lt;</c> and
+    ///     <c>&amp;</c>) are kept as written, that an unterminated span is escaped, and that inline markup is converted.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief A angle <T> and a < b && c > d.
+            void Angles();
+
+            /// @brief Use `std::vector<int> &v` or `a && b` with *care* and @b bold.
+            void Spans();
+
+            /// @brief See [the docs](https://example.com/d) and _this_, x &amp; y, a &b.
+            void Markdown();
+
+            /// @brief An `unterminated <span>.
+            void Unterminated();
+
+            /// @brief Summary.
+            ///
+            /// Details:
+            /// - item_one <x>
+            /// * item [two]
+            void Lists();
+
+            /// @brief Throws.
+            /// @throws std::out_of_range When out of range.
+            /// @par Title [x]
+            /// Body.
+            /// @see std::vector<int>
+            void Throws();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("A angle \\<T\\> and a \\< b && c \\> d.", docs["Angles"]!.Summary);
+        Assert.Equal("Use `std::vector<int> &v` or `a && b` with *care* and **bold**.", docs["Spans"]!.Summary);
+        Assert.StartsWith("See [the docs](https://example.com/d) and _this_, x ", docs["Markdown"]!.Summary, StringComparison.Ordinal);
+        Assert.EndsWith(" y, a \\&b.", docs["Markdown"]!.Summary, StringComparison.Ordinal);
+        Assert.Equal("An `unterminated \\<span\\>.", docs["Unterminated"]!.Summary);
+        Assert.Equal("Details:\n\n- item_one \\<x\\>\n* item [two]", docs["Lists"]!.Details);
+        Assert.Equal("std::out_of_range", Assert.Single(docs["Throws"]!.Exceptions).Name);
+        Assert.Equal("Title [x]", Assert.Single(docs["Throws"]!.Sections).Label);
+        Assert.Equal("std::vector\\<int\\>", Assert.Single(docs["Throws"]!.SeeAlso));
     }
 
     /// <summary>Validates that null headers are rejected before any clang discovery occurs.</summary>
@@ -2353,6 +2621,612 @@ public partial class ClangAstParserTests
         var result = ClangAstParser.Parse([header], BuildOptions());
         Assert.Empty(result.Errors);
         return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures");
+    }
+
+    /// <summary>Parses the declaration fixture header and returns its namespaces by qualified name.</summary>
+    /// <returns>The namespaces of <c>DeclarationFixtures.h</c>, keyed by qualified name.</returns>
+    private static Dictionary<string, CppNamespaceDecl> ParseDeclarationFixture()
+    {
+        var header = Path.Join(FixturePaths.GetFixtureNamespaceDir(), "DeclarationFixtures.h");
+        var result = ClangAstParser.Parse([header], BuildOptions());
+        Assert.Empty(result.Errors);
+        return result.Namespaces.ToDictionary(ns => ns.QualifiedName, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that classes are returned with their class key (<c>class</c>, <c>struct</c>, <c>union</c>) and
+    ///     their bases as written: the written access only (none for <c>struct Crtp : Base&lt;Crtp&gt;</c>),
+    ///     <c>virtual</c>, and a pack expansion.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var classes = ParseDeclarationFixture()["fixtures::declarations"].Classes.ToDictionary(c => c.Name, StringComparer.Ordinal);
+
+        // Assert: class keys as declared
+        Assert.Equal("struct", classes["Point"].ClassKey);
+        Assert.Equal("union", classes["Value"].ClassKey);
+        Assert.Equal("class", classes["Array"].ClassKey);
+        Assert.Equal("class", classes["Derived"].ClassKey);
+
+        // Assert: bases as written
+        Assert.Equal(new CppBaseType("Widget") { Access = "public" }, Assert.Single(classes["Derived"].BaseTypes));
+        Assert.Equal(new CppBaseType("Base<Crtp>"), Assert.Single(classes["Crtp"].BaseTypes));
+        Assert.Equal(
+            [new CppBaseType("Point") { Access = "private" }, new CppBaseType("Widget") { Access = "protected", IsVirtual = true }],
+            classes["Mixed"].BaseTypes);
+        Assert.Equal(new CppBaseType("Bs") { IsPackExpansion = true }, Assert.Single(classes["Pack"].BaseTypes));
+    }
+
+    /// <summary>
+    ///     Validates that enumerations are returned with their scoped keyword, their fixed underlying type as written,
+    ///     and each enumerator's initializer as written, also for a nested enumeration.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var ns = ParseDeclarationFixture()["fixtures::declarations"];
+        var enums = ns.Enums.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var kind = Assert.Single(ns.Classes.Single(c => c.Name == "Widget").Enums);
+
+        // Assert: declaration line parts
+        Assert.Equal<(string?, string?)>(("class", "unsigned char"), (enums["Mode"].ScopedKeyword, enums["Mode"].UnderlyingType));
+        Assert.Equal<(string?, string?)>((null, "unsigned"), (enums["Flags"].ScopedKeyword, enums["Flags"].UnderlyingType));
+        Assert.Equal<(string?, string?)>((null, null), (enums["Color"].ScopedKeyword, enums["Color"].UnderlyingType));
+        Assert.Equal<(string?, string?)>(("struct", "short"), (enums["Level"].ScopedKeyword, enums["Level"].UnderlyingType));
+        Assert.Equal<(string?, string?)>(("class", null), (enums["Phase"].ScopedKeyword, enums["Phase"].UnderlyingType));
+        Assert.Equal<(string?, string?)>(("class", "char"), (kind.ScopedKeyword, kind.UnderlyingType));
+
+        // Assert: initializers as written; none for an enumerator without one
+        Assert.Equal(new string?[] { null, "0x10" }, enums["Mode"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "1u << 0", "1u << 1" }, enums["Flags"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "1", null }, enums["Color"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "-1" }, enums["Level"].Values.Select(v => v.Initializer));
+        Assert.Equal(new string?[] { "'a'", null }, kind.Values.Select(v => v.Initializer));
+    }
+
+    /// <summary>Validates that an inline namespace is marked inline and its enclosing namespace is not.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_InlineNamespace_MarkedInline()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var namespaces = ParseDeclarationFixture();
+
+        // Assert
+        Assert.True(namespaces["fixtures::declarations::v1"].IsInline);
+        Assert.False(namespaces["fixtures::declarations"].IsInline);
+    }
+
+    /// <summary>
+    ///     Validates that an unnamed record or enumeration named by a <c>typedef</c> is marked typedef-named, at
+    ///     namespace scope and in a class.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_TypedefNamedTags_MarkedTypedefNamed()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var fixturesNs = ParseFixtureHeader("TypedefRecordFixtures.h");
+        var host = fixturesNs.Classes.Single(c => c.Name == "TypedefRecordHost");
+
+        // Assert
+        Assert.True(fixturesNs.Classes.Single(c => c.Name == "point_t").IsTypedefNamed);
+        Assert.Equal("union", fixturesNs.Classes.Single(c => c.Name == "number_t").ClassKey);
+        Assert.True(fixturesNs.Enums.Single(e => e.Name == "power_mode_t").IsTypedefNamed);
+        Assert.True(host.NestedClasses.Single(c => c.Name == "cell_t").IsTypedefNamed);
+        Assert.True(host.Enums.Single(e => e.Name == "cell_kind_t").IsTypedefNamed);
+        Assert.False(host.IsTypedefNamed);
+    }
+
+    /// <summary>Parses the C++20 declaration fixture header and returns its <c>fixtures::declarations</c> namespace.</summary>
+    /// <returns>The namespace of <c>include-cpp20/fixtures/DeclarationCpp20Fixtures.h</c>.</returns>
+    private static CppNamespaceDecl ParseCpp20DeclarationFixture()
+    {
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Fixtures20",
+            PublicIncludeRoots = [FixturePaths.GetCpp20FixtureIncludeDir()],
+            CppStandard = "c++20",
+        };
+        var header = Path.Join(FixturePaths.GetCpp20FixtureNamespaceDir(), "DeclarationCpp20Fixtures.h");
+        var result = ClangAstParser.Parse([header], options);
+        Assert.Empty(result.Errors);
+        return result.Namespaces.Single(ns => ns.QualifiedName == "fixtures::declarations");
+    }
+
+    /// <summary>
+    ///     Validates that a C++23 explicit object parameter (deducing <c>this</c>) is marked, in a member function
+    ///     template and a plain member function, and an ordinary parameter is not.
+    /// </summary>
+    /// <remarks>
+    ///     Explicit object parameters need clang 18 or later; the test is skipped when the installed clang (such as an
+    ///     older Apple clang) reports errors for the header.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief A record whose members deduce this.
+            struct Deducing {
+                /// @brief Returns the object.
+                template <typename Self>
+                auto &&get(this Self &&self) { return self; }
+                /// @brief Returns one.
+                int val(this Deducing d) { return 1; }
+                /// @brief Returns its argument.
+                int plain(int x) { return x; }
+            };
+            """;
+
+        // Act: an older clang rejects the standard or the header
+        CppCompilationResult? result = null;
+        try
+        {
+            result = ParseInlineHeader(header, "c++2b");
+        }
+        catch (InvalidOperationException)
+        {
+            // clang did not accept the language standard; skipped below
+        }
+
+        if (result == null || result.Errors.Count > 0)
+        {
+            Assert.Skip("The installed clang does not support explicit object parameters.");
+        }
+
+        var members = result.Namespaces.SelectMany(ns => ns.Classes).Single(c => c.Name == "Deducing").Members.ToDictionary(m => m.Name, StringComparer.Ordinal);
+
+        // Assert
+        Assert.True(Assert.Single(members["get"].Parameters).IsExplicitObject);
+        Assert.Equal("auto &&", members["get"].ReturnTypeName);
+        Assert.True(Assert.Single(members["val"].Parameters).IsExplicitObject);
+        Assert.False(Assert.Single(members["plain"].Parameters).IsExplicitObject);
+    }
+
+    /// <summary>
+    ///     Validates that the requires-clauses of function, class, alias, and variable templates and the trailing
+    ///     requires-clauses of free and member functions are returned as written, a two-line one joined to one line.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var ns = ParseCpp20DeclarationFixture();
+        var functions = ns.FreeFunctions.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var box = ns.Classes.Single(c => c.Name == "Box");
+
+        // Assert: leading requires-clauses
+        Assert.Equal("Sized<T>", functions["copy"].RequiresClause);
+        Assert.Equal("Sized<T> && Sized<U>", functions["same_size"].RequiresClause);
+        Assert.Equal("Sized<T>", box.RequiresClause);
+        Assert.Equal("Sized<T>", ns.TypeAliases.Single(a => a.Name == "BoxOf").RequiresClause);
+        Assert.Equal("Sized<T>", ns.Variables.Single(v => v.Name == "is_boxable").RequiresClause);
+
+        // Assert: trailing requires-clauses
+        Assert.Equal("(sizeof(T) > 1)", functions["sink"].TrailingRequiresClause);
+        Assert.Equal("(sizeof(U) > 1)", box.Members.Single(m => m.Name == "put").TrailingRequiresClause);
+
+        // Assert: each clause only where it is written
+        Assert.Null(functions["copy"].TrailingRequiresClause);
+        Assert.Null(functions["sink"].RequiresClause);
+        Assert.Null(functions["mixed"].RequiresClause);
+    }
+
+    /// <summary>
+    ///     Validates that the template parameters clang invents for the <c>auto</c> parameters of an abbreviated
+    ///     function template are not returned, while a written template parameter of the same function is.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var ns = ParseCpp20DeclarationFixture();
+        var functions = ns.FreeFunctions.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var take = ns.Classes.Single(c => c.Name == "Box").Members.Single(m => m.Name == "take");
+
+        // Assert
+        Assert.Empty(functions["abbreviated"].TemplateParams);
+        Assert.Equal("Sized auto", Assert.Single(functions["abbreviated"].Parameters).TypeName);
+        Assert.Equal("T", Assert.Single(functions["mixed"].TemplateParams).Name);
+        Assert.Empty(take.TemplateParams);
+    }
+
+    /// <summary>
+    ///     Validates that an explicit specialization of a function template is marked as one, with its template
+    ///     arguments as written and no template parameters, and the primary template is not.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var maxOf = ParseDeclarationFixture()["fixtures::declarations"].FreeFunctions.Where(f => f.Name == "max_of").ToList();
+        var primary = maxOf.Single(f => !f.IsSpecialization);
+        var specialization = maxOf.Single(f => f.IsSpecialization);
+
+        // Assert
+        Assert.Equal("<int>", specialization.TemplateArguments);
+        Assert.Empty(specialization.TemplateParams);
+        Assert.True(specialization.IsConstexpr);
+        Assert.Equal("const int &", specialization.ReturnTypeName);
+        Assert.Null(primary.TemplateArguments);
+        Assert.Equal("T", Assert.Single(primary.TemplateParams).Name);
+    }
+
+    /// <summary>
+    ///     Validates that explicitly defaulted functions are marked defaulted, a deleted one is not, and a defaulted
+    ///     constructor that is only implicitly <c>constexpr</c> is not marked <c>constexpr</c>.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var members = ParseDeclarationFixture()["fixtures::declarations"].Classes.Single(c => c.Name == "Defaults").Members;
+        var ordered = ParseCpp20DeclarationFixture().Classes.Single(c => c.Name == "Ordered").Members;
+        var defaultConstructor = members.Single(m => m.IsConstructor && m.Parameters.Count == 0);
+        var moveConstructor = members.Single(m => m.IsConstructor && m.Parameters.Count == 1);
+        var assignment = members.Single(m => m.Name == "operator=");
+
+        // Assert
+        Assert.True(defaultConstructor.IsDefaulted);
+        Assert.False(defaultConstructor.IsConstexpr);
+        Assert.True(moveConstructor.IsDefaulted);
+        Assert.True(assignment.IsDeleted);
+        Assert.False(assignment.IsDefaulted);
+        Assert.All(ordered, member => Assert.True(member.IsDefaulted));
+        Assert.All(ordered, member => Assert.False(member.IsConstexpr));
+    }
+
+    /// <summary>
+    ///     Validates that placeholder return types (<c>auto</c>, <c>decltype(auto)</c>, <c>const auto &amp;</c>, and a
+    ///     defaulted <c>auto operator&lt;=&gt;</c>) are returned as declared, not as clang deduced them, and other
+    ///     return types are unchanged.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var ns = ParseDeclarationFixture()["fixtures::declarations"];
+        var members = ns.Classes.Single(c => c.Name == "Defaults").Members.Where(m => !m.IsConstructor).ToDictionary(m => m.Name, StringComparer.Ordinal);
+        var functions = ns.FreeFunctions.Where(f => f.Name != "max_of").ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var spaceship = ParseCpp20DeclarationFixture().Classes.Single(c => c.Name == "Ordered").Members.Single(m => m.Name == "operator<=>");
+
+        // Assert
+        Assert.Equal("auto", members["deduced"].ReturnTypeName);
+        Assert.Equal("decltype(auto)", members["forward"].ReturnTypeName);
+        Assert.Equal("const auto &", members["first"].ReturnTypeName);
+        Assert.Equal("int", members["twice"].ReturnTypeName);
+        Assert.Equal("auto", functions["deduced"].ReturnTypeName);
+        Assert.Equal("decltype(auto)", functions["forward_ref"].ReturnTypeName);
+        Assert.Equal("auto", spaceship.ReturnTypeName);
+    }
+
+    /// <summary>
+    ///     Validates that the <c>inline</c>, <c>constexpr</c>, and <c>consteval</c> specifiers of functions are
+    ///     returned only where they are written.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange / Act
+        var ns = ParseDeclarationFixture()["fixtures::declarations"];
+        var members = ns.Classes.Single(c => c.Name == "Defaults").Members.Where(m => !m.IsConstructor).ToDictionary(m => m.Name, StringComparer.Ordinal);
+        var functions = ns.FreeFunctions.Where(f => !f.IsSpecialization).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var answer = ParseCpp20DeclarationFixture().FreeFunctions.Single(f => f.Name == "answer");
+
+        // Assert
+        Assert.True(members["twice"].IsStatic && members["twice"].IsConstexpr);
+        Assert.True(members["count"].IsInline);
+        Assert.False(members["count"].IsConstexpr);
+        Assert.False(members["deduced"].IsInline);
+        Assert.True(functions["max_of"].IsConstexpr);
+        Assert.True(functions["deduced"].IsInline);
+        Assert.False(functions["deduced"].IsConstexpr);
+        Assert.True(answer.IsConsteval);
+        Assert.False(answer.IsConstexpr);
+    }
+
+    /// <summary>
+    ///     Validates that the specifiers and placeholder return type of a function are read past a leading standard or
+    ///     GNU attribute and past an empty macro, that an <c>inline</c> a macro produces is seen, and that a keyword
+    ///     inside a comment or an attribute argument does not count.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            #define FIXTURE_API
+            #define FIXTURE_EXPORT(x)
+            #define FIXTURE_INLINE inline
+            /// @brief A.
+            [[nodiscard]] constexpr auto attributed() { return 1; }
+            /// @brief B.
+            FIXTURE_API constexpr auto exported() { return 2; }
+            /// @brief C.
+            FIXTURE_EXPORT(1) inline decltype(auto) wrapped(int &x) { return (x); }
+            /// @brief D.
+            __attribute__((always_inline)) inline auto gnu() { return 3; }
+            /// @brief E.
+            FIXTURE_INLINE auto macro_inline() { return 5; }
+            /// @brief F.
+            constexpr /* auto */ int commented() { return 4; }
+            /// @brief G.
+            [[deprecated("use constexpr auto")]] inline auto old() { return 6; }
+            """;
+
+        // Act
+        var functions = ParseInlineHeader(header).Namespaces.SelectMany(ns => ns.FreeFunctions).ToDictionary(f => f.Name, StringComparer.Ordinal);
+
+        // Assert
+        Assert.Equal(("auto", true, false), (functions["attributed"].ReturnTypeName, functions["attributed"].IsConstexpr, functions["attributed"].IsInline));
+        Assert.Equal(("auto", true, false), (functions["exported"].ReturnTypeName, functions["exported"].IsConstexpr, functions["exported"].IsInline));
+        Assert.Equal(("decltype(auto)", false, true), (functions["wrapped"].ReturnTypeName, functions["wrapped"].IsConstexpr, functions["wrapped"].IsInline));
+        Assert.Equal(("auto", false, true), (functions["gnu"].ReturnTypeName, functions["gnu"].IsConstexpr, functions["gnu"].IsInline));
+        Assert.Equal(("auto", false, true), (functions["macro_inline"].ReturnTypeName, functions["macro_inline"].IsConstexpr, functions["macro_inline"].IsInline));
+        Assert.Equal(("int", true, false), (functions["commented"].ReturnTypeName, functions["commented"].IsConstexpr, functions["commented"].IsInline));
+        Assert.Equal(("auto", false, true), (functions["old"].ReturnTypeName, functions["old"].IsConstexpr, functions["old"].IsInline));
+    }
+
+    /// <summary>
+    ///     Validates that the specifiers of data members and namespace-scope variables are the ones written: a
+    ///     <c>static constexpr</c> member is not marked <c>inline</c> though clang reports it so, <c>mutable</c>,
+    ///     <c>thread_local</c>, and <c>constinit</c> are kept, a bit-field keeps its width as written, a placeholder
+    ///     type is kept as written with its initializer, and a namespace-scope <c>static</c> function is marked static.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief S.
+            struct S {
+                /// @brief A.
+                static inline int label = 1;
+                /// @brief B.
+                static constexpr int max_value = 100;
+                /// @brief C.
+                mutable int cache;
+                /// @brief D.
+                unsigned flags : 2 + 1;
+                /// @brief E.
+                static thread_local int per_thread;
+                /// @brief F.
+                static constinit inline int count = 7;
+            };
+            /// @brief T.
+            template <int V>
+            struct T {
+                /// @brief G.
+                static constexpr auto value = V;
+            };
+            /// @brief H.
+            constinit int counter = 0;
+            /// @brief I.
+            inline thread_local int g_per_thread = 0;
+            /// @brief J.
+            static inline int internal() { return 1; }
+            }
+            """;
+
+        // Act
+        var lib = ParseInlineHeader(header, "c++20").Namespaces.Single(ns => ns.QualifiedName == "lib");
+        var fields = lib.Classes.Single(c => c.Name == "S").Fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var value = lib.Classes.Single(c => c.Name == "T").Fields.Single();
+        var variables = lib.Variables.ToDictionary(v => v.Name, StringComparer.Ordinal);
+
+        // Assert: data members
+        Assert.Equal((true, true, false), (fields["label"].IsStatic, fields["label"].IsInline, fields["label"].IsConstexpr));
+        Assert.Equal((true, false, true), (fields["max_value"].IsStatic, fields["max_value"].IsInline, fields["max_value"].IsConstexpr));
+        Assert.True(fields["cache"].IsMutable);
+        Assert.Equal("2 + 1", fields["flags"].BitWidth);
+        Assert.Null(fields["cache"].BitWidth);
+        Assert.True(fields["per_thread"].IsThreadLocal);
+        Assert.Equal((true, true, "7"), (fields["count"].IsConstinit, fields["count"].IsInline, fields["count"].Value));
+        Assert.Equal(("auto", true, "V"), (value.TypeName, value.IsConstexpr, value.Value));
+
+        // Assert: namespace scope
+        Assert.Equal((true, "0"), (variables["counter"].IsConstinit, variables["counter"].Value));
+        Assert.Equal((true, true), (variables["g_per_thread"].IsThreadLocal, variables["g_per_thread"].IsInline));
+        Assert.True(lib.FreeFunctions.Single(f => f.Name == "internal").IsStatic);
+    }
+
+    /// <summary>
+    ///     Validates that the standard attributes of functions, data members, variables, classes, and enumerations are
+    ///     read from their attribute nodes, as written in the standard form or as the standard attribute a GNU
+    ///     spelling stands for, with the message of <c>deprecated</c>.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief A.
+            [[nodiscard]] int value();
+            /// @brief B.
+            [[nodiscard("why")]] int why();
+            /// @brief C.
+            [[noreturn]] void fail();
+            /// @brief D.
+            [[deprecated("use \"value\"")]] int legacy();
+            /// @brief E.
+            [[deprecated]] int oldest();
+            /// @brief F.
+            __attribute__((warn_unused_result)) int gnu();
+            /// @brief G.
+            int plain();
+            /// @brief H.
+            struct [[deprecated("use S2")]] S {
+                /// @brief I.
+                [[maybe_unused]] int spare;
+            };
+            /// @brief J.
+            enum class [[deprecated]] E { A };
+            /// @brief K.
+            [[maybe_unused]] inline int g_spare = 0;
+            }
+            """;
+
+        // Act
+        var lib = ParseInlineHeader(header, "c++20").Namespaces.Single(ns => ns.QualifiedName == "lib");
+        var functions = lib.FreeFunctions.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var cls = lib.Classes.Single();
+
+        // Assert: functions
+        Assert.Equal(["nodiscard"], functions["value"].Attributes);
+        Assert.Equal(["nodiscard(\"why\")"], functions["why"].Attributes);
+        Assert.Equal(["noreturn"], functions["fail"].Attributes);
+        Assert.Equal(["deprecated(\"use \\\"value\\\"\")"], functions["legacy"].Attributes);
+        Assert.Equal("use \"value\"", functions["legacy"].DeprecationMessage);
+        Assert.Equal(["deprecated"], functions["oldest"].Attributes);
+        Assert.Equal(string.Empty, functions["oldest"].DeprecationMessage);
+        Assert.Equal(["nodiscard"], functions["gnu"].Attributes);
+        Assert.Empty(functions["plain"].Attributes);
+        Assert.Null(functions["plain"].DeprecationMessage);
+
+        // Assert: other declarations
+        Assert.Equal(["deprecated(\"use S2\")"], cls.Attributes);
+        Assert.Equal("use S2", cls.DeprecationMessage);
+        Assert.Equal(["maybe_unused"], cls.Fields.Single().Attributes);
+        Assert.Equal(["deprecated"], lib.Enums.Single().Attributes);
+        Assert.Equal(["maybe_unused"], lib.Variables.Single().Attributes);
+    }
+
+    /// <summary>
+    ///     Validates that the literal value of a constant is read as written in the header (<c>3.14159</c>,
+    ///     <c>0x10</c>), not as clang prints it, and that a computed value is still not shown.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LiteralValues_ReadAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace lib {
+            /// @brief A.
+            inline constexpr double pi = 3.14159;
+            /// @brief B.
+            inline constexpr unsigned mask = 0x10;
+            /// @brief C.
+            inline constexpr int computed = 2 * 21;
+            /// @brief S.
+            struct S {
+                /// @brief D.
+                static constexpr double e = 2.71828;
+                /// @brief E.
+                static constexpr int neg = -0x1;
+            };
+            }
+            """;
+
+        // Act
+        var lib = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "lib");
+        var variables = lib.Variables.ToDictionary(v => v.Name, StringComparer.Ordinal);
+        var fields = lib.Classes.Single().Fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
+
+        // Assert
+        Assert.Equal("3.14159", variables["pi"].Value);
+        Assert.Equal("0x10", variables["mask"].Value);
+        Assert.Null(variables["computed"].Value);
+        Assert.Equal("2.71828", fields["e"].Value);
+        Assert.Equal("-0x1", fields["neg"].Value);
     }
 
     /// <summary>
@@ -5430,7 +6304,7 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that a namespace-scope variable and a static data member that hold a lambda have the type
-    ///     <c>auto</c> (keeping the <c>const</c> that <c>constexpr</c> implies), with no source path in any type.
+    ///     <c>auto</c>, as written, with no source path in any type.
     /// </summary>
     [Fact]
     public void ClangAstParser_Parse_LambdaVariable_TypeIsAutoWithoutSourcePath()
@@ -5463,7 +6337,7 @@ public partial class ClangAstParserTests
 
         // Assert
         Assert.Equal("auto", lib.Variables.Single(v => v.Name == "lam").TypeName);
-        Assert.Equal("const auto", lib.Variables.Single(v => v.Name == "square").TypeName);
+        Assert.Equal("auto", lib.Variables.Single(v => v.Name == "square").TypeName);
         Assert.Equal("auto", lib.Classes.Single().Fields.Single(f => f.Name == "callback").TypeName);
     }
 

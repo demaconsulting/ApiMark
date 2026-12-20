@@ -79,6 +79,21 @@ declaration and summary. Tested by `CppEmitterSingleFile_Emit_Concept_ContainsCo
 **Emit class section**: Verifies that class data is rendered into a dedicated class section.
 Tested by `CppEmitterSingleFile_Emit_ClassData_ContainsClassSection`.
 
+**Class section declaration line**: Verifies that a class template's section shows its qualified name with the template
+parameters, the `#include`, the template header, and the declaration line with `final` and the bases, the same text as
+its gradual type page. Tested by `CppEmitterSingleFile_Emit_ClassSection_ShowsDeclarationLine`.
+
+**Nested class qualified with its enclosing class**: Verifies that a nested struct's section names it
+`testlib::v1::Array::Node` and never as a namespace member. Tested by
+`CppEmitterSingleFile_Emit_NestedClass_QualifiesWithEnclosingClass`.
+
+**Enum section signature**: Verifies that an enum section shows the qualified name, the `#include`, and
+`enum class Mode : unsigned char`, and the values `Off` and `On = 0x10`. Tested by
+`CppEmitterSingleFile_Emit_EnumSection_ShowsSignature`.
+
+**Inline namespace note**: Verifies that the heading of an inline namespace is directly followed by the inline-namespace
+note. Tested by `CppEmitterSingleFile_Emit_InlineNamespace_WritesInlineNote`.
+
 **Emit free-function section**: Verifies that namespace free functions are rendered into the
 single-file output. Tested by
 `CppEmitterSingleFile_Emit_FreeFunction_ContainsFreeFunctionSection`.

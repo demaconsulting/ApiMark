@@ -29,7 +29,21 @@ public record CppSourceLocation(string File, int Line);
 /// <summary>Holds a parameter name and its documentation text extracted from a Doxygen comment.</summary>
 /// <param name="Name">The exact parameter name as it appears in the function signature.</param>
 /// <param name="Description">The trimmed, normalized description text from the corresponding <c>@param</c> tag.</param>
-public record CppParamDoc(string Name, string Description);
+public record CppParamDoc(string Name, string Description)
+{
+    /// <summary>
+    ///     Gets the direction of a parameter written with <c>@param[in]</c>, <c>@param[out]</c>, or
+    ///     <c>@param[in,out]</c>: <c>in</c>, <c>out</c>, or <c>in,out</c>; <see langword="null"/> when none is written.
+    /// </summary>
+    public string? Direction { get; init; }
+}
+
+/// <summary>An example code block of a Doxygen comment, from a <c>@code</c>/<c>@endcode</c> block.</summary>
+/// <param name="Code">The code, with the comment decoration removed and its indentation kept.</param>
+/// <param name="Language">
+///     The sanitized fenced-code language (from <c>@code{.lang}</c>), or <c>cpp</c> when no valid hint was given.
+/// </param>
+public record CppCodeExample(string Code, string Language);
 
 /// <summary>
 ///     A labeled block of a Doxygen comment, such as a <c>@note</c>, <c>@warning</c>, <c>@pre</c>, or titled
@@ -51,7 +65,8 @@ public record CppDocSection(string Label, string Text);
 ///     and embedded newlines have been collapsed to single spaces where appropriate.
 ///     <see langword="null"/> means no documentation was found for that slot, and an empty
 ///     list means no entry of that kind was found. Text is Markdown: inline markup of the
-///     comment (emphasis, code, links, references, formulas) is already converted.
+///     comment (emphasis, code, links, references, formulas) is already converted, Markdown written in the comment is
+///     kept, and outside code only <c>&lt;</c>, <c>&gt;</c>, a stray <c>&amp;</c>, and heading syntax are escaped.
 /// </remarks>
 /// <param name="Summary">
 ///     The brief description from <c>@brief</c>, or the first plain paragraph when
@@ -64,19 +79,14 @@ public record CppDocSection(string Label, string Text);
 /// </param>
 /// <param name="Params">One entry for each <c>@param</c> tag found on the declaration.</param>
 /// <param name="Returns">Return description from a <c>@return</c>, <c>@returns</c>, or <c>@result</c> tag.</param>
-/// <param name="Example">Example code from a <c>@code</c>/<c>@endcode</c> block, or <see langword="null"/> when absent.</param>
 public record CppDocComment(
     string? Summary,
     string? Details,
     IReadOnlyList<CppParamDoc> Params,
-    string? Returns,
-    string? Example = null)
+    string? Returns)
 {
-    /// <summary>
-    ///     Gets the sanitized fenced-code language of the example (from <c>@code{.lang}</c>),
-    ///     or <c>cpp</c> when no valid hint was given.
-    /// </summary>
-    public string ExampleLanguage { get; init; } = "cpp";
+    /// <summary>Gets the example code of each <c>@code</c>/<c>@endcode</c> block, in source order; empty when there is none.</summary>
+    public IReadOnlyList<CppCodeExample> Examples { get; init; } = [];
 
     /// <summary>Gets one entry for each <c>@tparam</c> tag found on the declaration.</summary>
     public IReadOnlyList<CppParamDoc> TemplateParams { get; init; } = [];
@@ -105,11 +115,30 @@ public record CppDocComment(
 }
 
 /// <summary>Names a base type in a C++ class inheritance list.</summary>
+/// <remarks>
+///     The base is shown in the class declaration line as written in the header, so the access, <c>virtual</c>, and
+///     pack expansion are kept as declared: a base of a <c>struct</c> written without an access specifier
+///     (<c>struct Crtp : Base&lt;Crtp&gt;</c>) has no <see cref="Access"/> and is not shown as <c>public</c>.
+/// </remarks>
 /// <param name="Name">
 ///     The display name of the base type as clang reports it in <c>type.qualType</c>,
-///     e.g. <c>"Shape"</c> or <c>"std::enable_shared_from_this&lt;Foo&gt;"</c>.
+///     e.g. <c>"Shape"</c> or <c>"std::enable_shared_from_this&lt;Foo&gt;"</c>; the pattern of a pack
+///     expansion (<c>"Bs"</c> for <c>Bs...</c>) without the ellipsis.
 /// </param>
-public record CppBaseType(string Name);
+public record CppBaseType(string Name)
+{
+    /// <summary>
+    ///     Gets the access specifier written for the base (<c>public</c>, <c>protected</c>, or <c>private</c>), or
+    ///     <see langword="null"/> when none is written and the default access of the class key applies.
+    /// </summary>
+    public string? Access { get; init; }
+
+    /// <summary>Gets a value indicating whether the base is declared <c>virtual</c>.</summary>
+    public bool IsVirtual { get; init; }
+
+    /// <summary>Gets a value indicating whether the base is a pack expansion (<c>Bs...</c>).</summary>
+    public bool IsPackExpansion { get; init; }
+}
 
 /// <summary>
 ///     Describes a single template parameter of a class, function, alias, variable, or concept template.
@@ -135,7 +164,16 @@ public record CppTemplateParam(string Name)
 /// <summary>Represents a single enumerator constant declared inside a C++ enum.</summary>
 /// <param name="Name">The enumerator name, e.g. <c>"Active"</c>.</param>
 /// <param name="Doc">Doxygen documentation attached to this value, or <see langword="null"/> when absent.</param>
-public record CppEnumValue(string Name, CppDocComment? Doc);
+public record CppEnumValue(string Name, CppDocComment? Doc)
+{
+    /// <summary>
+    ///     Gets the initializer of the enumerator as written in the header, on one line (e.g. <c>"0x10"</c> for
+    ///     <c>On = 0x10</c>, <c>"1u &lt;&lt; 0"</c>); the value clang computed when the text cannot be read from the
+    ///     header; <c>"/* ... */"</c> when it is longer than 64 characters; or <see langword="null"/> when the
+    ///     enumerator has no initializer (its value follows from the previous one).
+    /// </summary>
+    public string? Initializer { get; init; }
+}
 
 /// <summary>Represents a single parameter in a C++ function or method signature.</summary>
 /// <param name="Name">The parameter name as declared in the header.</param>
@@ -150,12 +188,21 @@ public record CppEnumValue(string Name, CppDocComment? Doc);
 ///     <c>"/* ... */"</c> when the default is longer than 64 characters or cannot be represented; or
 ///     <see langword="null"/> when no default is declared. A parameter with a default is never shown as required.
 /// </param>
-public record CppParameter(string Name, string TypeName, string? DefaultValue = null);
+public record CppParameter(string Name, string TypeName, string? DefaultValue = null)
+{
+    /// <summary>
+    ///     Gets a value indicating whether the parameter is a C++23 explicit object parameter, declared with
+    ///     <c>this</c> (<c>auto &amp;&amp;get(this Self &amp;&amp;self)</c>), which binds the object the member is called on
+    ///     rather than an argument.
+    /// </summary>
+    public bool IsExplicitObject { get; init; }
+}
 
 /// <summary>Represents a field (data member) of a C++ class or struct.</summary>
 /// <param name="Name">The field name.</param>
 /// <param name="TypeName">
-///     The field type as clang reports it in <c>type.qualType</c>.
+///     The field type as clang reports it in <c>type.qualType</c>, or the placeholder type as written
+///     (<c>auto</c>) for a static data member declared with one.
 /// </param>
 /// <param name="Accessibility">The access level of the field.</param>
 /// <param name="IsStatic">
@@ -167,10 +214,11 @@ public record CppParameter(string Name, string TypeName, string? DefaultValue = 
 /// <param name="Location">Source location of the field declaration, or <see langword="null"/> when unavailable.</param>
 /// <param name="Doc">Doxygen documentation attached to this field, or <see langword="null"/> when absent.</param>
 /// <param name="Value">
-///     The compile-time literal value as display text (e.g. <c>"42"</c>, <c>"\"default\""</c>), populated only
-///     when the field is <c>constexpr</c>/literal-initialized with a single simple-literal initializer
-///     (integer, floating-point, character, boolean, or string). Is <see langword="null"/> for computed
-///     expressions (e.g. <c>2 * 21</c>), non-<c>constexpr</c> fields, and fields with no initializer.
+///     The initializer as display text: a single simple literal (integer, floating-point, character, boolean, or
+///     string) as written in the header (<c>"0x10"</c>, <c>"3.14159"</c>, <c>"\"default\""</c>) on a
+///     <c>constexpr</c> or <c>constinit</c> member, or the whole initializer as written on a member declared with a
+///     placeholder type (<c>auto</c>). Is <see langword="null"/> for computed expressions (e.g. <c>2 * 21</c>) of a
+///     member with a declared type, non-constant members, and members with no initializer.
 /// </param>
 public record CppField(
     string Name,
@@ -180,7 +228,46 @@ public record CppField(
     bool IsDeprecated,
     CppSourceLocation? Location,
     CppDocComment? Doc,
-    string? Value = null);
+    string? Value = null)
+{
+    /// <summary>Gets a value indicating whether the static data member is declared with the <c>constexpr</c> specifier.</summary>
+    /// <remarks>
+    ///     A signature then shows <c>constexpr</c> and drops the top-level <c>const</c> it implies from
+    ///     <see cref="TypeName"/>. Only a written <c>constexpr</c> counts; one a macro produces is not seen.
+    /// </remarks>
+    public bool IsConstexpr { get; init; }
+
+    /// <summary>Gets a value indicating whether the static data member is declared with the <c>inline</c> specifier.</summary>
+    /// <remarks>A <c>static constexpr</c> data member is implicitly inline, but only a written <c>inline</c> counts.</remarks>
+    public bool IsInline { get; init; }
+
+    /// <summary>Gets a value indicating whether the data member is declared <c>mutable</c>.</summary>
+    public bool IsMutable { get; init; }
+
+    /// <summary>Gets a value indicating whether the static data member is declared with the C++20 <c>constinit</c> specifier.</summary>
+    public bool IsConstinit { get; init; }
+
+    /// <summary>Gets a value indicating whether the static data member has thread storage duration (<c>thread_local</c>).</summary>
+    public bool IsThreadLocal { get; init; }
+
+    /// <summary>
+    ///     Gets the width of a bit-field as written on one line (<c>3</c>, <c>2 + 1</c>), or <see langword="null"/>
+    ///     when the member is not a bit-field.
+    /// </summary>
+    public string? BitWidth { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the data member without brackets, in source order (<c>maybe_unused</c>,
+    ///     <c>deprecated("use y")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the data member's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the member has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
+}
 
 /// <summary>Represents a method, constructor, or free function in the C++ AST.</summary>
 /// <remarks>
@@ -199,6 +286,8 @@ public record CppField(
 ///     <c>"const char *"</c>, <c>"void (*)(int)"</c> for a function returning a function pointer, or
 ///     <c>"int (&amp;)[3]"</c> for one returning a reference to an array. For a declaration with a trailing
 ///     return type (see <see cref="HasTrailingReturn"/>) it is the declared trailing type, not <c>auto</c>.
+///     For a declared placeholder return type it is the placeholder as written (<c>"auto"</c>,
+///     <c>"decltype(auto)"</c>, <c>"const auto &amp;"</c>), not the type clang deduced from the body.
 ///     For constructors this is always <c>"void"</c>; for a conversion function it is the conversion type.
 /// </param>
 /// <param name="Parameters">Ordered list of declared parameters (excludes the implicit variadic <c>...</c>).</param>
@@ -288,6 +377,72 @@ public record CppFunction(
     ///     macro produces is not seen and leaves this empty.
     /// </remarks>
     public string ExplicitSpecifier { get; init; } = string.Empty;
+
+    /// <summary>Gets a value indicating whether the function is declared with the <c>inline</c> specifier.</summary>
+    /// <remarks>A function defined in its class body is implicitly inline, but only a written <c>inline</c> counts.</remarks>
+    public bool IsInline { get; init; }
+
+    /// <summary>Gets a value indicating whether the function is declared with the <c>constexpr</c> specifier.</summary>
+    /// <remarks>
+    ///     Only a written <c>constexpr</c> counts: a defaulted special member or comparison that is implicitly
+    ///     <c>constexpr</c> (<c>Widget() = default;</c>) is not marked. A <c>constexpr</c> that a macro produces is not
+    ///     seen.
+    /// </remarks>
+    public bool IsConstexpr { get; init; }
+
+    /// <summary>Gets a value indicating whether the function is declared with the C++20 <c>consteval</c> specifier.</summary>
+    /// <remarks>
+    ///     Only a written <c>consteval</c> counts, not a <c>constexpr</c> function template that becomes an immediate
+    ///     function because it calls one.
+    /// </remarks>
+    public bool IsConsteval { get; init; }
+
+    /// <summary>Gets a value indicating whether the function is explicitly defaulted (declared <c>= default</c>).</summary>
+    public bool IsDefaulted { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether the function is an explicit specialization of a function template
+    ///     (<c>template &lt;&gt; const int &amp;max_of&lt;int&gt;(const int &amp;a, const int &amp;b)</c>), so its
+    ///     template header is <c>template &lt;&gt;</c>.
+    /// </summary>
+    public bool IsSpecialization { get; init; }
+
+    /// <summary>
+    ///     Gets the template argument list written after the name of an explicit specialization, with whitespace runs
+    ///     collapsed (<c>&lt;int&gt;</c>), clang's arguments when the text cannot be read, or <see langword="null"/> when
+    ///     none is written (the arguments are deduced) or the function is not a specialization.
+    /// </summary>
+    public string? TemplateArguments { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of a function template, as written
+    ///     on one line (<c>std::copyable&lt;T&gt;</c> for <c>template &lt;typename T&gt; requires std::copyable&lt;T&gt;</c>),
+    ///     or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the trailing requires-clause after the declarator, as written on one line
+    ///     (<c>(sizeof(T) &gt; 1)</c> for <c>void sink(T) requires (sizeof(T) &gt; 1)</c>), or <see langword="null"/>
+    ///     when there is none.
+    /// </summary>
+    public string? TrailingRequiresClause { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the function without brackets, in source order (<c>nodiscard</c>,
+    ///     <c>nodiscard("why")</c>, <c>noreturn</c>, <c>deprecated("use g")</c>); empty when there are none.
+    /// </summary>
+    /// <remarks>
+    ///     An attribute spelled another way (<c>__attribute__((warn_unused_result))</c>) is the standard attribute
+    ///     with the same meaning (<c>nodiscard</c>).
+    /// </remarks>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the function's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the function has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
 }
 
 /// <summary>Represents a C++ class or struct declaration.</summary>
@@ -349,6 +504,41 @@ public record CppClass(
     ///     cannot be resolved to a member and are shown as written, in declaration order; empty when there are none.
     /// </summary>
     public IReadOnlyList<CppUsingDeclaration> UsingDeclarations { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the class key the class is declared with: <c>class</c>, <c>struct</c>, or <c>union</c>. Defaults to
+    ///     <c>class</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The class key tells readers the default member and base access (public for <c>struct</c> and
+    ///     <c>union</c>) and whether the type is a union, so the declaration line shows it as written.
+    /// </remarks>
+    public string ClassKey { get; init; } = "class";
+
+    /// <summary>
+    ///     Gets a value indicating whether the class is an unnamed record that a <c>typedef</c> names
+    ///     (<c>typedef struct { ... } point;</c>), so its <see cref="Name"/> is the typedef name and the
+    ///     declaration line shows the typedef form.
+    /// </summary>
+    public bool IsTypedefNamed { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of a class template, as written on
+    ///     one line (<c>std::copyable&lt;T&gt;</c>), or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the class without brackets, in source order (<c>nodiscard</c>,
+    ///     <c>deprecated("use Widget2")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the class's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the class has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
 }
 
 /// <summary>
@@ -391,7 +581,40 @@ public record CppEnum(
     IReadOnlyList<CppEnumValue> Values,
     bool IsDeprecated,
     CppSourceLocation? Location,
-    CppDocComment? Doc);
+    CppDocComment? Doc)
+{
+    /// <summary>
+    ///     Gets the keyword of a scoped enumeration as written (<c>class</c> for <c>enum class</c>, <c>struct</c> for
+    ///     <c>enum struct</c>), or <see langword="null"/> for an unscoped enumeration.
+    /// </summary>
+    public string? ScopedKeyword { get; init; }
+
+    /// <summary>
+    ///     Gets the fixed underlying type as written in the header (e.g. <c>"unsigned char"</c>,
+    ///     <c>"std::uint8_t"</c>, <c>"unsigned"</c>), as clang reports it when the text cannot be read from the
+    ///     header (e.g. <c>"unsigned int"</c>), or <see langword="null"/> when the enumeration declares none.
+    /// </summary>
+    public string? UnderlyingType { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether the enum is an unnamed enumeration that a <c>typedef</c> names
+    ///     (<c>typedef enum { ... } mode_t;</c>), so its <see cref="Name"/> is the typedef name and the
+    ///     declaration line shows the typedef form.
+    /// </summary>
+    public bool IsTypedefNamed { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the enumeration without brackets, in source order
+    ///     (<c>deprecated("use Mode2")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the enumeration's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the enumeration has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
+}
 
 /// <summary>Represents a <c>using</c> type alias, <c>typedef</c>, or alias template declared in a C++ namespace or class.</summary>
 /// <param name="Name">The alias name (e.g. <c>fatal_error_code_t</c>).</param>
@@ -413,6 +636,12 @@ public record CppTypeAlias(
 {
     /// <summary>Gets the template parameters of an alias template; empty for a plain alias or <c>typedef</c>.</summary>
     public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of an alias template, as written on
+    ///     one line, or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
 }
 
 /// <summary>Represents a C++20 <c>concept</c> declaration in a C++ namespace.</summary>
@@ -462,9 +691,10 @@ public record CppConcept(
 /// <param name="IsInline"><see langword="true"/> when the variable is declared <c>inline</c>.</param>
 /// <param name="StorageClass">The storage class (<c>static</c> or <c>extern</c>), or <see langword="null"/> when none is written.</param>
 /// <param name="Value">
-///     The literal initializer as display text, populated with the same literal rule as <see cref="CppField.Value"/>
-///     on a <c>constexpr</c> variable, but only for a literal of at most 64 characters (fields have no length limit),
-///     otherwise <see langword="null"/>.
+///     The initializer as display text: a simple literal as written in the header (<c>16</c>, <c>0x10</c>,
+///     <c>3.14159</c>) on a <c>constexpr</c> or <c>constinit</c> variable, at most 64 characters (fields have no length
+///     limit), or the whole initializer as written for a variable with a placeholder type (<c>auto</c>), otherwise
+///     <see langword="null"/>.
 /// </param>
 /// <param name="IsDeprecated"><see langword="true"/> when the variable carries a <c>[[deprecated]]</c> attribute.</param>
 /// <param name="Location">Source location of the variable declaration, or <see langword="null"/> when unavailable.</param>
@@ -488,6 +718,30 @@ public record CppVariable(
     ///     <see cref="TemplateParams"/> holds a partial specialization's own parameters.
     /// </summary>
     public bool IsSpecialization { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of a variable template, as written on
+    ///     one line, or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
+
+    /// <summary>Gets a value indicating whether the variable is declared with the C++20 <c>constinit</c> specifier.</summary>
+    public bool IsConstinit { get; init; }
+
+    /// <summary>Gets a value indicating whether the variable has thread storage duration (<c>thread_local</c>).</summary>
+    public bool IsThreadLocal { get; init; }
+
+    /// <summary>
+    ///     Gets the standard attributes of the variable without brackets, in source order (<c>maybe_unused</c>,
+    ///     <c>deprecated("use y")</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Attributes { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the message of the variable's <c>deprecated</c> attribute, empty when the attribute has none, or
+    ///     <see langword="null"/> when the variable has no such attribute.
+    /// </summary>
+    public string? DeprecationMessage { get; init; }
 }
 
 /// <summary>
@@ -524,6 +778,12 @@ public record CppNamespaceDecl(
 
     /// <summary>Gets all owned namespace-scope variables and variable templates contributed to this namespace.</summary>
     public IReadOnlyList<CppVariable> Variables { get; init; } = [];
+
+    /// <summary>
+    ///     Gets a value indicating whether the namespace is declared <c>inline</c> (<c>inline namespace v1</c> or
+    ///     <c>namespace a::inline v1</c>), so its declarations are also members of the enclosing namespace.
+    /// </summary>
+    public bool IsInline { get; init; }
 }
 
 /// <summary>Encapsulates the complete parsed result returned by <see cref="ClangAstParser"/>.</summary>

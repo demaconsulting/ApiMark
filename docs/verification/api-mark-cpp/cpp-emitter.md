@@ -22,14 +22,23 @@ Tests run with the standard xUnit.net test runner.
   function, concept).
 - A variable with the same name as a concept gets its own page after the concept (kind order class, enum, alias,
   function, concept, variable).
-- `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly.
+- `BuildClassDeclaration` renders non-final, final, and inherited class declarations correctly, with the class key
+  as declared, each base with only the access and `virtual` written in the header and the ellipsis of a pack
+  expansion, and a typedef-named record in the typedef form; `BuildEnumDeclaration` renders `enum`, the scoped
+  keyword, and the fixed underlying type, and a typedef-named enumeration in the typedef form.
+- `BuildClassSignature` writes the qualified-name comment, the `#include` (when known), the template header, and the
+  declaration line in that order; `BuildEnumSignature` writes the comment, the `#include`, and the declaration line;
+  `BuildEnumValueRow` writes an enumerator with its initializer as written, escaped; `BuildInlineNamespaceNote` names
+  the enclosing namespace of an inline namespace (or the global namespace) and is `null` for other namespaces.
 - `BuildVariableDeclaration` writes the storage class, `inline`, and `constexpr`, drops the top-level `const` a
   `constexpr` variable implies, binds a pointer to its name, and puts the name inside a function-pointer,
-  member-pointer, or array declarator; `BuildTemplateHeader` writes `template <...>`,
-  `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
+  member-pointer, or array declarator; `BuildTemplateHeader` writes `template <...>` (with a requires-clause on the
+  same line), `template <>` for an explicit specialization, and nothing for a declaration that is not a template;
   `BuildTypeAliasDeclaration` writes `using Name = Type` with an alias template's header on the line before.
 - `BuildFieldDeclaration` puts a field's name inside its function-pointer, member-pointer, array, or pointer-to-array
-  declarator, keeps the `const` clang reports for a `constexpr` pointer field, and appends a literal value.
+  declarator, keeps the `const` clang reports for a pointer field not marked `constexpr`, and appends a literal value;
+  it writes the attributes and specifiers in one order, drops the `const` a `constexpr` member implies, and writes a
+  bit-field's width.
 - `BuildMethodSignature` puts each parameter name inside its function-pointer, member-function-pointer,
   array-reference, or array-pointer declarator, after a type whose template arguments hold a function pointer, and
   before a default value, and writes an unnamed parameter as its type alone.
@@ -37,13 +46,18 @@ Tests run with the standard xUnit.net test runner.
 - `BuildMethodSignature` puts the name, parameters, and qualifiers of a function returning a function pointer,
   member-function pointer, array reference, or pointer to a function returning a function pointer inside the return
   type's declarator, keeps a plain or template return type in front, writes qualifiers after the parameter list,
-  `static`/`virtual` first, then the explicit specifier as given, and `override`/`final`/`= 0`/`= delete` last, a
+  `static`/`virtual` first, then the explicit specifier as given, then `inline` and `constexpr` or `consteval`, the
+  template arguments of an explicit specialization after the name, `this` before an explicit object parameter, a
+  placeholder return type as given, and the trailing requires-clause, `override`/`final`, and
+  `= 0`/`= delete`/`= default` last, a
   trailing-return declaration in the trailing form, and a constructor or conversion function without a return type;
-  `BuildFunctionDeclaration` declares a given
+  `BuildFunctionDeclaration` writes `template <>` before an explicit specialization and the requires-clause on the
+  template header line, and declares a given
   (qualified) name inside the declarator, also when the member pointer's class has a parenthesized template argument
   such as `Box<(1 > 2)>`.
 - `BuildParameterDeclarator` puts the ellipsis of a pack of function or array pointers before the name inside the
-  group, and `BuildParameterTypeList` ends the parameter types of a variadic function with `...`.
+  group, and `BuildParameterTypeList` ends the parameter types of a variadic function with `...` and keeps the `this`
+  of an explicit object parameter.
 - `BuildVariableDeclaration` writes `template <>` before an explicit variable template specialization and the own
   parameters before a partial one; `OrderVariables` places each variable template specialization after its primary.
 - Template headers show each parameter's declaration as written (`typename Name` without one), the display suffix
@@ -104,6 +118,83 @@ the class declaration line in the form `class X : public Base`. Tested by
 **BuildClassDeclaration non-final no-base**: Verifies that a non-final class with no base types
 produces a declaration string containing only the class keyword and name. Tested by
 `CppEmitter_BuildClassDeclaration_NonFinalNoBase_ReturnsJustClassName`.
+
+**BuildClassDeclaration class key and unwritten access**: Verifies that a struct and a union show their class key and
+that a base written without an access specifier is shown without one (`struct Crtp : Base<Crtp>`). Tested by
+`CppEmitter_BuildClassDeclaration_StructWithUnwrittenAccess_OmitsAccess`.
+
+**BuildClassDeclaration virtual and pack bases**: Verifies that a private base, a protected virtual base, and a pack
+expansion are shown as written (`struct Mixed : private Point, protected virtual Widget, Bs...`). Tested by
+`CppEmitter_BuildClassDeclaration_VirtualAndPackBases_RendersAsWritten`.
+
+**BuildClassDeclaration typedef-named record**: Verifies that an unnamed record named by a typedef is shown as
+`typedef struct { ... } point;`. Tested by `CppEmitter_BuildClassDeclaration_TypedefNamedRecord_WritesTypedefForm`.
+
+**BuildClassSignature order**: Verifies that a class template's signature block is the qualified-name comment, the
+`#include`, the template header with its defaults, and the declaration line, and leaves out the `#include` when the
+header is unknown. Tested by `CppEmitter_BuildClassSignature_Template_IncludeThenHeaderThenDeclaration`.
+
+**BuildEnumDeclaration forms**: Verifies `enum class Mode : unsigned char`, `enum Flags : unsigned`,
+`enum struct Level`, `enum Color`, and `typedef enum { ... } mode_t;`. Tested by
+`CppEmitter_BuildEnumDeclaration_ScopedWithUnderlyingType_ReturnsEnumClassLine`.
+
+**BuildEnumSignature and values**: Verifies the enum signature block and that an enumerator with an initializer is
+shown as `F1 = 1u \<\< 0` and one without as its name. Tested by
+`CppEmitter_BuildEnumSignature_WithInitializers_WritesDeclarationAndValues`.
+
+**BuildInlineNamespaceNote**: Verifies the note of a nested and a top-level inline namespace and no note for a
+namespace that is not inline. Tested by `CppEmitter_BuildInlineNamespaceNote_InlineNamespace_NamesEnclosingNamespace`.
+
+**Explicit object parameters**: Verifies that an explicit object parameter is written `this Self &&self` in the
+signature of a member function template and of a plain member, and that the parameter-type list keeps `this`
+(`this Self &&`, `this D, int`). Tested by `CppEmitter_BuildMethodSignature_ExplicitObjectParameter_WritesThis`.
+
+**Requires-clauses**: Verifies that the requires-clause of a function, class, alias, and variable template is written
+on the template header line, and that a trailing requires-clause follows the declarator, after a trailing return type
+and before `= delete`. Tested by `CppEmitter_BuildFunctionDeclaration_RequiresClauses_WritesLeadingAndTrailing`.
+
+**Explicit specializations**: Verifies `template <>` then `constexpr const int & max_of<int>(const int &a, const int
+&b) noexcept`, the same with a namespace-qualified declared name, and no arguments when they are deduced. Tested by
+`CppEmitter_BuildFunctionDeclaration_ExplicitSpecialization_WritesTemplateEmptyHeaderAndArguments`.
+
+**Defaulted functions**: Verifies `Widget() = default`, `Widget(Widget &&) noexcept = default`, and
+`auto operator<=>(const Widget &) const = default`. Tested by
+`CppEmitter_BuildMethodSignature_Defaulted_AppendsEqualsDefault`.
+
+**Function specifier order**: Verifies `static constexpr`, `static consteval` (not also `constexpr`),
+`inline constexpr`, and `explicit constexpr` on a constructor. Tested by
+`CppEmitter_BuildMethodSignature_Specifiers_WritesCanonicalOrder`.
+
+**Placeholder return types**: Verifies that `auto`, `decltype(auto)`, and `const auto &` precede the name as given.
+Tested by `CppEmitter_BuildMethodSignature_PlaceholderReturn_WrittenBeforeName`.
+
+**Function attributes**: Verifies that `[[nodiscard]] [[deprecated("use g")]]` precede `static`. Tested by
+`CppEmitter_BuildMethodSignature_Attributes_PrefixesAttributes`.
+
+**Field specifiers and bit widths**: Verifies `static constexpr int max_value = 100;` (the implied `const` dropped),
+`static inline int label;`, `mutable int cache;`, `unsigned int flags : 2 + 1;`, the order
+`[[maybe_unused]] static thread_local inline constinit`, and `static constexpr auto value = V;`. Tested by
+`CppEmitter_BuildFieldDeclaration_SpecifiersAndBitWidth_WritesAsDeclared`.
+
+**Variable specifiers**: Verifies `constinit int counter = 0;` and `[[maybe_unused]] static thread_local inline int
+g;`. Tested by `CppEmitter_BuildVariableDeclaration_ConstinitAndAttributes_Writes`.
+
+**Class and enumeration attributes**: Verifies `struct [[deprecated("use New")]] Old` and
+`enum class [[deprecated]] Mode`. Tested by `CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey`. The typedef
+form keeps them too (`typedef struct [[deprecated]] { ... } point_t;`, `typedef enum [[deprecated("use Mode")]] { ... }
+mode_t;`). Tested by `CppEmitter_BuildClassDeclaration_TypedefNamedWithAttributes_KeepsAttributes`.
+
+**Deprecation note**: Verifies `> **Deprecated:** use \<g\>` (the message escaped) after the summary,
+`> **Deprecated**` without a message, and no note when the comment has a `@deprecated` section. Tested by
+`CppEmitter_WriteDocumentation_Deprecated_WritesDeprecationNote`.
+
+**Parameter directions**: Verifies a `Direction` column with `in, out` and an empty cell when an entry has a
+direction, and no column otherwise. Tested by `CppEmitter_WriteDocumentation_ParameterDirections_AddsDirectionColumn`.
+
+**Escaped see-also names**: Verifies that `std::vector\<int\>` is written as the code span `` `std::vector<int>` ``
+and other escaped text as it is. Tested by `CppEmitter_WriteDocumentation_SeeAlsoEscapedName_WritesCodeSpan`.
+
+The heading and inline layout tests also verify that two examples are written in order.
 
 **WriteCombinedMemberPage for overloads**: Verifies that overloads of one member name are written
 onto a single shared page. Tested by

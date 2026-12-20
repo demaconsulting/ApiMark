@@ -18,17 +18,18 @@ the C++ type and expression spellings those records hold.
 | --- | --- |
 | `CppAccessibility` | Enum: `Public`, `Protected`, `Private`. |
 | `CppSourceLocation` | File path and line number of a declaration. |
-| `CppParamDoc` | Documented parameter name and description. |
-| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Example (members listed below). |
+| `CppParamDoc` | Documented parameter name and description, and the direction of `@param[dir]` (`null` when none). |
+| `CppCodeExample` | Example of a `@code` block: the code and its fenced-code language (`cpp` without a hint). |
+| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Examples (members listed below). |
 | `CppDocSection` | Labeled block of a doc comment (`@note`, `@warning`, `@pre`, titled `@par`, ...): label and text. |
-| `CppBaseType` | Direct base-class display name. |
+| `CppBaseType` | Direct base: name, written access (`null` if none), `virtual` and pack-expansion flags. |
 | `CppTemplateParam` | Template parameter: name (empty when unnamed), declaration as written, pack flag. |
-| `CppEnumValue` | Enumerator name and optional doc comment. |
+| `CppEnumValue` | Enumerator name, optional doc comment, and initializer as written (`null` when none). |
 | `CppParameter` | Function parameter: name, type name, optional default value. |
 | `CppField` | Class field (members listed below the table). |
 | `CppFunction` | Function or method (members listed below the table). |
 | `CppClass` | Class or struct (members listed below the table). |
-| `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc. |
+| `CppEnum` | Scoped or unscoped enum: name, values, deprecated flag, location, doc (init members listed below). |
 | `CppTypeAlias` | `using` alias, `typedef`, or alias template: name, underlying type, flags, location, doc. |
 | `CppUsingDeclaration` | Dependent using-declaration: name, declaration as written, accessibility, location, doc. |
 | `CppConcept` | C++20 concept: name, template params, header, constraint, deprecated flag, location, doc. |
@@ -59,12 +60,48 @@ The members of the larger model types are:
   (a conversion function, written without a return type, whose `Name` is `operator` followed by its conversion type
   as declared, such as `operator T *` or `operator size_type`), and `ExplicitSpecifier` (default empty; `explicit`, or
   `explicit(expression)` for a C++20 conditional one, as written on a constructor or conversion function).
+- `CppFunction`: also the declaration-head details, init properties defaulting to undeclared: `IsInline`,
+  `IsConstexpr`, and `IsConsteval` (only where written, never implied: a defaulted constructor that is implicitly
+  constexpr is not marked), `IsDefaulted` (`= default`), `IsSpecialization` and `TemplateArguments` (an explicit
+  specialization of a function template and the argument list written after its name, such as `<int>`, or `null`
+  when deduced), `RequiresClause` (the constraint after the template header) and `TrailingRequiresClause` (the
+  constraint after the declarator), both as written on one line without the `requires` keyword.
+- `CppDocComment`: `Examples` (init property, default empty), one `CppCodeExample` (`Code`, `Language`) per `@code`
+  block in source order; `CppParamDoc`: `Direction` (init property, default `null`), the direction written on
+  `@param[in]`, `@param[out]`, or `@param[in,out]` (`in`, `out`, `in,out`). The doc text is Markdown with `<`, `>`, and
+  a stray `&` escaped outside code spans.
+- `CppFunction`, `CppField`, `CppVariable`, `CppClass`, and `CppEnum`: also `Attributes` (init property, default
+  empty), the standard attributes without brackets in source order (`nodiscard`, `nodiscard("why")`, `noreturn`,
+  `deprecated("msg")`, `maybe_unused`, `no_unique_address`), and `DeprecationMessage` (init property, default `null`),
+  the message of a `deprecated` attribute, empty when it has none, `null` without the attribute.
+- `CppField`: also the declaration specifiers as written, init properties defaulting to undeclared: `IsConstexpr`,
+  `IsInline` (only a written `inline`, not the implicit one of a `static constexpr` member), `IsMutable`,
+  `IsConstinit`, `IsThreadLocal`, and `BitWidth` (the width of a bit-field as written on one line, else `null`).
+- `CppVariable`: also `IsConstinit` and `IsThreadLocal` (init properties, default `false`).
+- `CppParameter`: also `IsExplicitObject` (init property, default `false`) for a C++23 explicit object parameter
+  declared with `this`.
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).
 - `CppClass`: also `UsingDeclarations` (init property, default empty) for the dependent using-declarations of a
   class template, which cannot be resolved to members.
-- `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
+- `CppClass`: also `ClassKey` (init property, default `class`; `struct` or `union` as declared) and
+  `IsTypedefNamed` (init property, default `false`) for an unnamed record named by a `typedef`, so the declaration
+  line shows the class as declared.
+- `CppBaseType`: also the init properties `Access` (the access specifier written for the base, or `null` when none
+  is written and the class key's default applies), `IsVirtual`, and `IsPackExpansion` (`Bs...`; `Name` holds the
+  pattern without the ellipsis).
+- `CppEnum`: also the init properties `ScopedKeyword` (`class` or `struct` for a scoped enumeration, else `null`),
+  `UnderlyingType` (the fixed underlying type as written, else as clang reports it, or `null` when none is declared),
+  and `IsTypedefNamed`.
+- `CppEnumValue`: also `Initializer` (init property): the initializer as written on one line (`0x10`, `1u << 0`), the
+  computed value when the text cannot be read, `/* ... */` when it is longer than 64 characters, or `null` when the
+  enumerator has none.
+- `CppNamespaceDecl`: also `IsInline` (init property, default `false`) for a namespace declared `inline` in any of
+  its declarations.
+- `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template, and `RequiresClause`
+  (init property, default `null`) for the constraint of its requires-clause; `CppClass` and `CppVariable` have the
+  same `RequiresClause` for a class or variable template.
 - `CppVariable`: also `IsSpecialization` (init property, default `false`) for an explicit or partial variable template
   specialization, whose `Name` holds its template arguments as written (`size_v<int>`); an init property rather than a
   constructor parameter, so existing callers of the public record keep compiling.
@@ -79,7 +116,9 @@ operations remain visible in generated documentation.
 
 `CppFunction.ReturnTypeName` is the return type as an abstract declarator, the way clang spells a type
 (`int`, `void (*)(int)` for a function returning a function pointer, `int (&)[3]` for one returning an array
-reference); emitters put the function's name, parameters, and qualifiers inside its declarator group.
+reference); emitters put the function's name, parameters, and qualifiers inside its declarator group. For a
+placeholder return type it is the placeholder as declared (`auto`, `decltype(auto)`, `const auto &`), not the type
+clang deduced from the body.
 `CppFunction.IsVirtual` is `true` only where the `virtual` keyword is written; an override that omits it has
 `IsOverride` instead.
 
@@ -89,11 +128,13 @@ when the default is longer than 64 characters or cannot be represented; or `null
 parameter with a default never reads as required.
 
 `CppField.Value` is a nullable `string?` populated only when `ClangAstParser`
-determines the field is `constexpr` and literal-initialized with a single simple
+determines the field is `constexpr` or `constinit` and literal-initialized with a single simple
 literal (integer, floating-point, character, boolean, or string), including a
-leading unary `+`/`-` directly over a literal (e.g. `-5`); it is `null` for
-computed expressions (e.g. `2 * 21`), references to other named constants,
-non-`constexpr` fields, and fields with no initializer. A field literal is kept
+leading unary `+`/`-` directly over a literal (e.g. `-5`), as written in the header (`0x10`, `3.14159`); it is
+`null` for computed expressions (e.g. `2 * 21`), references to other named constants,
+non-constant fields, and fields with no initializer. A field declared with a placeholder type (`auto`) holds its
+whole initializer as written instead (or `/* ... */` when longer than 64 characters), and its `TypeName` the
+placeholder, so `static constexpr auto value = V;` is valid C++. A field literal is kept
 whatever its length. Both C++ emitters append `= {Value}` to the field signature
 line when it is non-null. `CppVariable.Value` follows the same rule, except that it
 is also `null` for a literal longer than 64 characters (omitted rather than cut).

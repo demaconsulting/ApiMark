@@ -185,6 +185,13 @@ internal sealed partial class ClangAstParser
     private readonly Dictionary<string, CppDocComment> _namespaceDocs = new(StringComparer.Ordinal);
 
     /// <summary>
+    ///     The fully-qualified names of the namespaces declared <c>inline</c> in any declaration walked, filled by
+    ///     <see cref="WalkNamespace"/>, so each namespace's <see cref="CppNamespaceDecl.IsInline"/> is set when any of
+    ///     its declarations is inline (a reopening may omit the keyword).
+    /// </summary>
+    private readonly HashSet<string> _inlineNamespaces = new(StringComparer.Ordinal);
+
+    /// <summary>
     ///     Caches the raw bytes of each header file read while recovering concept, template-parameter, and
     ///     default-argument source text or the doc comment above a macro use, keyed by the file path exactly as
     ///     clang reports it.
@@ -1991,7 +1998,7 @@ internal sealed partial class ClangAstParser
 
                 case "FunctionDecl":
                 case "FunctionTemplateDecl":
-                    ParseFreeFunction(node, nsQualName, [], TrackRedeclaration(node));
+                    ParseFreeFunction(node, nsQualName, TemplateHead.None, TrackRedeclaration(node));
                     break;
 
                 case "ConceptDecl":
@@ -2059,8 +2066,15 @@ internal sealed partial class ClangAstParser
             _namespaceDocs[qualName] = doc;
         }
 
-        // The namespace is an enclosing scope of its declarations while its body is walked
-        _enclosingScopes.Add((name, GetBoolProperty(node, "isInline")));
+        // The namespace is an enclosing scope of its declarations while its body is walked; an inline namespace is
+        // recorded so its page can say that its declarations are also members of the enclosing namespace
+        var isInline = GetBoolProperty(node, "isInline");
+        if (isInline)
+        {
+            _inlineNamespaces.Add(qualName);
+        }
+
+        _enclosingScopes.Add((name, isInline));
         try
         {
             WalkNodes(inner, qualName);
@@ -2083,7 +2097,7 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Processes a <c>ClassTemplateDecl</c> node by extracting the template type
-    ///     parameters and delegating the inner <c>CXXRecordDecl</c> to <see cref="ParseClass"/>.
+    ///     parameters and the requires-clause and building the inner <c>CXXRecordDecl</c> with <see cref="BuildClass"/>.
     /// </summary>
     /// <param name="node">The <c>ClassTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -2094,8 +2108,9 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Collect the template parameters from the wrapper before reaching the record
+        // Collect the template parameters and the requires-clause from the wrapper before reaching the record
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var parsedDefinition = false;
 
         foreach (var child in inner.EnumerateArray())
@@ -2107,7 +2122,11 @@ internal sealed partial class ClangAstParser
                      child.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
             {
                 // Process only the primary template definition; skip partial specializations
-                ParseClass(child, nsQualName, templateParams);
+                if (BuildClass(child, nsQualName, templateParams) is { } cls)
+                {
+                    GetNsBuilder(nsQualName).Classes.Add(cls with { RequiresClause = requiresClause });
+                }
+
                 parsedDefinition = true;
             }
         }
@@ -2239,12 +2258,12 @@ internal sealed partial class ClangAstParser
         {
             if (IsOwned(_currentFile) && BuildEnum(tag, name, typedefDoc) is { } cppEnum)
             {
-                GetNsBuilder(nsQualName).Enums.Add(cppEnum);
+                GetNsBuilder(nsQualName).Enums.Add(cppEnum with { IsTypedefNamed = true });
             }
         }
         else if (BuildClass(tag, nsQualName, null, name, typedefDoc) is { } cls)
         {
-            GetNsBuilder(nsQualName).Classes.Add(cls);
+            GetNsBuilder(nsQualName).Classes.Add(cls with { IsTypedefNamed = true });
         }
     }
 
@@ -2449,7 +2468,7 @@ internal sealed partial class ClangAstParser
             {
                 // A closer of an enclosing group ended the list, or the list closed early because a template-id was
                 // read as a less-than: the text is not the whole template argument list
-                if (current != (byte)'>' || !ContinuesSpecializationDeclaration(source, tokenEnd, IsVariableSpecialization(node)))
+                if (current != (byte)'>' || !ContinuesSpecializationDeclaration(source, tokenEnd, GetSpecializationKind(node)))
                 {
                     return null;
                 }
@@ -2492,11 +2511,36 @@ internal sealed partial class ClangAstParser
         return index < source.Length && source[index] == (byte)'<' ? index : -1;
     }
 
-    /// <summary>Returns whether a specialization node declares a variable rather than a class.</summary>
+    /// <summary>The kind of declaration a specialization's template argument list belongs to, which decides what may follow it.</summary>
+    private enum SpecializationKind
+    {
+        /// <summary>A class template specialization.</summary>
+        Class,
+
+        /// <summary>A variable template specialization.</summary>
+        Variable,
+
+        /// <summary>An explicit specialization of a function template.</summary>
+        Function,
+    }
+
+    /// <summary>Returns the kind of declaration a specialization node declares.</summary>
     /// <param name="node">The specialization JSON node.</param>
-    /// <returns><see langword="true"/> for a <c>VarTemplateSpecializationDecl</c> or <c>VarTemplatePartialSpecializationDecl</c>.</returns>
-    private static bool IsVariableSpecialization(JsonElement node) =>
-        GetKind(node).StartsWith("VarTemplate", StringComparison.Ordinal);
+    /// <returns>
+    ///     <see cref="SpecializationKind.Variable"/> for a <c>VarTemplateSpecializationDecl</c> or
+    ///     <c>VarTemplatePartialSpecializationDecl</c>, <see cref="SpecializationKind.Function"/> for a
+    ///     <c>FunctionDecl</c>, and <see cref="SpecializationKind.Class"/> otherwise.
+    /// </returns>
+    private static SpecializationKind GetSpecializationKind(JsonElement node)
+    {
+        var kind = GetKind(node);
+        if (kind.StartsWith("VarTemplate", StringComparison.Ordinal))
+        {
+            return SpecializationKind.Variable;
+        }
+
+        return kind == "FunctionDecl" ? SpecializationKind.Function : SpecializationKind.Class;
+    }
 
     /// <summary>
     ///     Returns whether the header text after the closing <c>&gt;</c> of a specialization's template argument list
@@ -2507,15 +2551,16 @@ internal sealed partial class ClangAstParser
     ///     (<c>:</c>, but not <c>::</c>), the body (<c>{</c>), or the end of a declaration (<c>;</c>) can follow the
     ///     name; attributes go before the name (<c>struct [[deprecated]] S&lt;int&gt;</c>). After a variable's name
     ///     come its initializer (<c>=</c>, <c>{</c>, or <c>(</c>), an array bound or an attribute (<c>[</c>), a GNU or
-    ///     alignment attribute (<c>__attribute__</c>, <c>alignas</c>), or <c>;</c>. A template argument list closed
+    ///     alignment attribute (<c>__attribute__</c>, <c>alignas</c>), or <c>;</c>. After a function's name comes its
+    ///     parameter list (<c>(</c>). A template argument list closed
     ///     too early is followed by the rest of the arguments, such as <c>&gt;</c>, <c>,</c>, or <c>::</c>, which
     ///     never continue a declaration.
     /// </remarks>
     /// <param name="source">The header bytes.</param>
     /// <param name="index">The offset just after the closing <c>&gt;</c>.</param>
-    /// <param name="isVariable">Whether the specialization declares a variable rather than a class.</param>
+    /// <param name="kind">The kind of declaration the specialization declares.</param>
     /// <returns><see langword="true"/> when the text continues the declaration.</returns>
-    private static bool ContinuesSpecializationDeclaration(byte[] source, int index, bool isVariable)
+    private static bool ContinuesSpecializationDeclaration(byte[] source, int index, SpecializationKind kind)
     {
         // Skip the whitespace and comments after the '>'
         while (true)
@@ -2536,12 +2581,17 @@ internal sealed partial class ClangAstParser
 
         var current = source[index];
         var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+        if (kind == SpecializationKind.Function)
+        {
+            return current == (byte)'(';
+        }
+
         if (current is (byte)'{' or (byte)';')
         {
             return true;
         }
 
-        return isVariable
+        return kind == SpecializationKind.Variable
             ? StartsVariableDefinitionTail(source, index, current, next)
             : (current == (byte)':' && next != (byte)':') ||
               StartsWithKeyword(source, index, "final"u8);
@@ -2780,6 +2830,9 @@ internal sealed partial class ClangAstParser
         {
             Enums = state.Enums,
             UsingDeclarations = state.UsingDeclarations,
+            ClassKey = tagUsed is "struct" or "union" ? tagUsed : "class",
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
         };
     }
 
@@ -2872,19 +2925,47 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private static bool CollectTopLevelBaseTypes(JsonElement node, List<CppBaseType> baseTypes)
     {
-        var hasTopLevelBases = false;
-        if (node.TryGetProperty("bases", out var bases))
+        if (!node.TryGetProperty("bases", out var bases) || bases.ValueKind != JsonValueKind.Array)
         {
-            foreach (var baseName in bases.EnumerateArray()
-                .Select(GetQualType)
-                .Where(n => n.Length > 0))
-            {
-                baseTypes.Add(new CppBaseType(baseName));
-                hasTopLevelBases = true;
-            }
+            return false;
         }
 
-        return hasTopLevelBases;
+        var count = baseTypes.Count;
+        baseTypes.AddRange(bases.EnumerateArray()
+            .Select(ParseBaseSpecifier)
+            .OfType<CppBaseType>());
+        return baseTypes.Count > count;
+    }
+
+    /// <summary>
+    ///     Parses one base specifier (an entry of the <c>bases</c> array or a <c>CXXBaseSpecifier</c> node) into a
+    ///     <see cref="CppBaseType"/> as written: the type, the written access, <c>virtual</c>, and a pack expansion.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports the access in effect as <c>access</c> and the access written in the header as
+    ///     <c>writtenAccess</c>, which is <c>none</c> when no access specifier is written; only the written one is
+    ///     kept, so <c>struct Crtp : Base&lt;Crtp&gt;</c> is not shown as <c>public Base&lt;Crtp&gt;</c>. Both fields,
+    ///     <c>isVirtual</c>, and <c>isPackExpansion</c> are the same in clang 18 and 22.
+    /// </remarks>
+    /// <param name="specifier">The base specifier JSON node.</param>
+    /// <returns>The base type, or <see langword="null"/> when the specifier has no type name.</returns>
+    private static CppBaseType? ParseBaseSpecifier(JsonElement specifier)
+    {
+        var name = GetQualType(specifier);
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        var access = specifier.TryGetProperty("writtenAccess", out var written) && written.ValueKind == JsonValueKind.String
+            ? written.GetString()
+            : null;
+        return new CppBaseType(name)
+        {
+            Access = access is "public" or "protected" or "private" ? access : null,
+            IsVirtual = GetBoolProperty(specifier, "isVirtual"),
+            IsPackExpansion = GetBoolProperty(specifier, "isPackExpansion"),
+        };
     }
 
     /// <summary>
@@ -3118,12 +3199,12 @@ internal sealed partial class ClangAstParser
         {
             if (BuildEnum(tag, name, typedefDoc) is { } nestedEnum)
             {
-                state.Enums.Add(nestedEnum);
+                state.Enums.Add(nestedEnum with { IsTypedefNamed = true });
             }
         }
         else if (BuildClass(tag, classQualName, null, name, typedefDoc) is { } nestedClass)
         {
-            state.NestedClasses.Add(nestedClass);
+            state.NestedClasses.Add(nestedClass with { IsTypedefNamed = true });
         }
     }
 
@@ -3477,6 +3558,7 @@ internal sealed partial class ClangAstParser
         }
 
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var templateDoc = ReadOwnDoc(node);
         if (refreshOrigin)
         {
@@ -3484,7 +3566,7 @@ internal sealed partial class ClangAstParser
         }
 
         return ParseMethod(templated, accessibility, className) is { } method
-            ? method with { TemplateParams = templateParams, Doc = method.Doc ?? templateDoc }
+            ? method with { TemplateParams = templateParams, RequiresClause = requiresClause, Doc = method.Doc ?? templateDoc }
             : null;
     }
 
@@ -3860,8 +3942,9 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Gather the template parameters before reaching the CXXRecordDecl child
+        // Gather the template parameters and the requires-clause before reaching the CXXRecordDecl child
         var tmplParams = CollectTemplateParams(tmplInner);
+        var requiresClause = ReadLeadingRequiresClause(tmplInner);
         var tmplParsed = false;
         foreach (var tmplChild in tmplInner.EnumerateArray())
         {
@@ -3875,7 +3958,7 @@ internal sealed partial class ClangAstParser
                 var nestedCls = BuildClass(tmplChild, $"{nsQualName}::{name}", tmplParams);
                 if (nestedCls != null)
                 {
-                    nestedClasses.Add(nestedCls);
+                    nestedClasses.Add(nestedCls with { RequiresClause = requiresClause });
                 }
 
                 tmplParsed = true;
@@ -3956,9 +4039,9 @@ internal sealed partial class ClangAstParser
         // as CXXBaseSpecifier child nodes in InnerProperty rather than in a top-level
         // "bases" array. Skipped when base types were already collected from the
         // top-level "bases" array to avoid duplicates across clang versions.
-        if (!hasTopLevelBases && GetQualType(child) is { Length: > 0 } baseName)
+        if (!hasTopLevelBases && ParseBaseSpecifier(child) is { } baseType)
         {
-            baseTypes.Add(new CppBaseType(baseName));
+            baseTypes.Add(baseType);
         }
     }
 
@@ -3969,19 +4052,20 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     For <c>FunctionTemplateDecl</c>, the method unwraps the inner <c>FunctionDecl</c>
-    ///     and processes it with the template's parameters. A function declared and then defined
+    ///     and processes it with the template's parameters and requires-clause. A function declared and then defined
     ///     (<c>void f(); void f() {}</c>, or the prototype and definition head that CppUnitTest.h's
     ///     <c>TEST_MODULE_INITIALIZE</c> expands to) is one entity, so its declarations share one entry
-    ///     (see <see cref="AddOrMerge"/> and <see cref="MergeFunction"/>).
+    ///     (see <see cref="AddOrMerge"/> and <see cref="MergeFunction"/>). A namespace-scope <c>FunctionDecl</c>
+    ///     with template arguments is an explicit specialization (see <see cref="ApplyExplicitSpecialization"/>).
     /// </remarks>
     /// <param name="node">The <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    /// <param name="templateParams">The parameters of the enclosing function template; empty otherwise.</param>
+    /// <param name="templateHead">The template head of the enclosing function template; <see cref="TemplateHead.None"/> otherwise.</param>
     /// <param name="canonicalId">
     ///     The id of the first declaration of the function (see <see cref="TrackRedeclaration"/>), or
     ///     <see langword="null"/> when the node has no id.
     /// </param>
-    private void ParseFreeFunction(JsonElement node, string nsQualName, IReadOnlyList<CppTemplateParam> templateParams, string? canonicalId)
+    private void ParseFreeFunction(JsonElement node, string nsQualName, TemplateHead templateHead, string? canonicalId)
     {
         // Unwrap FunctionTemplateDecl: find its inner FunctionDecl and re-enter
         if (GetKind(node) == "FunctionTemplateDecl")
@@ -4034,7 +4118,7 @@ internal sealed partial class ClangAstParser
             functionType.ReturnType,
             body.Parameters,
             CppAccessibility.Public,
-            false,
+            GetStorageClass(node) == "static",
             false,
             false,
             isVariadic,
@@ -4043,18 +4127,38 @@ internal sealed partial class ClangAstParser
             location,
             doc)
         {
-            TemplateParams = templateParams,
+            TemplateParams = templateHead.Params,
+            RequiresClause = templateHead.RequiresClause,
             Qualifiers = functionType.Qualifiers,
             HasTrailingReturn = functionType.HasTrailingReturn,
         };
+
+        // The declaration parts clang normalizes are read as written; an explicit specialization has no template head
+        fn = ApplyDeclarationAsWritten(fn, node);
+        if (templateHead.Params.Count == 0)
+        {
+            fn = ApplyExplicitSpecialization(fn, node);
+        }
 
         AddOrMerge(nsQualName, canonicalId, fn, b => b.FreeFunctions, MergeFunction);
     }
 
     /// <summary>
+    ///     The template head of a function template: its template parameters and the constraint of the requires-clause
+    ///     after them.
+    /// </summary>
+    /// <param name="Params">The template parameters; empty for a function that is not a template.</param>
+    /// <param name="RequiresClause">The constraint of the requires-clause, or <see langword="null"/> when there is none.</param>
+    private sealed record TemplateHead(IReadOnlyList<CppTemplateParam> Params, string? RequiresClause)
+    {
+        /// <summary>Gets the head of a declaration that is not a template.</summary>
+        public static TemplateHead None { get; } = new([], null);
+    }
+
+    /// <summary>
     ///     Unwraps a <c>FunctionTemplateDecl</c> node by locating its inner primary
     ///     <c>FunctionDecl</c> child and re-entering <see cref="ParseFreeFunction"/>
-    ///     on it with the template's parameters.
+    ///     on it with the template's parameters and requires-clause.
     /// </summary>
     /// <param name="node">The <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -4066,13 +4170,13 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var templateParams = CollectTemplateParams(templateInner);
+        var templateHead = new TemplateHead(CollectTemplateParams(templateInner), ReadLeadingRequiresClause(templateInner));
         foreach (var child in templateInner.EnumerateArray())
         {
             UpdateCurrentFile(child);
             if (GetKind(child) == "FunctionDecl")
             {
-                ParseFreeFunction(child, nsQualName, templateParams, canonicalId);
+                ParseFreeFunction(child, nsQualName, templateHead, canonicalId);
                 return; // Process only the primary definition
             }
         }
@@ -4196,8 +4300,18 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        // An enum a macro produces takes the comment above the macro use when clang attaches none
-        return new CppEnum(name, values, isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc());
+        // An enum a macro produces takes the comment above the macro use when clang attaches none; the
+        // declaration line shows the scoped keyword and the fixed underlying type as written
+        var scopedKeyword = node.TryGetProperty("scopedEnumTag", out var scoped) && scoped.ValueKind == JsonValueKind.String
+            ? scoped.GetString()
+            : null;
+        return new CppEnum(name, values, isDeprecated, location, doc ?? fallbackDoc ?? GetUseSiteDoc())
+        {
+            ScopedKeyword = scopedKeyword is "class" or "struct" ? scopedKeyword : null,
+            UnderlyingType = ReadEnumUnderlyingType(node),
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
+        };
     }
 
     /// <summary>
@@ -4209,7 +4323,7 @@ internal sealed partial class ClangAstParser
     /// <param name="values">Accumulator list that receives parsed enumerator values.</param>
     /// <param name="isDeprecated">Whether the enum is deprecated, set in place by a <c>DeprecatedAttr</c> child.</param>
     /// <param name="doc">The enum documentation comment, set in place by a <c>FullComment</c> child.</param>
-    private static void ProcessEnumBodyChild(
+    private void ProcessEnumBodyChild(
         JsonElement child,
         List<CppEnumValue> values,
         ref bool isDeprecated,
@@ -4232,11 +4346,12 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Parses a single <c>EnumConstantDecl</c> child node and appends a new
-    ///     <see cref="CppEnumValue"/> entry to <paramref name="values"/> when it carries a name.
+    ///     <see cref="CppEnumValue"/> entry to <paramref name="values"/> when it carries a name, with its
+    ///     initializer as written (see <see cref="ReadEnumeratorInitializer"/>).
     /// </summary>
     /// <param name="child">The <c>EnumConstantDecl</c> JSON node.</param>
     /// <param name="values">Accumulator list that receives the parsed enumerator value.</param>
-    private static void AddEnumConstantValue(JsonElement child, List<CppEnumValue> values)
+    private void AddEnumConstantValue(JsonElement child, List<CppEnumValue> values)
     {
         var valueName = GetDeclarationName(child);
         if (string.IsNullOrEmpty(valueName))
@@ -4254,7 +4369,7 @@ internal sealed partial class ClangAstParser
                 .FirstOrDefault();
         }
 
-        values.Add(new CppEnumValue(valueName, valueDoc));
+        values.Add(new CppEnumValue(valueName, valueDoc) { Initializer = ReadEnumeratorInitializer(child) });
     }
 
     /// <summary>
@@ -4303,7 +4418,7 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Builds the <see cref="CppTypeAlias"/> of a <c>TypeAliasTemplateDecl</c> from its
-    ///     template parameters and its templated <c>TypeAliasDecl</c>.
+    ///     template parameters, its requires-clause, and its templated <c>TypeAliasDecl</c>.
     /// </summary>
     /// <remarks>
     ///     clang attaches the doc comment to the templated alias and to the template itself; the
@@ -4319,6 +4434,7 @@ internal sealed partial class ClangAstParser
         }
 
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var templateDoc = inner.EnumerateArray()
             .Where(child => GetKind(child) == FullCommentKind)
             .Select(ParseFullComment)
@@ -4330,7 +4446,9 @@ internal sealed partial class ClangAstParser
         }
 
         UpdateCurrentFile(templated);
-        return BuildTypeAlias(templated, templateParams, templateDoc);
+        return BuildTypeAlias(templated, templateParams, templateDoc) is { } alias
+            ? alias with { RequiresClause = requiresClause }
+            : null;
     }
 
     /// <summary>
@@ -4393,8 +4511,8 @@ internal sealed partial class ClangAstParser
     ///     carries <c>parentDeclContextId</c> is the out-of-line definition of a static data member
     ///     (for example <c>inline int Host::count = 0;</c>); that member is already documented as a
     ///     field of its class, so the definition is skipped. The literal initializer is read only for a
-    ///     <c>constexpr</c> variable, under the same literal rule as constexpr fields, and is omitted
-    ///     when it is long (<see cref="ExtractVariableLiteralValue"/>). A variable declared and then
+    ///     <c>constexpr</c> or <c>constinit</c> variable, under the same literal rule as constexpr fields, and is
+    ///     omitted when it is long (see <see cref="ReadDeclaredValue"/>). A variable declared and then
     ///     defined (<c>extern int count;</c> then <c>inline int count = 0;</c>) shares one entry
     ///     (see <see cref="MergeVariable"/>).
     /// </remarks>
@@ -4491,13 +4609,12 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var isConstexpr = GetBoolProperty(node, "constexpr");
+        var specifiers = ReadVariableSpecifiers(node, GetBoolProperty(node, "inline"));
         var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
         var location = GetCurrentSourceLocation();
         CppDocComment? doc = null;
-        string? value = null;
 
-        // The inner children are the doc comment, attributes, and the initializer expression
+        // The inner children are the doc comment, attributes, template arguments, and the initializer expression
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
             foreach (var child in inner.EnumerateArray())
@@ -4510,34 +4627,41 @@ internal sealed partial class ClangAstParser
                     case DeprecatedAttrKind:
                         isDeprecated = true;
                         break;
-                    default:
-                        if (isConstexpr)
-                        {
-                            value ??= ExtractVariableLiteralValue(child);
-                        }
-
-                        break;
                 }
             }
         }
 
+        var value = GetExpressionChildren(node)
+            .Select(expression => ReadDeclaredValue(
+                expression,
+                specifiers.IsConstexpr || specifiers.IsConstinit,
+                specifiers.PlaceholderType != null,
+                MaxVariableLiteralLength))
+            .FirstOrDefault();
+
         // A variable a macro produces takes the comment above the macro use when clang attaches none
         return new CppVariable(
             name,
-            DeclareClosureTypeAuto(ReadType(node)),
+            specifiers.PlaceholderType ?? DeclareClosureTypeAuto(ReadType(node)),
             templateParams,
-            isConstexpr,
-            GetBoolProperty(node, "inline"),
+            specifiers.IsConstexpr,
+            specifiers.IsInline,
             GetStorageClass(node),
             value,
             isDeprecated,
             location,
-            doc ?? fallbackDoc ?? GetUseSiteDoc());
+            doc ?? fallbackDoc ?? GetUseSiteDoc())
+        {
+            IsConstinit = specifiers.IsConstinit,
+            IsThreadLocal = specifiers.IsThreadLocal,
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
+        };
     }
 
     /// <summary>
-    ///     Parses a <c>VarTemplateDecl</c> node by collecting its template parameters and passing its
-    ///     templated <c>VarDecl</c> to <see cref="ParseVariable"/>.
+    ///     Parses a <c>VarTemplateDecl</c> node by collecting its template parameters and requires-clause and
+    ///     building its templated <c>VarDecl</c> with <see cref="BuildVariable"/>.
     /// </summary>
     /// <remarks>
     ///     clang attaches the doc comment to the templated <c>VarDecl</c> and to the template itself;
@@ -4554,6 +4678,7 @@ internal sealed partial class ClangAstParser
         }
 
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var templateDoc = inner.EnumerateArray()
             .Where(child => GetKind(child) == FullCommentKind)
             .Select(ParseFullComment)
@@ -4564,7 +4689,10 @@ internal sealed partial class ClangAstParser
         if (templated.ValueKind == JsonValueKind.Object)
         {
             UpdateCurrentFile(templated);
-            ParseVariable(templated, nsQualName, templateParams, templateDoc, canonicalId);
+            if (BuildVariable(templated, templateParams, templateDoc) is { } variable)
+            {
+                AddOrMerge(nsQualName, canonicalId, variable with { RequiresClause = requiresClause }, b => b.Variables, MergeVariable);
+            }
         }
     }
 
@@ -4591,16 +4719,19 @@ internal sealed partial class ClangAstParser
     ///     <c>range</c>, which covers the parameter exactly as written, default included. When an
     ///     endpoint is in a macro expansion or another file, a declaration is rebuilt from the JSON
     ///     without the default: <c>tagUsed</c> or the type, <c>...</c> for a pack, and the name. An
-    ///     unnamed parameter is kept with an empty name.
+    ///     unnamed parameter is kept with an empty name. The parameter clang invents for each <c>auto</c>
+    ///     parameter of an abbreviated function template (<c>x:auto</c> for <c>Numeric auto x</c>, marked
+    ///     <c>isImplicit</c>) is not written in a template header, so it is not a template parameter.
     /// </remarks>
     /// <param name="node">The JSON node to read.</param>
     /// <param name="templateParam">Receives the parameter when the node is a template parameter.</param>
-    /// <returns><see langword="true"/> when <paramref name="node"/> is a template parameter.</returns>
+    /// <returns><see langword="true"/> when <paramref name="node"/> is a template parameter written in the header.</returns>
     private bool TryParseTemplateParam(JsonElement node, out CppTemplateParam templateParam)
     {
         templateParam = null!;
         var kind = GetKind(node);
-        if (kind is not ("TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl"))
+        if (kind is not ("TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl") ||
+            GetBoolProperty(node, IsImplicitProperty))
         {
             return false;
         }
@@ -5005,7 +5136,9 @@ internal sealed partial class ClangAstParser
     ///     from the node's <c>virtual</c> and <c>pure</c> properties (as written, in clang 18 and 22 alike), and
     ///     <c>override</c> and <c>final</c> from attribute children. The explicit specifier of a constructor or
     ///     conversion is read from the header (see <see cref="ReadExplicitSpecifier"/>), and a conversion is named
-    ///     after its type as declared (see <see cref="GetConversionName"/>).
+    ///     after its type as declared (see <see cref="GetConversionName"/>). The specifiers, <c>= default</c>, the
+    ///     trailing requires-clause, and a placeholder return type are read as written (see
+    ///     <see cref="ApplyDeclarationAsWritten"/>).
     /// </remarks>
     /// <param name="node">The method JSON node.</param>
     /// <param name="accessibility">The current access level at the point of declaration.</param>
@@ -5079,7 +5212,7 @@ internal sealed partial class ClangAstParser
         // A member a macro produces takes the comment above the macro use when clang attaches none
         var doc = body.Doc ?? GetUseSiteDoc();
 
-        return new CppFunction(
+        var method = new CppFunction(
             name,
             returnTypeName,
             body.Parameters,
@@ -5101,6 +5234,9 @@ internal sealed partial class ClangAstParser
             IsConversion = isConversion,
             ExplicitSpecifier = explicitSpecifier,
         };
+
+        // The declaration parts clang normalizes are read as written
+        return ApplyDeclarationAsWritten(method, node);
     }
 
     /// <summary>
@@ -5135,20 +5271,20 @@ internal sealed partial class ClangAstParser
         var kind = GetKind(node);
         var isStatic = kind == "VarDecl" || GetStorageClass(node) == "static";
 
+        // The specifiers and a placeholder type as written; a static constexpr member is implicitly inline
+        var specifiers = ReadVariableSpecifiers(node, GetBoolProperty(node, "inline") && !GetBoolProperty(node, "constexpr"));
+
         // A static data member holding a lambda is declared auto, since its closure type has no name
-        var typeName = kind == "VarDecl" ? DeclareClosureTypeAuto(ReadType(node)) : ReadType(node);
+        var typeName = specifiers.PlaceholderType ??
+            (kind == "VarDecl" ? DeclareClosureTypeAuto(ReadType(node)) : ReadType(node));
 
         var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
-        var isConstexpr = GetBoolProperty(node, "constexpr");
         CppDocComment? doc = null;
-        string? value = null;
-
         if (node.TryGetProperty(InnerProperty, out var inner))
         {
             foreach (var child in inner.EnumerateArray())
             {
-                var childKind = GetKind(child);
-                switch (childKind)
+                switch (GetKind(child))
                 {
                     case FullCommentKind:
                         doc = ParseFullComment(child);
@@ -5156,22 +5292,33 @@ internal sealed partial class ClangAstParser
                     case DeprecatedAttrKind:
                         isDeprecated = true;
                         break;
-                    default:
-                        // The remaining child is the initializer expression (when present) -
-                        // only attempt to extract a literal value for constexpr fields, since
-                        // non-constexpr initializers are not guaranteed to be compile-time constant
-                        if (isConstexpr)
-                        {
-                            value ??= ExtractConstexprFieldValue(child);
-                        }
-
-                        break;
                 }
             }
         }
 
+        // The initializer follows a bit-field's width; only constants and placeholder types show it
+        var expressions = GetExpressionChildren(node);
+        var initializer = GetBoolProperty(node, "isBitfield") ? expressions.Skip(1) : expressions;
+        var value = initializer
+            .Select(expression => ReadDeclaredValue(
+                expression,
+                specifiers.IsConstexpr || specifiers.IsConstinit,
+                specifiers.PlaceholderType != null,
+                int.MaxValue))
+            .FirstOrDefault();
+
         // A field a macro produces takes the comment above the macro use when clang attaches none
-        return new CppField(name, typeName, accessibility, isStatic, isDeprecated, null, doc ?? GetUseSiteDoc(), value);
+        return new CppField(name, typeName, accessibility, isStatic, isDeprecated, null, doc ?? GetUseSiteDoc(), value)
+        {
+            IsConstexpr = specifiers.IsConstexpr,
+            IsInline = specifiers.IsInline,
+            IsMutable = GetBoolProperty(node, "mutable"),
+            IsConstinit = specifiers.IsConstinit,
+            IsThreadLocal = specifiers.IsThreadLocal,
+            BitWidth = ReadBitWidth(node),
+            Attributes = ReadAttributes(node),
+            DeprecationMessage = ReadDeprecationMessage(node),
+        };
     }
 
     /// <summary>
@@ -5283,19 +5430,6 @@ internal sealed partial class ClangAstParser
     ///     their output is unchanged.
     /// </summary>
     private const int MaxVariableLiteralLength = 64;
-
-    /// <summary>
-    ///     Extracts the display value of a constexpr namespace-scope variable initializer: the simple
-    ///     literal recovered by <see cref="ExtractConstexprFieldValue"/>, omitted when it is longer than
-    ///     <see cref="MaxVariableLiteralLength"/> characters.
-    /// </summary>
-    /// <param name="node">The initializer expression node.</param>
-    /// <returns>The literal display text, or <see langword="null"/> when there is none or it is too long.</returns>
-    private static string? ExtractVariableLiteralValue(JsonElement node)
-    {
-        var value = ExtractConstexprFieldValue(node);
-        return value is { Length: > MaxVariableLiteralLength } ? null : value;
-    }
 
     /// <summary>
     ///     Extracts a display string for a <c>constexpr</c> field's initializer expression,
@@ -5488,7 +5622,10 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        return new CppParameter(name, typeName, defaultValue);
+        return new CppParameter(name, typeName, defaultValue)
+        {
+            IsExplicitObject = GetBoolProperty(node, "explicitObjectParameter"),
+        };
     }
 
     /// <summary>
@@ -6019,7 +6156,7 @@ internal sealed partial class ClangAstParser
     ///     is the summary and every later plain paragraph a paragraph of the details; a plain paragraph
     ///     displaced by a later <c>@brief</c> moves to the front of the details. Block commands fill the
     ///     slot their name selects (see <see cref="HandleBlockCommandComment"/>), <c>@param</c> and
-    ///     <c>@tparam</c> the parameter tables, and <c>@code</c> the example. clang splits the paragraph a
+    ///     <c>@tparam</c> the parameter tables, and each <c>@code</c> block an example. clang splits the paragraph a
     ///     formula (<c>\f$...\f$</c>, <c>\f(...\f)</c>, <c>\f[...\f]</c>, <c>\f{env}...\f}</c>) is written in:
     ///     the formula becomes a sibling node and the text after it a new top-level paragraph. So the
     ///     formula is appended, as a code span, to the text it was written in (the "current target"), and
@@ -6058,6 +6195,7 @@ internal sealed partial class ClangAstParser
 
                 case "ParamCommandComment":
                     HandleParamCommandComment(child, state, state.ParamDocs);
+                    ReadParamDirection(child, state.ParamDirections);
                     break;
 
                 case "TParamCommandComment":
@@ -6122,8 +6260,9 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Processes a single <c>VerbatimBlockComment</c> child node: a <c>@code</c>/<c>@endcode</c> block becomes
-    ///     the code example, and a formula is appended to the current text as a code span.
+    ///     Processes a single <c>VerbatimBlockComment</c> child node: each <c>@code</c>/<c>@endcode</c> block adds a
+    ///     code example, a formula is appended to the current text as a code span, and a <c>\link</c> command is
+    ///     appended to the current text as a reference (see <see cref="HandleLinkCommand"/>).
     /// </summary>
     /// <param name="child">The <c>VerbatimBlockComment</c> JSON node to process.</param>
     /// <param name="state">The accumulator to update.</param>
@@ -6142,6 +6281,13 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        // A \link command is inline text, though clang reads it as a verbatim block
+        if (string.Equals(name, "link", StringComparison.OrdinalIgnoreCase))
+        {
+            HandleLinkCommand(child, state);
+            return;
+        }
+
         // Only @code/@endcode blocks are code examples; other verbatim blocks (e.g. @verbatim) are not
         state.Current = null;
         if (!string.Equals(name, "code", StringComparison.OrdinalIgnoreCase))
@@ -6149,13 +6295,83 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var blockText = CollectVerbatimBlockText(child, out var language);
-        if (!string.IsNullOrEmpty(blockText))
+        // A block the author wrote is an example even when it is empty or holds only a language hint
+        state.Examples.Add(new CppCodeExample(CollectVerbatimBlockText(child, out var language), language));
+    }
+
+    /// <summary>
+    ///     Processes a <c>\link target text \endlink</c> command: the link is appended to the current text as
+    ///     <c>text (`target`)</c> (or the code span alone without text), like <c>@ref target "text"</c>, and the comment
+    ///     text after it is kept as text.
+    /// </summary>
+    /// <remarks>
+    ///     clang registers <c>\link</c> as a verbatim block whose end command it never recognizes (clang 18 and 22
+    ///     alike), so the block takes every following line of the comment, including later commands such as
+    ///     <c>@param</c>, as plain lines. The link ends at <c>\endlink</c> (or <c>@endlink</c>), else at the end of its
+    ///     line. The rest of that line and the following lines continue the current text up to a blank line or a
+    ///     line that starts with a command; the lines after that become details paragraphs, split at blank lines. All
+    ///     of it is escaped and shown as written, so nothing is lost, though commands after the link are not
+    ///     interpreted.
+    /// </remarks>
+    /// <param name="child">The <c>VerbatimBlockComment</c> node named <c>link</c>.</param>
+    /// <param name="state">The accumulator to update.</param>
+    private static void HandleLinkCommand(JsonElement child, FullCommentState state)
+    {
+        var lines = CollectVerbatimLines(child);
+        var joined = string.Join("\n", lines);
+        var end = EndLinkRegex().Match(joined);
+        var linkText = end.Success ? joined[..end.Index] : lines.FirstOrDefault() ?? string.Empty;
+        var restLines = (end.Success ? joined[(end.Index + end.Length)..] : " " + string.Join("\n", lines.Skip(1))).Split('\n');
+
+        var words = linkText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var target = state.Current ?? state.StartText();
+        if (words.Length > 0)
         {
-            state.Example = blockText;
-            state.ExampleLanguage = language;
+            var code = MarkdownEscaper.CodeSpan(words[0]);
+            var label = string.Join(' ', words.Skip(1));
+            var reference = label.Length > 0 ? $"{EscapeProseText(label)} ({code})" : code;
+            target.Append(new CollectedText(reference, false, restLines[0].Length > 0 && char.IsWhiteSpace(restLines[0][0])));
+        }
+
+        AppendLinkRestLines(restLines, target, state);
+        state.Current = null;
+    }
+
+    /// <summary>
+    ///     Appends the comment lines after a <c>\link</c>: the first continues <paramref name="target"/>, and each later
+    ///     line continues the text before it, unless a blank line or a line that starts with a command starts a new
+    ///     details paragraph.
+    /// </summary>
+    /// <param name="lines">The lines after the link; the first is the rest of the link's own line.</param>
+    /// <param name="target">The text the link was appended to.</param>
+    /// <param name="state">The accumulator to update.</param>
+    private static void AppendLinkRestLines(string[] lines, DocText target, FullCommentState state)
+    {
+        DocText? current = target;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var content = lines[i].Trim();
+            if (content.Length == 0)
+            {
+                // A blank line ends the paragraph, except on the link's own line
+                current = i == 0 ? current : null;
+                continue;
+            }
+
+            if (i > 0 && content[0] is '@' or '\\')
+            {
+                current = null;
+            }
+
+            current ??= state.StartText();
+            current.Append(new CollectedText(EscapeProseText(content), char.IsWhiteSpace(lines[i][0]) || i > 0, true));
         }
     }
+
+    /// <summary>Matches the <c>\endlink</c> or <c>@endlink</c> command that ends a <c>\link</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"[\\@]endlink\b")]
+    private static partial Regex EndLinkRegex();
 
     /// <summary>
     ///     The text a comment part is collected into: the inline Markdown of one or more pieces, joined with
@@ -6187,7 +6403,7 @@ internal sealed partial class ClangAstParser
             get
             {
                 var text = PreserveLists ? _text.ToString().Trim() : NormalizeSingleLine(_text.ToString());
-                return text.Length == 0 ? null : text;
+                return text.Length == 0 ? null : EscapeHeadingSyntax(text);
             }
         }
 
@@ -6262,14 +6478,14 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets or sets the returns text, or <see langword="null"/> when none has been found.</summary>
         public DocText? Returns { get; set; }
 
-        /// <summary>Gets or sets the accumulated code example text, or <see langword="null"/> when none has been found.</summary>
-        public string? Example { get; set; }
-
-        /// <summary>Gets or sets the fenced-code language of <see cref="Example"/>.</summary>
-        public string ExampleLanguage { get; set; } = "cpp";
+        /// <summary>Gets the code examples of the <c>@code</c> blocks, in source order.</summary>
+        public List<CppCodeExample> Examples { get; } = [];
 
         /// <summary>Gets the <c>@param</c> entries.</summary>
         public List<(string Name, DocText Text)> ParamDocs { get; } = [];
+
+        /// <summary>Gets the direction written on each <c>@param[dir]</c> entry, by parameter name.</summary>
+        public Dictionary<string, string> ParamDirections { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Gets the <c>@tparam</c> entries.</summary>
         public List<(string Name, DocText Text)> TemplateParamDocs { get; } = [];
@@ -6323,7 +6539,9 @@ internal sealed partial class ClangAstParser
             var returns = Returns?.Text;
 
             // Parameters without a description document nothing; an exception or value is meaningful alone
-            var paramDocs = Named(ParamDocs, requireText: true);
+            var paramDocs = Named(ParamDocs, requireText: true)
+                .Select(p => ParamDirections.TryGetValue(p.Name, out var direction) ? p with { Direction = direction } : p)
+                .ToList();
             var templateParamDocs = Named(TemplateParamDocs, requireText: true);
             var exceptions = Named(Exceptions, requireText: false);
             var returnValues = Named(ReturnValues, requireText: false);
@@ -6331,16 +6549,16 @@ internal sealed partial class ClangAstParser
             var sections = Sections.Select(s => new CppDocSection(s.Label, s.Text.Text ?? string.Empty)).ToList();
 
             // Return null when the comment block carried no extractable documentation
-            if (summary == null && details == null && returns == null && Example == null &&
+            if (summary == null && details == null && returns == null && Examples.Count == 0 &&
                 paramDocs.Count == 0 && templateParamDocs.Count == 0 && exceptions.Count == 0 &&
                 returnValues.Count == 0 && seeAlso.Count == 0 && sections.Count == 0)
             {
                 return null;
             }
 
-            return new CppDocComment(summary, details, paramDocs, returns, Example)
+            return new CppDocComment(summary, details, paramDocs, returns)
             {
-                ExampleLanguage = ExampleLanguage,
+                Examples = Examples,
                 TemplateParams = templateParamDocs,
                 Exceptions = exceptions,
                 ReturnValues = returnValues,
@@ -6486,7 +6704,7 @@ internal sealed partial class ClangAstParser
         {
             // The name is the first word of the text
             var split = piece.Text.IndexOf(' ', StringComparison.Ordinal);
-            name = split < 0 ? piece.Text : piece.Text[..split];
+            name = UnescapeMarkdown(split < 0 ? piece.Text : piece.Text[..split]);
             piece = piece with { Text = split < 0 ? string.Empty : piece.Text[(split + 1)..], LeadingSpace = true };
         }
 
@@ -6537,7 +6755,7 @@ internal sealed partial class ClangAstParser
 
         var text = new DocText();
         text.Append(CollectTextPiece(paragraph, preserveLists: false, skip));
-        state.Sections.Add((title, text));
+        state.Sections.Add((EscapeProseText(title), text));
         return text;
     }
 
@@ -6652,6 +6870,23 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     Records the direction of a <c>@param[in]</c>, <c>@param[out]</c>, or <c>@param[in,out]</c> command:
+    ///     clang reports it in <c>direction</c> (<c>in</c>, <c>out</c>, or <c>in,out</c>) with <c>explicit</c> true when
+    ///     it is written, in clang 18 and 22 alike; a plain <c>@param</c> has an implicit <c>in</c>, which is not shown.
+    /// </summary>
+    /// <param name="child">The <c>ParamCommandComment</c> node.</param>
+    /// <param name="directions">The directions by parameter name, to add to.</param>
+    private static void ReadParamDirection(JsonElement child, Dictionary<string, string> directions)
+    {
+        if (GetBoolProperty(child, "explicit") &&
+            child.TryGetProperty("param", out var name) && name.GetString() is { Length: > 0 } paramName &&
+            child.TryGetProperty("direction", out var direction) && direction.GetString() is { Length: > 0 } value)
+        {
+            directions.TryAdd(paramName, value);
+        }
+    }
+
+    /// <summary>
     ///     Recursively collects all <c>TextComment</c> leaf node text values from a node
     ///     subtree, rendering inline commands and HTML tags as Markdown (see <see cref="CollectTextNodes"/>).
     /// </summary>
@@ -6669,6 +6904,7 @@ internal sealed partial class ClangAstParser
         var builder = new StringBuilder();
         var state = new CommentTextState(builder) { PreserveLists = preserveLists };
         CollectTextNodes(node, state, skipChildren);
+        state.EscapeUnterminatedCodeSpan();
         state.CloseUnterminatedTags();
 
         var raw = builder.ToString();
@@ -6744,6 +6980,39 @@ internal sealed partial class ClangAstParser
 
         /// <summary>Gets or sets the source indentation of the first list item; nested items are indented relative to it.</summary>
         public int ListBaseIndent { get; set; }
+
+        /// <summary>
+        ///     Gets or sets the length of the backtick run that opened the Markdown code span the text is in, or 0 outside
+        ///     a code span. Text inside a code span is written as it is; text outside it is escaped.
+        /// </summary>
+        public int CodeFence { get; set; }
+
+        /// <summary>Gets or sets the index in <see cref="Builder"/> of the backtick run that opened the current code span.</summary>
+        public int CodeSpanStart { get; set; }
+
+        /// <summary>
+        ///     Gets a value indicating whether the text is inside a code span: a Markdown one opened by backticks, or an
+        ///     open <c>&lt;tt&gt;</c> or <c>&lt;code&gt;</c> tag, whose content becomes a code span when the tag closes.
+        /// </summary>
+        public bool InCode => CodeFence > 0 || OpenSpans.Exists(s => s.Name != "a");
+
+        /// <summary>
+        ///     Escapes a code span that is still open at the end of the text: CommonMark shows its backticks literally,
+        ///     so the text from the opening backticks on is escaped like any other prose (see
+        ///     <see cref="EscapeProseText"/>).
+        /// </summary>
+        public void EscapeUnterminatedCodeSpan()
+        {
+            if (CodeFence == 0)
+            {
+                return;
+            }
+
+            var raw = Builder.ToString(CodeSpanStart, Builder.Length - CodeSpanStart);
+            Builder.Length = CodeSpanStart;
+            Builder.Append(EscapeProseText(raw));
+            CodeFence = 0;
+        }
 
         /// <summary>
         ///     Gets the stack of currently open HTML emphasis tag instances. Tags nested inside an open tag of the
@@ -6859,9 +7128,18 @@ internal sealed partial class ClangAstParser
         var (core, trailing) = SplitTrailingPunctuation(word);
         var builder = state.Builder;
         state.LastWasText = false;
+
+        // Inside a code span the command is code, written as it is
+        if (state.InCode)
+        {
+            builder.Append('@').Append(name);
+            builder.Append(word.Length > 0 ? " " + word : string.Empty);
+            return null;
+        }
+
         if (core.Length == 0)
         {
-            builder.Append(word);
+            builder.Append(EscapeProseText(word));
             return null;
         }
 
@@ -6881,7 +7159,7 @@ internal sealed partial class ClangAstParser
         // Keep trailing punctuation outside the markers; code goes through the shared code-span rule
         if (marker == null)
         {
-            builder.Append(word);
+            builder.Append(EscapeProseText(word));
         }
         else if (marker == "`")
         {
@@ -6889,7 +7167,7 @@ internal sealed partial class ClangAstParser
         }
         else
         {
-            builder.Append(marker).Append(core).Append(marker).Append(trailing);
+            builder.Append(marker).Append(EscapeProseText(core)).Append(marker).Append(EscapeProseText(trailing));
         }
 
         return null;
@@ -6914,7 +7192,7 @@ internal sealed partial class ClangAstParser
             RefLabelRegex().Match(nextText) is { Success: true } match &&
             match.Groups[1].Value.Trim().Length > 0)
         {
-            builder.Append(match.Groups[1].Value.Trim()).Append(" (").Append(code).Append(')').Append(trailing);
+            builder.Append(EscapeProseText(match.Groups[1].Value.Trim())).Append(" (").Append(code).Append(')').Append(trailing);
             return nextText[match.Length..];
         }
 
@@ -7143,13 +7421,24 @@ internal sealed partial class ClangAstParser
                 case "HTMLEndTagComment":
                     var tagName = GetName(child)?.ToLowerInvariant();
                     var isStart = kind == "HTMLStartTagComment";
-                    if (GetHtmlEmphasisMarker(tagName) is { } marker)
+                    if (state.CodeFence > 0)
+                    {
+                        // Inside a Markdown code span a tag is code, written as it is
+                        builder.Append(isStart ? "<" : "</").Append(GetName(child)).Append('>');
+                    }
+                    else if (GetHtmlEmphasisMarker(tagName) is { } marker)
                     {
                         HandleHtmlEmphasisTag(marker, isStart, state);
                     }
                     else if (tagName is "tt" or "code" or "a")
                     {
                         HandleHtmlSpanTag(tagName, child, isStart, state);
+                    }
+                    else if (tagName is "h1" or "h2" or "h3" or "h4" or "h5" or "h6")
+                    {
+                        // A heading tag is shown as written, so a comment cannot add a heading to the page
+                        var tagText = isStart ? $"<{GetName(child)}>" : $"</{GetName(child)}>";
+                        builder.Append(state.InCode ? tagText : EscapeProseText(tagText));
                     }
 
                     // A tag is not a line break: keep adjacent text concatenated as-is
@@ -7202,7 +7491,8 @@ internal sealed partial class ClangAstParser
             // A line not indented past the first item is prose that ends the list: it starts
             // its own paragraph, and a later list starts a new list block
             state.InList = false;
-            builder.Append("\n\n").Append(text.TrimStart());
+            builder.Append("\n\n");
+            AppendCommentText(text.TrimStart(), state);
         }
         else
         {
@@ -7212,7 +7502,7 @@ internal sealed partial class ClangAstParser
                 builder.Append(' ');
             }
 
-            builder.Append(text);
+            AppendCommentText(text, state);
         }
 
         state.LastWasText = true;
@@ -7243,8 +7533,260 @@ internal sealed partial class ClangAstParser
             builder.Append(separator);
         }
 
-        builder.Append(' ', Math.Max(0, indent - state.ListBaseIndent)).Append(item);
+        // The list marker stays as written; the item text is escaped like other text
+        var markerEnd = item.IndexOfAny([' ', '\t']);
+        builder.Append(' ', Math.Max(0, indent - state.ListBaseIndent));
+        if (markerEnd < 0)
+        {
+            builder.Append(item);
+            return;
+        }
+
+        builder.Append(item, 0, markerEnd);
+        AppendCommentText(item[markerEnd..], state);
     }
+
+    /// <summary>
+    ///     Appends comment text with the characters HTML would misread escaped (see <see cref="EscapeProseText"/>),
+    ///     except inside a code span, whose content is written as it is.
+    /// </summary>
+    /// <remarks>
+    ///     Doxygen reads Markdown in comments by default (<c>MARKDOWN_SUPPORT</c>), so emphasis, links, inline code,
+    ///     and lists written in a comment pass through as Markdown; only <c>A angle &lt;T&gt; and a &lt; b</c> must not
+    ///     lose <c>&lt;T&gt;</c> to an HTML tag. Doxygen's own markup (<c>@b</c>, <c>@c</c>, HTML tags) is converted to
+    ///     Markdown separately. A Markdown code span (backticks) is
+    ///     kept, because Doxygen renders it as code too: a run of backticks opens a span and the next run of the same
+    ///     length closes it, also when clang splits the span over several text nodes (it splits text at <c>&lt;</c> and
+    ///     <c>&amp;</c>), so the state is kept in <paramref name="state"/>. The content of an open <c>&lt;tt&gt;</c> or
+    ///     <c>&lt;code&gt;</c> tag is not escaped either, because it becomes a code span. A span still open at the end of
+    ///     the text is escaped then (see <see cref="CommentTextState.EscapeUnterminatedCodeSpan"/>).
+    /// </remarks>
+    /// <param name="text">The comment text, without line breaks.</param>
+    /// <param name="state">The rendering state to append to.</param>
+    private static void AppendCommentText(string text, CommentTextState state)
+    {
+        var builder = state.Builder;
+        var index = 0;
+        while (index < text.Length)
+        {
+            // Write the text up to the next backtick run, escaped outside a code span
+            var tick = text.IndexOf('`', index);
+            var end = tick < 0 ? text.Length : tick;
+            if (end > index)
+            {
+                var segment = text[index..end];
+                builder.Append(state.InCode ? segment : EscapeProseText(segment));
+            }
+
+            if (tick < 0)
+            {
+                return;
+            }
+
+            // A backtick run opens a code span, or closes the open one when it has the same length
+            var run = 1;
+            while (tick + run < text.Length && text[tick + run] == '`')
+            {
+                run++;
+            }
+
+            if (state.CodeFence == 0)
+            {
+                state.CodeFence = run;
+                state.CodeSpanStart = builder.Length;
+            }
+            else if (state.CodeFence == run)
+            {
+                state.CodeFence = 0;
+            }
+
+            builder.Append('`', run);
+            index = tick + run;
+        }
+    }
+
+    /// <summary>
+    ///     Escapes doc-comment prose only where HTML would misread it: every <c>&lt;</c> and <c>&gt;</c>, and an
+    ///     <c>&amp;</c> before a letter or <c>#</c> that does not start an entity reference (<c>&amp;amp;</c>,
+    ///     <c>&amp;#169;</c>), so <c>A angle &lt;T&gt;</c> is not swallowed as an HTML tag.
+    /// </summary>
+    /// <remarks>
+    ///     Markdown written in a comment (emphasis, links, inline code, lists) passes through as written, because
+    ///     Doxygen supports it by default; <c>a &amp;&amp; b</c> stays as written. Heading syntax is escaped separately
+    ///     (see <see cref="EscapeHeadingSyntax"/>), and the pipes of table cells by the table writer. Pure.
+    /// </remarks>
+    /// <param name="text">The prose.</param>
+    /// <returns>The prose with those characters escaped.</returns>
+    internal static string EscapeProseText(string text)
+    {
+        if (text.AsSpan().IndexOfAny('<', '>', '&') < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length + 8);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            var escapes = c is '<' or '>' ||
+                (c == '&' && i + 1 < text.Length && (char.IsAsciiLetter(text[i + 1]) || text[i + 1] == '#') &&
+                 !EntityReferenceRegex().IsMatch(text.AsSpan(i)));
+            if (escapes)
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Matches an HTML entity reference at the start of the text: <c>&amp;name;</c>, <c>&amp;#123;</c>, or <c>&amp;#x1F;</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^&(?:[A-Za-z][A-Za-z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});")]
+    private static partial Regex EntityReferenceRegex();
+
+    /// <summary>
+    ///     Removes the backslash escapes that <see cref="EscapeProseText"/> adds: a backslash before <c>&lt;</c>,
+    ///     <c>&gt;</c>, or <c>&amp;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Doc text is escaped when it is collected; a part of it that is later shown as code (the exception type of a
+    ///     <c>@throws</c> on clang 18, a see-also name) is unescaped first, so it is not escaped twice. Other backslashes
+    ///     are Markdown the author wrote and stay. Pure.
+    /// </remarks>
+    /// <param name="text">The escaped text.</param>
+    /// <returns>The text without the escapes.</returns>
+    internal static string UnescapeMarkdown(string text) =>
+        text.Contains('\\', StringComparison.Ordinal) ? ProseEscapeRegex().Replace(text, "$1") : text;
+
+    /// <summary>Matches a backslash escape that <see cref="EscapeProseText"/> adds, capturing the escaped character.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"\\([<>&])")]
+    private static partial Regex ProseEscapeRegex();
+
+    /// <summary>
+    ///     Escapes the Markdown heading syntax in doc-comment prose so a comment cannot add a heading to the page: a
+    ///     <c>#</c> that starts a line (after at most three spaces) and a raw HTML heading tag (<c>&lt;h1&gt;</c> to
+    ///     <c>&lt;h6&gt;</c>, also an end tag) get a backslash, but never inside a code span or a fenced code block.
+    /// </summary>
+    /// <remarks>
+    ///     A heading in a comment would add a heading the page outline and anchors do not expect, so two declarations
+    ///     whose comments hold the same heading would get colliding anchors. Code spans are tracked by their backtick
+    ///     runs across the lines of a paragraph (a blank line ends one), and a fenced block runs from a line that starts
+    ///     with three or more backticks or tildes to the next such line of the same character and at least that length.
+    ///     A <c>&lt;</c> that is already escaped is left alone, so the step is idempotent. Pure. This local helper
+    ///     follows the rule of <c>MarkdownEscaper.EscapeHeadingSyntax</c>, which ApiMark.Core gains in the .NET
+    ///     pull request this branch is not yet rebased onto.
+    /// </remarks>
+    /// <param name="markdown">The collected Markdown of a doc-comment text.</param>
+    /// <returns>The Markdown with heading syntax outside code escaped.</returns>
+    internal static string EscapeHeadingSyntax(string markdown)
+    {
+#pragma warning disable S1135 // The TODO marks the planned switch to the shared Core helper
+        // TODO: Switch to MarkdownEscaper.EscapeHeadingSyntax after rebasing onto the .NET PR that adds it to ApiMark.Core.
+#pragma warning restore S1135
+        var lines = markdown.Split('\n');
+        var builder = new StringBuilder(markdown.Length + 8);
+        string? fence = null;
+        var codeTicks = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (i > 0)
+            {
+                builder.Append('\n');
+            }
+
+            // A fence line opens or closes a fenced block, which is code and written as it is
+            var content = line.TrimStart(' ');
+            var indent = line.Length - content.Length;
+            if (indent <= 3 && CodeFenceRegex().Match(content) is { Success: true } match &&
+                (fence == null || (match.Value[0] == fence[0] && match.Value.Length >= fence.Length)))
+            {
+                fence = fence == null ? match.Value : null;
+                codeTicks = 0;
+                builder.Append(line);
+                continue;
+            }
+
+            if (fence != null)
+            {
+                builder.Append(line);
+                continue;
+            }
+
+            // A blank line ends the paragraph, and any code span left open in it
+            codeTicks = content.Length == 0 ? 0 : codeTicks;
+            var start = codeTicks == 0 && indent <= 3 && content.StartsWith('#') ? indent : -1;
+            codeTicks = AppendEscapingHeadingTags(line, start, codeTicks, builder);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Appends a line of prose, with a backslash before the <c>#</c> at <paramref name="hashIndex"/> and before the
+    ///     <c>&lt;</c> of each raw HTML heading tag outside code spans.
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <param name="hashIndex">The index of a leading <c>#</c> to escape, or -1.</param>
+    /// <param name="codeTicks">The backtick run length of the code span open at the start of the line, or 0.</param>
+    /// <param name="builder">The builder to append to.</param>
+    /// <returns>The backtick run length of the code span open at the end of the line, or 0.</returns>
+    private static int AppendEscapingHeadingTags(string line, int hashIndex, int codeTicks, StringBuilder builder)
+    {
+        var i = 0;
+        while (i < line.Length)
+        {
+            var c = line[i];
+            if (c == '`')
+            {
+                // A backtick run opens a code span, or closes the open one when it has the same length
+                var run = 1;
+                while (i + run < line.Length && line[i + run] == '`')
+                {
+                    run++;
+                }
+
+                if (codeTicks == 0)
+                {
+                    codeTicks = run;
+                }
+                else if (codeTicks == run)
+                {
+                    codeTicks = 0;
+                }
+
+                builder.Append(line, i, run);
+                i += run;
+                continue;
+            }
+
+            var escapes = i == hashIndex ||
+                (codeTicks == 0 && c == '<' && (i == 0 || line[i - 1] != '\\') && HtmlHeadingTagRegex().IsMatch(line.AsSpan(i)));
+            if (escapes)
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+            i++;
+        }
+
+        return codeTicks;
+    }
+
+    /// <summary>Matches the start of a Markdown code fence line: three or more backticks or tildes.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^(?:`{3,}|~{3,})")]
+    private static partial Regex CodeFenceRegex();
+
+    /// <summary>Matches a raw HTML heading start or end tag at the start of the text, such as <c>&lt;h2&gt;</c> or <c>&lt;/H3 class="x"&gt;</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^</?[hH][1-6](?=[\s/>])")]
+    private static partial Regex HtmlHeadingTagRegex();
 
     /// <summary>
     ///     Gets the number of leading whitespace characters of a text node value; a whitespace-only value (the
@@ -7292,16 +7834,16 @@ internal sealed partial class ClangAstParser
     ///     only), or <c>cpp</c> when there is no valid hint. The hint line is removed from the code.
     /// </param>
     /// <returns>
-    ///     The joined code text, trimmed of leading/trailing blank lines, or
-    ///     <see langword="null"/> when the block contains no lines.
+    ///     The joined code text, trimmed of leading/trailing blank lines; empty when the block contains no lines or
+    ///     only a language hint.
     /// </returns>
-    private static string? CollectVerbatimBlockText(JsonElement node, out string language)
+    private static string CollectVerbatimBlockText(JsonElement node, out string language)
     {
         language = "cpp";
         var lines = CollectVerbatimLines(node);
         if (lines.Count == 0)
         {
-            return null;
+            return string.Empty;
         }
 
         // clang exposes "@code{.py}" by putting "{.py}" in the first verbatim line
@@ -8209,6 +8751,8 @@ internal sealed partial class ClangAstParser
             Parameters = parameters,
             IsDeprecated = first.IsDeprecated || later.IsDeprecated,
             Doc = first.Doc ?? later.Doc,
+            Attributes = first.Attributes.Count > 0 ? first.Attributes : later.Attributes,
+            DeprecationMessage = first.DeprecationMessage ?? later.DeprecationMessage,
         };
     }
 
@@ -8233,9 +8777,13 @@ internal sealed partial class ClangAstParser
             StorageClass = signature.StorageClass,
             IsInline = signature.IsInline,
             IsConstexpr = signature.IsConstexpr,
+            IsConstinit = signature.IsConstinit,
+            IsThreadLocal = signature.IsThreadLocal,
             Value = first.Value ?? later.Value,
             IsDeprecated = first.IsDeprecated || later.IsDeprecated,
             Doc = first.Doc ?? later.Doc,
+            Attributes = first.Attributes.Count > 0 ? first.Attributes : later.Attributes,
+            DeprecationMessage = first.DeprecationMessage ?? later.DeprecationMessage,
         };
     }
 
@@ -8253,6 +8801,8 @@ internal sealed partial class ClangAstParser
             Values = first.Values.Count > 0 ? first.Values : later.Values,
             IsDeprecated = first.IsDeprecated || later.IsDeprecated,
             Doc = first.Doc ?? later.Doc,
+            Attributes = first.Attributes.Count > 0 ? first.Attributes : later.Attributes,
+            DeprecationMessage = first.DeprecationMessage ?? later.DeprecationMessage,
         };
 
     /// <summary>Merges a repeated <c>typedef</c> into the entry of its first documented declaration.</summary>
@@ -8276,7 +8826,10 @@ internal sealed partial class ClangAstParser
     private List<CppNamespaceDecl> BuildNamespaces()
     {
         return _nsBuilders.Values
-            .Select(b => b.Build(_namespaceDocs.GetValueOrDefault(b.QualifiedName)))
+            .Select(b => b.Build(_namespaceDocs.GetValueOrDefault(b.QualifiedName)) with
+            {
+                IsInline = _inlineNamespaces.Contains(b.QualifiedName),
+            })
             .ToList();
     }
 

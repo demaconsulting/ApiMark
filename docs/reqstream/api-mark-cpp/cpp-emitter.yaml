@@ -20,6 +20,9 @@ sections:
               - ApiMarkCpp-CppEmitter-RejectNullFactory
               - ApiMarkCpp-CppEmitter-FileNames
               - ApiMarkCpp-CppEmitter-BuildClassDeclaration
+              - ApiMarkCpp-CppEmitter-BuildEnumDeclaration
+              - ApiMarkCpp-CppEmitter-BuildTypeSignatures
+              - ApiMarkCpp-CppEmitter-BuildInlineNamespaceNote
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
               - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
               - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
@@ -79,31 +82,75 @@ sections:
               - CppEmitter_CollisionModel_IsDeterministic
           - id: ApiMarkCpp-CppEmitter-BuildClassDeclaration
             title: >-
-              CppEmitter shall render class declaration lines with final and direct
-              public base-type information when present.
+              CppEmitter shall render the declaration line of a class as declared: its class key (class, struct, or
+              union), its standard attributes after the class key, its name, final, and its direct bases, each with
+              the access specifier and virtual written in the header and the ellipsis of a pack expansion, and a
+              record named by a typedef in the typedef form.
             justification: |
-              The class declaration line gives readers immediate inheritance and finality
-              context without opening the source header.
+              The class declaration line gives readers the class key, inheritance, and finality without opening the
+              source header; showing an access that was not written, or class for a struct or union, misstates the
+              declaration.
             tests:
               - CppEmitter_BuildClassDeclaration_NonFinalNoBase_ReturnsJustClassName
               - CppEmitter_BuildClassDeclaration_FinalClass_AppendsFinalKeyword
               - CppEmitter_BuildClassDeclaration_WithBaseTypes_AppendsInheritanceList
               - CppEmitter_BuildClassDeclaration_FinalClassWithBaseTypes_AppendsFinalAndInheritance
+              - CppEmitter_BuildClassDeclaration_StructWithUnwrittenAccess_OmitsAccess
+              - CppEmitter_BuildClassDeclaration_VirtualAndPackBases_RendersAsWritten
+              - CppEmitter_BuildClassDeclaration_TypedefNamedRecord_WritesTypedefForm
+              - CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey
+              - CppEmitter_BuildClassDeclaration_TypedefNamedWithAttributes_KeepsAttributes
+          - id: ApiMarkCpp-CppEmitter-BuildEnumDeclaration
+            title: >-
+              CppEmitter shall render the declaration line of an enumeration as declared: enum, its scoped keyword
+              (class or struct), its standard attributes, its name, and its fixed underlying type, and an enumeration
+              named by a typedef in the typedef form.
+            justification: |
+              Readers need to know whether enumerators are scoped and which type holds them to use the enumeration
+              correctly.
+            tests:
+              - CppEmitter_BuildEnumDeclaration_ScopedWithUnderlyingType_ReturnsEnumClassLine
+              - CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey
+              - CppEmitter_BuildClassDeclaration_TypedefNamedWithAttributes_KeepsAttributes
+          - id: ApiMarkCpp-CppEmitter-BuildTypeSignatures
+            title: >-
+              CppEmitter shall build the signature block of a class as the qualified-name comment, the #include
+              directive when the header is known, the template header, and the declaration line, in that order, the
+              signature block of an enumeration as the qualified-name comment, the #include directive, and the
+              declaration line, and the values-table row of an enumerator as its name with its initializer as
+              written, for both output formats.
+            justification: |
+              Both output formats must show the same block for a type, and the template header belongs right before
+              the declaration it introduces; putting it before the #include left a class template with no
+              declaration to apply to.
+            tests:
+              - CppEmitter_BuildClassSignature_Template_IncludeThenHeaderThenDeclaration
+              - CppEmitter_BuildEnumSignature_WithInitializers_WritesDeclarationAndValues
+          - id: ApiMarkCpp-CppEmitter-BuildInlineNamespaceNote
+            title: >-
+              CppEmitter shall build, for an inline namespace, a note naming the enclosing namespace (or the global
+              namespace) whose members its declarations also are, and no note for any other namespace.
+            justification: |
+              Both output formats mark an inline namespace with the same text.
+            tests:
+              - CppEmitter_BuildInlineNamespaceNote_InlineNamespace_NamesEnclosingNamespace
           - id: ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
             title: >-
               CppEmitter shall render the template header of a templated declaration (template <> for
-              an explicit specialization), the using declaration of a type alias (a typedef in the
+              an explicit specialization, and the requires-clause after the template parameters on the header
+              line, as written), the using declaration of a type alias (a typedef in the
               equivalent using form), the declaration of a namespace-scope variable as written,
-              with its storage class, inline, and constexpr qualifiers and its value, and the
-              declaration of a class field with its name inside its declarator and its value, also when a
+              with its attributes, its storage class, thread_local, inline, constexpr, and constinit specifiers, and
+              its value, and the declaration of a class field with its attributes, its static, thread_local, inline,
+              constexpr, constinit, and mutable specifiers, its name inside its declarator, its bit-field width, and
+              its value, also when a
               template argument of the type holds a comparison or shift, parenthesized or not or inside array
               bounds (Box<(1 > 2)> values[2], Box<1 < 2> values[2]).
             justification: |
               Both output formats show the same declaration text for a variable, field, or template, so
               the text is built once. clang reports the implied const of a constexpr variable as part of
-              its type; repeating it would not read as the header was written. A field declaration
-              shows no constexpr, so it keeps that const. A declaration such as Box<(1 > 2)>[2] values is
-              not valid C++.
+              its type; repeating it would not read as the header was written, for a constexpr variable and a
+              constexpr data member alike. A declaration such as Box<(1 > 2)>[2] values is not valid C++.
             tests:
               - CppEmitter_BuildVariableDeclaration_QualifiersAndPointer_ReadAsWritten
               - CppEmitter_BuildVariableDeclaration_ConstexprReference_KeepsConst
@@ -122,6 +169,9 @@ sections:
               - CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten
               - CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition
               - CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds
+              - CppEmitter_BuildFunctionDeclaration_RequiresClauses_WritesLeadingAndTrailing
+              - CppEmitter_BuildFieldDeclaration_SpecifiersAndBitWidth_WritesAsDeclared
+              - CppEmitter_BuildVariableDeclaration_ConstinitAndAttributes_Writes
           - id: ApiMarkCpp-CppEmitter-BuildParameterDeclarators
             title: >-
               CppEmitter shall render each named parameter of a function signature with its name inside the
@@ -153,14 +203,19 @@ sections:
               array bounds, such as TBox<int[N > 1 ? 1 : 2]>, or a character or
               string literal, such as Box<'('>); in the trailing
               form when declared with a trailing return type; without a return type for a constructor or
-              conversion function; with static or virtual first, then the explicit specifier as written, and
-              override, final, = 0, and = delete last; and with a given declared name such as a namespace-qualified
+              conversion function; with a placeholder return type (auto, decltype(auto)) as declared; with this
+              before an explicit object parameter; with the template arguments of an explicit specialization after
+              the name and template <> before it; with the standard attributes first, each in its own brackets, then
+              static or virtual, then the explicit specifier as written, then inline, then constexpr or consteval; with the trailing requires-clause, override, final,
+              and = 0, = delete, or = default last; and with a given declared name such as a namespace-qualified
               one.
             justification: |
               Every page, section, and compact member of both output formats shows a function signature, so one
               builder keeps them identical. A signature such as void (*)(int) get_handler(int id) is not valid C++,
-              and one without its defaults, variadic ellipsis, qualifiers, or explicit specifier misstates how the
-              function is called.
+              and one without its defaults, variadic ellipsis, qualifiers, specifiers, this, requires-clause,
+              specialization arguments, or = default misstates how the function is called or reads as another
+              function (an overload instead of a specialization, a function taking an argument instead of one that
+              deduces this).
             tests:
               - CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator
               - CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions
@@ -171,15 +226,25 @@ sections:
               - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator
               - CppEmitter_BuildFunctionDeclaration_ComparisonTemplateArgumentReturns_NameInsideReturnDeclarator
+              - CppEmitter_BuildMethodSignature_ExplicitObjectParameter_WritesThis
+              - CppEmitter_BuildFunctionDeclaration_RequiresClauses_WritesLeadingAndTrailing
+              - CppEmitter_BuildFunctionDeclaration_ExplicitSpecialization_WritesTemplateEmptyHeaderAndArguments
+              - CppEmitter_BuildMethodSignature_Defaulted_AppendsEqualsDefault
+              - CppEmitter_BuildMethodSignature_Specifiers_WritesCanonicalOrder
+              - CppEmitter_BuildMethodSignature_PlaceholderReturn_WrittenBeforeName
+              - CppEmitter_BuildMethodSignature_Attributes_PrefixesAttributes
           - id: ApiMarkCpp-CppEmitter-BuildParameterTypeLists
             title: >-
               CppEmitter shall render the parameter-type list shown after a function name in headings and overload
-              link texts with the simplified parameter types, ending with ... for a C-style variadic function.
+              link texts with the simplified parameter types, this before an explicit object parameter, ending with
+              ... for a C-style variadic function.
             justification: |
               Headings and link texts tell overloads apart by their parameter types; without the ellipsis a
-              variadic overload reads the same as a non-variadic one.
+              variadic overload reads the same as a non-variadic one, and without this an explicit object parameter
+              reads as an argument.
             tests:
               - CppEmitter_BuildParameterTypeList_Variadic_EndsWithEllipsis
+              - CppEmitter_BuildMethodSignature_ExplicitObjectParameter_WritesThis
           - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
             title: >-
               CppEmitter shall write a Template Parameters table listing each named template parameter
@@ -193,8 +258,10 @@ sections:
           - id: ApiMarkCpp-CppEmitter-WriteDocumentationSections
             title: >-
               CppEmitter shall write the documentation of a declaration in one fixed order for both output
-              formats (summary or placeholder, details, labeled sections, example, template parameters,
-              parameters, returns, return values, exceptions, see also), under headings on gradual-disclosure
+              formats (summary or placeholder, details, labeled sections, the deprecation note of a deprecated
+              attribute unless a @deprecated section is present, each example in source order, template parameters,
+              parameters (with a Direction column when a @param entry has a direction), returns, return values,
+              exceptions, see also), under headings on gradual-disclosure
               pages and as tables and labeled lines without headings in the single file, writing code-derived
               text (names, types, values) literally.
             justification: |
@@ -207,14 +274,17 @@ sections:
               - CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans
               - CppEmitter_WriteDocumentation_NullDoc_WritesPlaceholderOnly
               - CppEmitter_WriteDocumentation_ExceptionTypes_UseTypeRenderer
+              - CppEmitter_WriteDocumentation_Deprecated_WritesDeprecationNote
+              - CppEmitter_WriteDocumentation_ParameterDirections_AddsDirectionColumn
           - id: ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
             title: >-
               CppEmitter shall write a see-also reference that is a list of C++ names, split only at the commas
               between names, as one code span per name, where a name may be qualified with :: or Doxygen's #,
               name a destructor, have template arguments (std::map<int, char>), be an operator or conversion
               function name (operator<<, operator(), operator[], operator,, operator bool, operator const char *),
-              and have a parameter list (nesting allowed) with const, volatile, &, &&, and noexcept qualifiers;
-              and shall write any other reference as the Markdown it is.
+              and have a parameter list (nesting allowed) with const, volatile, &, &&, and noexcept qualifiers,
+              also when the doc text holds the name escaped (std::vector\<int\>); and shall write any other
+              reference as the Markdown it is.
             justification: |
               Doxygen accepts these names as references; written as prose, a template's angle brackets read as
               an HTML tag and an operator's symbols as Markdown. Splitting at every comma cut template argument
@@ -222,6 +292,7 @@ sections:
             tests:
               - CppEmitter_WriteDocumentation_SeeAlsoNames_RenderedAsCodeSpans
               - CppEmitter_WriteDocumentation_SeeAlsoTemplateAndOperatorNames_RenderedAsCodeSpans
+              - CppEmitter_WriteDocumentation_SeeAlsoEscapedName_WritesCodeSpan
           - id: ApiMarkCpp-CppEmitter-OrderSpecializationsAfterPrimary
             title: >-
               CppEmitter shall order classes, and namespace-scope variables, by name with each class or

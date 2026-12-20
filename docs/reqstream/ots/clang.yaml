@@ -51,11 +51,16 @@ sections:
               Doxygen @brief, @param, and @return comments are the primary source of
               developer-authored descriptions in C++ code. Clang must expose these so ClangAstParser
               can render them as human-readable paragraphs in the markdown output. Comments on namespaces
-              and every block command (such as @throws, @retval, and @par) must be included too.
+              and every block command (such as @throws, @retval, and @par) must be included too, with the direction
+              of each @param[dir] (direction and explicit), each @code block as its own verbatim block, and the
+              lines after a \link command (which clang reads as a verbatim block that never ends) as verbatim lines.
             tests:
               - CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph
               - ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions
               - ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc
+              - ClangAstParser_Parse_ParamDirections_Returned
+              - ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder
+              - ClangAstParser_Parse_LinkCommand_RendersTextAndTarget
           - id: Clang-AstDump-ExposesTypesAndMembers
             title: >-
               Clang shall expose classes, enums, functions, and their members with
@@ -76,13 +81,18 @@ sections:
           - id: Clang-AstDump-ExposesDeclarationSourceRanges
             title: >-
               Clang shall report, for each declaration in the JSON AST, the byte offsets and token
-              lengths of its name and of the first and last tokens of its source range (for a constructor or
-              conversion function, from its first decl-specifier), and of each default-argument expression, using
-              the macro expansion location when a token comes from a macro.
+              lengths of its name and of the first and last tokens of its source range (for a function, from its
+              first decl-specifier, or from template <> for an explicit specialization), and of each
+              default-argument, enumerator initializer, variable initializer, bit-field width, attribute, and
+              requires-clause constraint expression, using the macro expansion location when a token comes from a
+              macro.
             justification: |
-              Clang exposes the constraint expression of a C++20 concept, and a default argument, only as an
-              expression tree, so ClangAstParser recovers the template header and constraint, and each default
-              argument, as written from the header text, and a using-declaration of a dependent base as written.
+              Clang exposes the constraint expression of a C++20 concept, a default argument, an enumerator
+              initializer, and a requires-clause only as an expression tree (or its computed value), and a placeholder
+              return type and the constexpr and consteval specifiers only as deduced or implied, so ClangAstParser
+              recovers the template header and constraint, each default argument, each enumerator initializer, each
+              requires-clause, the specifiers, and the placeholder return type as written from the header text, and
+              a using-declaration of a dependent base as written.
               That needs exact byte offsets for the declaration's name and range and for the expression.
             tests:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
@@ -94,6 +104,46 @@ sections:
               - ClangAstParser_Parse_MacroDefaultArguments_ReturnedAsWritten
               - ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue
               - ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier
+              - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
+              - ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten
+              - ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared
+              - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten
+              - ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments
+              - ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage
+              - ClangAstParser_Parse_LiteralValues_ReadAsWritten
+          - id: Clang-AstDump-ExposesDeclarationDetails
+            title: >-
+              Clang shall report in the JSON AST the class key of each record (tagUsed), the type, written access
+              (writtenAccess, none when not written), virtual, and pack expansion of each base specifier, the scoped
+              keyword (scopedEnumTag) and fixed underlying type (fixedUnderlyingType) of each enumeration, the
+              initializer expression of each enumerator, whether each namespace is inline (isInline), whether each
+              parameter is an explicit object parameter (explicitObjectParameter), whether each function is declared
+              inline (inline), = default (explicitlyDefaulted), or = delete (explicitlyDeleted), the template
+              arguments of an explicit specialization of a function template, the requires-clause constraint of each
+              template and function as an expression child, the template parameters it invents for an abbreviated
+              function template as implicit (isImplicit), the storage class (storageClass), constexpr, mutable,
+              thread storage (tls), and bit-field width (isBitfield and an expression child) of each variable and data
+              member, and each nodiscard, noreturn, deprecated (with its message), maybe_unused, no_unique_address,
+              and constinit attribute as an attribute node, marking those it adds or copies (implicit, inherited).
+            justification: |
+              ClangAstParser shows class, enumeration, function, variable, and data member declarations as declared
+              and marks inline namespaces, which needs these details of the declaration as written rather than as
+              clang resolved them (the access in effect, the computed enumerator value, the invented template
+              parameters).
+            tests:
+              - ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack
+              - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
+              - ClangAstParser_Parse_InlineNamespace_MarkedInline
+              - ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter
+              - ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten
+              - ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters
+              - ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments
+              - ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted
+              - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |

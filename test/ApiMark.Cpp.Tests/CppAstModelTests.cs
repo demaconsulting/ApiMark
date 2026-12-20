@@ -61,7 +61,7 @@ public class CppAstModelTests
 
     /// <summary>
     ///     Validates that the optional slots of a <see cref="CppDocComment"/> default to empty when not provided:
-    ///     no example (language <c>cpp</c>) and no template parameters, exceptions, return values, see-also
+    ///     no examples and no template parameters, exceptions, return values, see-also
     ///     references, or labeled sections.
     /// </summary>
     [Fact]
@@ -71,8 +71,7 @@ public class CppAstModelTests
         var doc = new CppDocComment("Summary.", null, [], null);
 
         // Assert
-        Assert.Null(doc.Example);
-        Assert.Equal("cpp", doc.ExampleLanguage);
+        Assert.Empty(doc.Examples);
         Assert.Empty(doc.TemplateParams);
         Assert.Empty(doc.Exceptions);
         Assert.Empty(doc.ReturnValues);
@@ -81,15 +80,16 @@ public class CppAstModelTests
     }
 
     /// <summary>
-    ///     Validates that the exceptions, return values, see-also references, and labeled sections of a
+    ///     Validates that the examples, exceptions, return values, see-also references, and labeled sections of a
     ///     <see cref="CppDocComment"/> are stored as given, in order.
     /// </summary>
     [Fact]
     public void CppDocComment_Construction_SetsStructuredSlots()
     {
         // Arrange / Act
-        var doc = new CppDocComment("Summary.", null, [], null, "f();")
+        var doc = new CppDocComment("Summary.", null, [], null)
         {
+            Examples = [new CppCodeExample("f();", "cpp"), new CppCodeExample("g()", "py")],
             Exceptions = [new CppParamDoc("std::out_of_range", "When out of range.")],
             ReturnValues = [new CppParamDoc("0", "Success."), new CppParamDoc("-1", "Failure.")],
             SeeAlso = ["other"],
@@ -97,7 +97,8 @@ public class CppAstModelTests
         };
 
         // Assert
-        Assert.Equal("f();", doc.Example);
+        Assert.Equal(["f();", "g()"], doc.Examples.Select(e => e.Code));
+        Assert.Equal("py", doc.Examples[1].Language);
         Assert.Equal(new CppParamDoc("std::out_of_range", "When out of range."), Assert.Single(doc.Exceptions));
         Assert.Equal(["0", "-1"], doc.ReturnValues.Select(v => v.Name));
         Assert.Equal("other", Assert.Single(doc.SeeAlso));
@@ -125,6 +126,38 @@ public class CppAstModelTests
 
         // Assert
         Assert.Equal("Shape", baseType.Name);
+    }
+
+    /// <summary>
+    ///     Validates that the declaration details of classes, bases, enumerations, enumerators, and namespaces default to
+    ///     undeclared (a <c>class</c> key, no written access, unscoped, no underlying type or initializer, not inline)
+    ///     and store the supplied values.
+    /// </summary>
+    [Fact]
+    public void CppTypeDeclarationDetails_Defaults_AreUndeclared()
+    {
+        // Arrange / Act
+        var cls = new CppClass("Widget", [], [], [], [], [], [], false, false, null, null);
+        var baseType = new CppBaseType("Bs") { Access = "protected", IsVirtual = true, IsPackExpansion = true };
+        var en = new CppEnum("Mode", [], false, null, null);
+        var value = new CppEnumValue("On", null) { Initializer = "0x10" };
+        var ns = new CppNamespaceDecl("conf", [], [], [], [], null);
+
+        // Assert: defaults
+        Assert.Equal("class", cls.ClassKey);
+        Assert.False(cls.IsTypedefNamed);
+        Assert.Null(new CppBaseType("Shape").Access);
+        Assert.Null(en.ScopedKeyword);
+        Assert.Null(en.UnderlyingType);
+        Assert.False(en.IsTypedefNamed);
+        Assert.Null(new CppEnumValue("Off", null).Initializer);
+        Assert.False(ns.IsInline);
+
+        // Assert: supplied values
+        Assert.Equal<(string?, bool, bool)>(("protected", true, true), (baseType.Access, baseType.IsVirtual, baseType.IsPackExpansion));
+        Assert.Equal("0x10", value.Initializer);
+        Assert.Equal("union", (cls with { ClassKey = "union" }).ClassKey);
+        Assert.True((ns with { IsInline = true }).IsInline);
     }
 
     /// <summary>Validates that <see cref="CppTemplateParam"/> stores Name correctly.</summary>
@@ -288,6 +321,96 @@ public class CppAstModelTests
         Assert.True(declared.IsPure);
         Assert.True(declared.IsConversion);
         Assert.Equal("explicit(true)", declared.ExplicitSpecifier);
+    }
+
+    /// <summary>
+    ///     Validates that the declaration-head details of a function (specifiers, <c>= default</c>, explicit
+    ///     specialization, requires-clauses), of a parameter (explicit object parameter), and the requires-clauses of
+    ///     class, alias, and variable templates default to undeclared, and that each can be set.
+    /// </summary>
+    [Fact]
+    public void CppFunction_HeadDetails_DefaultToUndeclared()
+    {
+        // Arrange / Act
+        var fn = new CppFunction("get", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null);
+        var declared = fn with
+        {
+            IsInline = true,
+            IsConstexpr = true,
+            IsConsteval = true,
+            IsDefaulted = true,
+            IsSpecialization = true,
+            TemplateArguments = "<int>",
+            RequiresClause = "Sized<T>",
+            TrailingRequiresClause = "(sizeof(T) > 1)",
+        };
+        var parameter = new CppParameter("self", "Self &&");
+        var cls = new CppClass("Box", [], [], [], [], [], [], false, false, null, null);
+        var alias = new CppTypeAlias("BoxOf", "Box<T>", false, null, null);
+        var variable = new CppVariable("v", "const bool", [], true, false, null, "true", false, null, null);
+
+        // Assert: the defaults
+        Assert.False(fn.IsInline || fn.IsConstexpr || fn.IsConsteval || fn.IsDefaulted || fn.IsSpecialization);
+        Assert.Null(fn.TemplateArguments);
+        Assert.Null(fn.RequiresClause);
+        Assert.Null(fn.TrailingRequiresClause);
+        Assert.False(parameter.IsExplicitObject);
+        Assert.Null(cls.RequiresClause);
+        Assert.Null(alias.RequiresClause);
+        Assert.Null(variable.RequiresClause);
+
+        // Assert: the set values
+        Assert.True(declared.IsInline && declared.IsConstexpr && declared.IsConsteval && declared.IsDefaulted && declared.IsSpecialization);
+        Assert.Equal("<int>", declared.TemplateArguments);
+        Assert.Equal("Sized<T>", declared.RequiresClause);
+        Assert.Equal("(sizeof(T) > 1)", declared.TrailingRequiresClause);
+        Assert.True((parameter with { IsExplicitObject = true }).IsExplicitObject);
+        Assert.Equal("Sized<T>", (cls with { RequiresClause = "Sized<T>" }).RequiresClause);
+    }
+
+    /// <summary>
+    ///     Validates that the data member and variable specifiers, the bit-field width, and the attributes and
+    ///     deprecation message of functions, data members, variables, classes, and enumerations default to undeclared,
+    ///     and that each can be set.
+    /// </summary>
+    [Fact]
+    public void CppField_DeclarationDetails_DefaultToUndeclared()
+    {
+        // Arrange / Act
+        var field = new CppField("flags", "unsigned int", CppAccessibility.Public, false, false, null, null);
+        var declared = field with
+        {
+            IsConstexpr = true,
+            IsInline = true,
+            IsMutable = true,
+            IsConstinit = true,
+            IsThreadLocal = true,
+            BitWidth = "3",
+            Attributes = ["maybe_unused"],
+            DeprecationMessage = "use g",
+        };
+        var variable = new CppVariable("v", "int", [], false, false, null, null, false, null, null);
+        var fn = new CppFunction("get", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null);
+        var cls = new CppClass("Box", [], [], [], [], [], [], false, false, null, null);
+        var en = new CppEnum("Mode", [], false, null, null);
+
+        // Assert: the defaults
+        Assert.False(field.IsConstexpr || field.IsInline || field.IsMutable || field.IsConstinit || field.IsThreadLocal);
+        Assert.Null(field.BitWidth);
+        Assert.False(variable.IsConstinit || variable.IsThreadLocal);
+        Assert.Empty(field.Attributes);
+        Assert.Empty(variable.Attributes);
+        Assert.Empty(fn.Attributes);
+        Assert.Empty(cls.Attributes);
+        Assert.Empty(en.Attributes);
+        Assert.Null(field.DeprecationMessage ?? variable.DeprecationMessage ?? fn.DeprecationMessage ?? cls.DeprecationMessage ?? en.DeprecationMessage);
+
+        // Assert: the set values
+        Assert.True(declared.IsConstexpr && declared.IsInline && declared.IsMutable && declared.IsConstinit && declared.IsThreadLocal);
+        Assert.Equal("3", declared.BitWidth);
+        Assert.Equal(["maybe_unused"], declared.Attributes);
+        Assert.Equal("use g", declared.DeprecationMessage);
+        Assert.Equal(["nodiscard"], (fn with { Attributes = ["nodiscard"] }).Attributes);
     }
 
     /// <summary>Validates that <see cref="CppClass"/> stores core properties correctly.</summary>

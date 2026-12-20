@@ -816,6 +816,108 @@ with their docs and the summary `A point in the plane.`), `number_t` (fields `i`
 `a` and its summary, the nested enum `cell_kind_t` with the value `cell_empty`, and no type alias. Tested by
 `ClangAstParser_Parse_ClassScopeTypedefNamedRecord_ReturnedAsNestedClass`.
 
+**Typedef-named marks**: Verifies that `point_t`, `power_mode_t`, `cell_t`, and `cell_kind_t` are marked
+typedef-named, `number_t` has the `union` key, and `TypedefRecordHost` is not marked. Tested by
+`ClangAstParser_Parse_TypedefNamedTags_MarkedTypedefNamed`.
+
+**Class keys and bases as written**: Verifies that the classes of `DeclarationFixtures.h` have the keys `struct`,
+`union`, and `class` as declared, that `Derived` has the base `Widget` with access `public`, `Crtp` the base
+`Base<Crtp>` with no access, `Mixed` the bases `private Point` and `protected virtual Widget`, and `Pack` the pack
+expansion `Bs`. Tested by `ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack`.
+
+**Enum declarations and initializers**: Verifies the scoped keyword and underlying type of `Mode` (`class`,
+`unsigned char`), `Flags` (`unsigned`, as written rather than clang's `unsigned int`), `Color` (none), `Level`
+(`struct`, `short`), `Phase` (`class` and no underlying type, although clang reports `int` for it), and the nested
+`Kind` (`class`, `char`), and the initializers `0x10`, `1u << 0`, `1u << 1`, `1`,
+`-1`, and `'a'` as written, with none for an enumerator without an initializer. Tested by
+`ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers`.
+
+**Inline namespaces**: Verifies that `fixtures::declarations::v1` is marked inline and `fixtures::declarations` is not.
+Tested by `ClangAstParser_Parse_InlineNamespace_MarkedInline`.
+
+**Explicit object parameters**: Verifies, in a C++23 inline header, that the `this` parameter of the member function
+template `get` and of `val` is marked an explicit object parameter, `get` keeps its `auto &&` return type, and the
+ordinary parameter of `plain` is not marked; skipped when the installed clang rejects the header. Tested by
+`ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter`.
+
+**Requires-clauses as written**: Verifies that in `DeclarationCpp20Fixtures.h` the leading requires-clauses of `copy`,
+`same_size` (written over two lines, returned as `Sized<T> && Sized<U>`), the class template `Box`, the alias template
+`BoxOf`, and the variable template `is_boxable`, and the trailing requires-clauses of `sink` and the member `Box::put`,
+are returned as written, each only where it is written. Tested by
+`ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten`.
+
+**Abbreviated function templates**: Verifies that `abbreviated(Sized auto x)` and the member `Box::take` have no
+template parameters, the parameter type `Sized auto`, and that `mixed` keeps only its written parameter `T`. Tested by
+`ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters`.
+
+**Function template explicit specializations**: Verifies that `max_of<int>` is marked a specialization with the
+arguments `<int>`, no template parameters, `constexpr`, and the return type `const int &`, and that the primary
+`max_of` has no arguments and the parameter `T`. Tested by
+`ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments`.
+
+**Defaulted functions**: Verifies that the `= default` constructors of `Defaults` and the defaulted comparison
+operators of `Ordered` are marked defaulted and not `constexpr` (clang reports them `constexpr`), and the deleted
+assignment is deleted and not defaulted. Tested by `ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted`.
+
+**Declared return types**: Verifies that `auto deduced()`, `decltype(auto) forward(int &x)`, `const auto &first(...)`,
+the free `deduced` and `forward_ref`, and the defaulted `auto operator<=>` return their placeholder as declared, and
+`twice` keeps `int`. Tested by `ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared`.
+
+**Function specifiers as written**: Verifies that `twice` is `static constexpr`, `count` is `inline` only, a member
+defined in its class is not `inline`, `max_of` is `constexpr`, the free `deduced` is `inline` only, and `answer` is
+`consteval` and not `constexpr`. Tested by `ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly`.
+
+**Function heads with attributes and macros**: Verifies that the placeholder return type and the `constexpr` and
+`inline` specifiers are read past a leading `[[nodiscard]]`, an empty macro, an empty function-like macro, a GNU
+`__attribute__`, and a `[[deprecated("use constexpr auto")]]` whose argument names keywords, that an `inline` a macro
+produces is seen, and that `auto` in a comment does not count. Tested by
+`ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten`.
+
+**Declaration specifiers as written**: Verifies, in a C++20 inline header, that a `static inline` data member is
+`inline` and a `static constexpr` one is not (clang reports it inline), that `mutable`, `thread_local`, and
+`constinit` are kept, that a bit-field's width is `2 + 1` as written, that `static constexpr auto value = V;` keeps
+the type `auto` and the value `V`, that a namespace-scope `constinit` variable has the value `0`, and that a
+namespace-scope `static` function is static. Tested by
+`ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly`.
+
+**Attributes**: Verifies `nodiscard`, `nodiscard("why")`, `noreturn`, `deprecated` with and without a message (the
+message unescaped, the spelling as written), the GNU `warn_unused_result` as `nodiscard`, no attributes on a plain
+function, and the attributes of a class, a data member, an enumeration, and a variable. Tested by
+`ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage`.
+
+**Literal values as written**: Verifies that `3.14159`, `0x10`, `2.71828`, and `-0x1` are returned as written and a
+computed `2 * 21` is not returned. Tested by `ClangAstParser_Parse_LiteralValues_ReadAsWritten`.
+
+**Several code examples**: Verifies that two `@code` blocks are returned in order with their languages (`cpp`, `py`)
+and the text between them is a details paragraph. Tested by
+`ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder`.
+
+**Empty code examples**: Verifies that an empty `@code` block and one with only `{.py}` are kept as empty examples
+(`cpp` and `py`). Tested by `ClangAstParser_Parse_EmptyCodeBlocks_KeptAsEmptyExamples`.
+
+**Parameter directions**: Verifies `in`, `out`, and `in,out` for `@param[in]`, `@param[out]`, and `@param[in,out]`, and
+no direction for a plain `@param`. Tested by `ClangAstParser_Parse_ParamDirections_Returned`.
+
+**Link commands**: Verifies that `\link Widget the widget\endlink` inside `@brief` gives `the widget (`Widget`)` with
+the rest of the line and the next line in the summary and a later `@param` line as a details paragraph, that
+`\link Paint \endlink` in a block comment gives the code span alone with the paragraph after a blank line kept (and
+escaped), and that an unclosed `\link` ends at its line. Tested by
+`ClangAstParser_Parse_LinkCommand_RendersTextAndTarget`.
+
+**Escaped doc text**: Verifies `A angle \<T\> and a \< b && c \> d.`, that backtick code spans (also ones clang splits
+at `<` and `&`), `*care*`, a Markdown link, `_this_`, `&amp;`, and list markers pass through while `@b bold` still
+converts, that a stray `&b` and an unterminated span are escaped, that the clang 18 `@throws` name is not escaped, and
+that a see-also text has its `<` escaped. `EscapeProseText` escapes only `<`, `>`, and an `&` that starts no entity
+reference, and `UnescapeMarkdown` reverses only those escapes. Tested by
+`ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans`, `ClangAstParser_EscapeProseText_HtmlSignificantOnly_Escaped`,
+`ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis` (`Plain **raw** text.`), and
+`ClangAstParser_Parse_SeeAlsoTemplateAndOperatorNames_KeepsTextAsWritten`.
+
+**Heading syntax escaped**: Verifies that a paragraph starting with `#` and a raw `<h2>` tag are escaped while `<h3>`
+in a code span is kept, and that `EscapeHeadingSyntax` escapes a leading `#` (also indented) and raw heading tags but
+not inside code spans (also across lines) or fenced blocks, and leaves escaped text alone. Tested by
+`ClangAstParser_Parse_DocText_HeadingSyntaxEscaped` and `ClangAstParser_EscapeHeadingSyntax_ProseOnly_EscapesHeadings`.
+
 **Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
 specialization `inner<T*>` (parameter `T`). Tested by

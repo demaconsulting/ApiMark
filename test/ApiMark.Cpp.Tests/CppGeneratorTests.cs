@@ -2727,7 +2727,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     /// <summary>
     ///     Validates that the field pages of a class show each field name inside its declarator: a
     ///     function pointer, an array, a member-function pointer, a data-member pointer, a pointer to an
-    ///     array, a pointer array, an array of function pointers, a constexpr function pointer, which keeps its implied const,
+    ///     array, a pointer array, an array of function pointers, a constexpr function pointer, which drops its implied const,
     ///     and template arguments that hold a function pointer or an array pointer, which stay inside the type; a
     ///     namespace variable of such a type also shows its name after the type.
     /// </summary>
@@ -2745,8 +2745,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.EndsWith("\nint (*table)[3];", GetSignature(factory, "fixtures/DeclaratorHolder/table"), StringComparison.Ordinal);
         Assert.EndsWith("\nconst char *names[2];", GetSignature(factory, "fixtures/DeclaratorHolder/names"), StringComparison.Ordinal);
         Assert.EndsWith("\nvoid (*handlers[4])(int);", GetSignature(factory, "fixtures/DeclaratorHolder/handlers"), StringComparison.Ordinal);
-        Assert.Contains("\nvoid (*const noop)(int)", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
-        Assert.Contains("\nconst int sizes[2]", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
+        Assert.EndsWith("\nstatic constexpr void (*noop)(int);", GetSignature(factory, "fixtures/DeclaratorHolder/noop"), StringComparison.Ordinal);
+        Assert.EndsWith("\nstatic constexpr int sizes[2];", GetSignature(factory, "fixtures/DeclaratorHolder/sizes"), StringComparison.Ordinal);
         Assert.EndsWith("DeclaratorBox<void (*)(int)> callbacks;", GetSignature(factory, "fixtures/DeclaratorHolder/callbacks"), StringComparison.Ordinal);
         Assert.EndsWith("DeclaratorBox<int, int (*)(char *)> cleanup;", GetSignature(factory, "fixtures/DeclaratorHolder/cleanup"), StringComparison.Ordinal);
         Assert.EndsWith("DeclaratorBox<int (*)[3]> rows;", GetSignature(factory, "fixtures/DeclaratorHolder/rows"), StringComparison.Ordinal);
@@ -3224,7 +3224,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: conversions
         var operators = Signatures("fixtures/ExplicitWidget/operators");
-        Assert.Contains(operators, s => s.EndsWith("\nexplicit operator bool() const", StringComparison.Ordinal));
+        Assert.Contains(operators, s => s.EndsWith("\n[[nodiscard]] explicit operator bool() const", StringComparison.Ordinal));
         Assert.Contains(operators, s => s.EndsWith("\nvirtual explicit operator long() const", StringComparison.Ordinal));
         Assert.Contains(operators, s => s.EndsWith("\ntemplate <typename T>\nexplicit operator T *() const", StringComparison.Ordinal));
         Assert.Contains(operators, s => s.EndsWith("\noperator int() const", StringComparison.Ordinal));
@@ -3249,7 +3249,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         // Assert
         Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nexplicit ExplicitWidget(int value)", signatures);
         Assert.Contains("// fixtures::ExplicitWidget::ExplicitWidget\nExplicitWidget(double value)", signatures);
-        Assert.Contains("// fixtures::ExplicitWidget::operator bool\nexplicit operator bool() const", signatures);
+        Assert.Contains("// fixtures::ExplicitWidget::operator bool\n[[nodiscard]] explicit operator bool() const", signatures);
         Assert.Contains("// fixtures::ExplicitWidget::operator T *\ntemplate <typename T>\nexplicit operator T *() const", signatures);
         Assert.Contains("// fixtures::ExplicitDerived::ExplicitDerived\nexplicit ExplicitDerived(int value)", signatures);
     }
@@ -3742,7 +3742,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
     /// <summary>
     ///     Validates that no page of either output format holds the path of the fixture headers or a clang source
-    ///     location, and that variables holding a lambda are declared <c>auto</c>.
+    ///     location, and that variables holding a lambda are declared <c>auto</c> with the lambda as written.
     /// </summary>
     [Fact]
     public void CppGenerator_Generate_LambdaVariable_NoHostPathInAnyPage()
@@ -3769,8 +3769,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.DoesNotContain(texts, t => t.Contains(includeDir, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(texts, t => t.Contains(forwardIncludeDir, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(texts, t => t.Contains("lambda at", StringComparison.Ordinal));
-        Assert.Contains("inline auto on_event;", GetSignature(_fixture.PublicFactory, "fixtures.spelling/on_event"), StringComparison.Ordinal);
-        Assert.Contains("constexpr auto square;", GetSignature(_fixture.PublicFactory, "fixtures.spelling/square"), StringComparison.Ordinal);
+        Assert.Contains("inline auto on_event = [](int x) { return x; };", GetSignature(_fixture.PublicFactory, "fixtures.spelling/on_event"), StringComparison.Ordinal);
+        Assert.Contains("constexpr auto square = [](int x) { return x * x; };", GetSignature(_fixture.PublicFactory, "fixtures.spelling/square"), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -3891,5 +3891,506 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.DoesNotContain(factory.Writers["global/f"].Operations.OfType<HeadingOperation>(), h => h.Text == "External Types");
         Assert.True(factory.Writers.ContainsKey("global/Widget"), "Expected the page of global::Widget");
         Assert.True(factory.Writers.ContainsKey("global-namespace/Widget"), "Expected the page of the global Widget");
+    }
+
+    /// <summary>Returns the code of every signature block of the single-file output.</summary>
+    /// <param name="factory">The single-file factory.</param>
+    /// <returns>The signature code blocks of <c>api.md</c>, in order.</returns>
+    private static List<string> GetSingleFileSignatures(InMemoryMarkdownWriterFactory factory) =>
+        factory.Writers["api"].Operations.OfType<SignatureOperation>().Select(s => s.Code).ToList();
+
+    /// <summary>
+    ///     Validates that every class of the declaration fixture shows its declaration line, as declared (class key,
+    ///     template header after the <c>#include</c>, <c>final</c>, and the bases as written), the same in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypeDeclarations_ShownInBothFormats()
+    {
+        // Arrange
+        const string include = "#include \"fixtures/DeclarationFixtures.h\"\n";
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Point"] = "// fixtures::declarations::Point\n" + include + "struct Point",
+            ["Value"] = "// fixtures::declarations::Value\n" + include + "union Value",
+            ["Array"] = "// fixtures::declarations::Array<T, N>\n" + include + "template <typename T, std::size_t N = 4>\nclass Array",
+            ["Derived"] = "// fixtures::declarations::Derived\n" + include + "class Derived final : public Widget",
+            ["Crtp"] = "// fixtures::declarations::Crtp\n" + include + "struct Crtp : Base<Crtp>",
+            ["Mixed"] = "// fixtures::declarations::Mixed\n" + include + "struct Mixed : private Point, protected virtual Widget",
+            ["Pack"] = "// fixtures::declarations::Pack<Bs...>\n" + include + "template <typename... Bs>\nstruct Pack : Bs...",
+        };
+
+        // Act
+        var singleFile = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+
+        // Assert
+        foreach (var (type, signature) in expected)
+        {
+            Assert.Equal(signature, GetSignature(_fixture.PublicFactory, $"fixtures.declarations/{type}"));
+            Assert.Contains(signature, singleFile);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a typedef-named record and enumeration show the typedef form as their declaration line in
+    ///     both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_TypedefNamedTags_ShowTypedefDeclaration()
+    {
+        // Act
+        var singleFile = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+
+        // Assert
+        Assert.EndsWith("\ntypedef struct { ... } point_t;", GetSignature(_fixture.PublicFactory, "fixtures/point_t"), StringComparison.Ordinal);
+        Assert.EndsWith("\ntypedef enum { ... } power_mode_t;", GetSignature(_fixture.PublicFactory, "fixtures/power_mode_t"), StringComparison.Ordinal);
+        Assert.Contains(singleFile, s => s.EndsWith("\ntypedef union { ... } number_t;", StringComparison.Ordinal));
+        Assert.Contains(singleFile, s => s.EndsWith("\ntypedef enum { ... } power_mode_t;", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that every enumeration of the declaration fixture shows its declaration line (scoped keyword and
+    ///     underlying type as written) and each enumerator with its initializer as written, the same in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_EnumDeclarationsAndValues_ShownInBothFormats()
+    {
+        // Arrange
+        const string include = "#include \"fixtures/DeclarationFixtures.h\"\n";
+        var expected = new Dictionary<string, (string Signature, string[] Values)>(StringComparer.Ordinal)
+        {
+            ["Mode"] = ("// fixtures::declarations::Mode\n" + include + "enum class Mode : unsigned char", ["Off", "On = 0x10"]),
+            ["Flags"] = ("// fixtures::declarations::Flags\n" + include + "enum Flags : unsigned", [@"F1 = 1u \<\< 0", @"F2 = 1u \<\< 1"]),
+            ["Color"] = ("// fixtures::declarations::Color\n" + include + "enum Color", ["Red = 1", "Green"]),
+            ["Level"] = ("// fixtures::declarations::Level\n" + include + "enum struct Level : short", ["Low = -1"]),
+            ["Phase"] = ("// fixtures::declarations::Phase\n" + include + "enum class Phase", ["Start"]),
+            ["Widget/Kind"] = ("// fixtures::declarations::Widget::Kind\n" + include + "enum class Kind : char", ["First = 'a'", "Second"]),
+        };
+
+        // Act
+        var singleFile = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
+        var singleFileSignatures = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+        var singleFileTables = singleFile.OfType<TableOperation>().Select(t => t.Rows.Select(r => r[0]).ToList()).ToList();
+
+        // Assert
+        foreach (var (page, (signature, values)) in expected)
+        {
+            var writer = _fixture.PublicFactory.Writers[$"fixtures.declarations/{page}"];
+            Assert.Equal(signature, Assert.Single(writer.Operations.OfType<SignatureOperation>()).Code);
+            Assert.Equal(values, writer.Operations.OfType<TableOperation>().Single().Rows.Select(r => r[0]));
+            Assert.Contains(signature, singleFileSignatures);
+            Assert.Contains(singleFileTables, rows => rows.SequenceEqual(values));
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the single file qualifies nested types, and their members, with their enclosing classes, as
+    ///     the gradual pages do.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NestedTypeNames_QualifiedInSingleFile()
+    {
+        // Arrange
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Widget/Inner"] = "// fixtures::declarations::Widget::Inner\n",
+            ["Outer/In{int}"] = "// fixtures::declarations::Outer::In<int>\n",
+            ["Array/Node"] = "// fixtures::declarations::Array::Node<K>\n",
+        };
+
+        // Act
+        var singleFile = GetSingleFileSignatures(_fixture.PublicSingleFileFactory);
+
+        // Assert
+        foreach (var (page, comment) in expected)
+        {
+            Assert.StartsWith(comment, GetSignature(_fixture.PublicFactory, $"fixtures.declarations/{page}"), StringComparison.Ordinal);
+            Assert.Contains(singleFile, s => s.StartsWith(comment, StringComparison.Ordinal));
+        }
+
+        Assert.Contains(singleFile, s => s.StartsWith("// fixtures::declarations::Widget::Inner::z\n", StringComparison.Ordinal));
+        Assert.DoesNotContain(singleFile, s => s.StartsWith("// fixtures::declarations::Inner", StringComparison.Ordinal));
+        Assert.DoesNotContain(singleFile, s => s.StartsWith("// fixtures::declarations::In<int>", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that an inline namespace is marked as inline under its heading in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_InlineNamespace_MarkedInline()
+    {
+        // Arrange
+        const string note = "Inline namespace: its declarations are also members of `fixtures::declarations`.";
+        var singleFile = _fixture.PublicSingleFileFactory.Writers["api"].Operations.ToList();
+
+        // Act
+        var heading = singleFile.FindIndex(op => op is HeadingOperation { Text: "fixtures::declarations::v1" });
+
+        // Assert
+        Assert.Equal(note, _fixture.PublicFactory.Writers["fixtures.declarations.v1"].Operations.OfType<ParagraphOperation>().First().Text);
+        Assert.True(heading >= 0, "Expected the heading of the inline namespace");
+        Assert.Equal(note, Assert.IsType<ParagraphOperation>(singleFile[heading + 1]).Text);
+        Assert.DoesNotContain(_fixture.PublicFactory.Writers["fixtures.declarations"].Operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith("Inline namespace", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Asserts that a declaration ends a signature block of a gradual page and of the single file.
+    /// </summary>
+    /// <param name="gradual">The gradual-disclosure factory.</param>
+    /// <param name="page">The page key of the gradual page.</param>
+    /// <param name="singleFile">The single-file factory.</param>
+    /// <param name="declaration">The declaration the gradual signature block ends with (after the comment and include lines).</param>
+    /// <param name="singleFileDeclaration">
+    ///     The declaration in the single file, where free functions are namespace-qualified, or <see langword="null"/> when
+    ///     it is the same as <paramref name="declaration"/>.
+    /// </param>
+    private static void AssertDeclarationInBothFormats(
+        InMemoryMarkdownWriterFactory gradual,
+        string page,
+        InMemoryMarkdownWriterFactory singleFile,
+        string declaration,
+        string? singleFileDeclaration = null)
+    {
+        Assert.True(gradual.Writers.TryGetValue(page, out var writer), $"Expected page '{page}'");
+        Assert.Contains(writer.Operations.OfType<SignatureOperation>(), s => s.Code.EndsWith("\n" + declaration, StringComparison.Ordinal));
+        var expected = singleFileDeclaration ?? declaration;
+        Assert.Contains(GetSingleFileSignatures(singleFile), s => s == expected || s.EndsWith("\n" + expected, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the requires-clauses of function, class, alias, and variable templates are shown on the
+    ///     template header line, and trailing requires-clauses after the declarator, as written, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_RequiresClauses_ShownAsWritten()
+    {
+        // Arrange
+        var gradual = _fixture.Cpp20PublicFactory;
+        var single = _fixture.Cpp20SingleFileFactory;
+        const string Ns = "fixtures::declarations::";
+
+        // Act / Assert: leading requires-clauses
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/copy", single, "template <typename T> requires Sized<T>\nT copy(const T &v)", $"template <typename T> requires Sized<T>\nT {Ns}copy(const T &v)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/same_size", single, "template <typename T, typename U> requires Sized<T> && Sized<U>\nbool same_size(const T &a, const U &b)", $"template <typename T, typename U> requires Sized<T> && Sized<U>\nbool {Ns}same_size(const T &a, const U &b)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Box", single, "template <typename T> requires Sized<T>\nstruct Box");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/BoxOf", single, "template <typename T> requires Sized<T>\nusing BoxOf = Box<T>", "template <typename T> requires Sized<T>\nusing BoxOf = Box<T>;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/is_boxable", single, "template <typename T> requires Sized<T>\nconstexpr bool is_boxable = true;");
+
+        // Act / Assert: trailing requires-clauses
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/sink", single, "template <typename T>\nvoid sink(T value) requires (sizeof(T) > 1)", $"template <typename T>\nvoid {Ns}sink(T value) requires (sizeof(T) > 1)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Box/put", single, "template <typename U>\nvoid put(U value) requires (sizeof(U) > 1)");
+    }
+
+    /// <summary>
+    ///     Validates that an abbreviated function template shows no invented template header and no Template
+    ///     Parameters row for its <c>auto</c> parameters, while a written template parameter still shows, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AbbreviatedFunctionTemplate_NoInventedTemplateHeader()
+    {
+        // Arrange
+        var gradual = _fixture.Cpp20PublicFactory;
+        var single = _fixture.Cpp20SingleFileFactory;
+
+        // Act
+        var abbreviatedPage = gradual.Writers["fixtures.declarations/abbreviated"].Operations;
+        var mixedRows = gradual.Writers["fixtures.declarations/mixed"].Operations.OfType<TableOperation>().First().Rows;
+
+        // Assert: no template header and no Template Parameters section for the invented parameters
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/abbreviated", single, "#include \"fixtures/DeclarationCpp20Fixtures.h\"\ninline void abbreviated(Sized auto x)", "inline void fixtures::declarations::abbreviated(Sized auto x)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Box/take", single, "void take(Sized auto value)");
+        Assert.DoesNotContain(abbreviatedPage.OfType<HeadingOperation>(), h => h.Text == "Template Parameters");
+        Assert.DoesNotContain(GetSingleFileSignatures(single), s => s.Contains("<auto", StringComparison.Ordinal));
+
+        // Assert: the written template parameter of a mixed function stays, alone
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/mixed", single, "template <typename T>\nvoid mixed(T first, Sized auto second)", "template <typename T>\nvoid fixtures::declarations::mixed(T first, Sized auto second)");
+        Assert.Equal("T", Assert.Single(mixedRows)[0]);
+    }
+
+    /// <summary>
+    ///     Validates that an explicit specialization of a function template shows <c>template &lt;&gt;</c>, its
+    ///     specifiers, and its template arguments after the name, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionTemplateSpecialization_ShowsTemplateArguments()
+    {
+        // Act / Assert
+        AssertDeclarationInBothFormats(
+            _fixture.PublicFactory,
+            "fixtures.declarations/max_of",
+            _fixture.PublicSingleFileFactory,
+            "template <>\nconstexpr const int & max_of<int>(const int &a, const int &b) noexcept",
+            "template <>\nconstexpr const int & fixtures::declarations::max_of<int>(const int &a, const int &b) noexcept");
+        AssertDeclarationInBothFormats(
+            _fixture.PublicFactory,
+            "fixtures.declarations/max_of",
+            _fixture.PublicSingleFileFactory,
+            "template <typename T>\nconstexpr const T & max_of(const T &a, const T &b) noexcept",
+            "template <typename T>\nconstexpr const T & fixtures::declarations::max_of(const T &a, const T &b) noexcept");
+    }
+
+    /// <summary>Validates that explicitly defaulted functions show <c>= default</c> in both formats, as deleted ones show <c>= delete</c>.</summary>
+    [Fact]
+    public void CppGenerator_Generate_DefaultedFunctions_ShowEqualsDefault()
+    {
+        // Arrange
+        const string Defaults = "fixtures.declarations/Defaults";
+
+        // Act / Assert
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, $"{Defaults}/Defaults", _fixture.PublicSingleFileFactory, "Defaults() = default");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, $"{Defaults}/Defaults", _fixture.PublicSingleFileFactory, "Defaults(Defaults &&) noexcept = default");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, $"{Defaults}/operators", _fixture.PublicSingleFileFactory, "Defaults & operator=(const Defaults &) = delete");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/Ordered/operators", _fixture.Cpp20SingleFileFactory, "bool operator==(const Ordered &) const = default");
+    }
+
+    /// <summary>
+    ///     Validates that placeholder return types (<c>auto</c>, <c>decltype(auto)</c>, <c>const auto &amp;</c>, and a
+    ///     defaulted <c>auto operator&lt;=&gt;</c>) are shown as declared, not as deduced, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DeducedReturnTypes_ShownAsDeclared()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+
+        // Act / Assert
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/deduced", single, "auto deduced() const");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/forward", single, "decltype(auto) forward(int &x) const");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/first", single, "const auto & first(const int &x) const");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/deduced", single, "inline auto deduced()", "inline auto fixtures::declarations::deduced()");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/forward_ref", single, "inline decltype(auto) forward_ref(int &x)", "inline decltype(auto) fixtures::declarations::forward_ref(int &x)");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/Ordered/operators", _fixture.Cpp20SingleFileFactory, "auto operator<=>(const Ordered &) const = default");
+    }
+
+    /// <summary>
+    ///     Validates that the <c>inline</c>, <c>constexpr</c>, and <c>consteval</c> specifiers of functions are shown
+    ///     as declared in both formats, and not where they are only implied.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionSpecifiers_ShownAsDeclared()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+
+        // Act / Assert
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/twice", single, "static constexpr int twice(int v)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/count", single, "inline int count() const");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/answer", _fixture.Cpp20SingleFileFactory, "consteval int answer()", "consteval int fixtures::declarations::answer()");
+        Assert.DoesNotContain(GetSingleFileSignatures(single), s => s.Contains("constexpr Defaults(", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a C++23 explicit object parameter (deducing <c>this</c>) is shown with <c>this</c> in the
+    ///     signatures and headings of both formats.
+    /// </summary>
+    /// <remarks>
+    ///     Explicit object parameters need clang 18 or later; the test is skipped when the installed clang (such as an
+    ///     older Apple clang) rejects the header.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_ExplicitObjectParameters_ShownInBothFormats()
+    {
+        // Arrange: a C++23 header of its own, since the shared fixture roots are parsed as C++17 and C++20
+        var includeDir = Path.Join(Path.GetTempPath(), "ApiMarkCppDeducingThis_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(includeDir);
+        try
+        {
+            File.WriteAllText(
+                Path.Join(includeDir, "deducing.h"),
+                """
+                #pragma once
+                namespace deducing {
+                /// @brief A widget whose members deduce this.
+                struct Widget {
+                    /// @brief Returns the object.
+                    /// @tparam Self The object type.
+                    /// @param self The object.
+                    /// @return The object.
+                    template <typename Self>
+                    auto &&get(this Self &&self) { return self; }
+                    /// @brief Returns one.
+                    /// @param w The object.
+                    /// @return One.
+                    int val(this Widget w) { return 1; }
+                };
+                }
+                """);
+            var options = new CppGeneratorOptions { LibraryName = "Deducing", PublicIncludeRoots = [includeDir], CppStandard = "c++2b" };
+            IApiEmitter? parsed = null;
+            try
+            {
+                parsed = new CppGenerator(options).Parse(new InMemoryContext());
+            }
+            catch (InvalidOperationException)
+            {
+                // clang rejected the standard or the header; skipped below
+            }
+
+            if (parsed == null)
+            {
+                Assert.Skip("The installed clang does not support explicit object parameters.");
+            }
+
+            var gradual = new InMemoryMarkdownWriterFactory();
+            var single = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            parsed.Emit(gradual, new EmitConfig(), new InMemoryContext());
+            parsed.Emit(single, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+            // Assert
+            AssertDeclarationInBothFormats(gradual, "deducing/Widget/get", single, "template <typename Self>\nauto && get(this Self &&self)");
+            AssertDeclarationInBothFormats(gradual, "deducing/Widget/val", single, "int val(this Widget w)");
+            Assert.Contains(single.Writers["api"].Operations.OfType<HeadingOperation>(), h => h.Text == @"val(this Widget)");
+        }
+        finally
+        {
+            Directory.Delete(includeDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that data members, namespace-scope variables, and a <c>static</c> free function show their
+    ///     specifiers and bit widths as declared, and a member with a placeholder type its initializer, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DeclarationSpecifiers_ShownAsDeclared()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+        const string Specifiers = "fixtures.declarations/Specifiers";
+
+        // Act / Assert: data members
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/label", single, "static inline int label;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/max_value", single, "static constexpr int max_value = 100;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/computed", single, "static constexpr int computed;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/cache", single, "mutable int cache;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/flags", single, "unsigned int flags : 2 + 1;");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/per_thread", single, "static thread_local int per_thread;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Constant/value", single, "static constexpr auto value = V;");
+
+        // Act / Assert: namespace scope
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/g_per_thread", single, "thread_local inline int g_per_thread;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/internal_answer", single, "static inline int internal_answer()", "static inline int fixtures::declarations::internal_answer()");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/counter", _fixture.Cpp20SingleFileFactory, "constinit int counter = 0;");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/Initialized/count", _fixture.Cpp20SingleFileFactory, "static inline constinit int count = 7;");
+    }
+
+    /// <summary>
+    ///     Validates that the standard attributes of functions, data members, variables, and classes are shown in their
+    ///     signatures in both formats, a GNU spelling as the standard attribute it stands for, and that a deprecated
+    ///     declaration gets a deprecation note with the attribute's message.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_Attributes_ShownWithDeprecationNote()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+        const string Specifiers = "fixtures.declarations/Specifiers";
+
+        // Act / Assert: attributes in both formats
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/value", single, "[[nodiscard]] int value() const noexcept");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/checked", single, "[[nodiscard(\"the value is the point\")]] int checked() const");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/fail", single, "[[noreturn]] void fail()");
+        AssertDeclarationInBothFormats(gradual, $"{Specifiers}/spare", single, "[[maybe_unused]] int spare;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/g_spare", single, "[[maybe_unused]] inline int g_spare;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/gnu_answer", single, "[[nodiscard]] int gnu_answer()", "[[nodiscard]] int fixtures::declarations::gnu_answer()");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/reasoned", _fixture.Cpp20SingleFileFactory, "[[nodiscard(\"the answer matters\")]] int reasoned()", "[[nodiscard(\"the answer matters\")]] int fixtures::declarations::reasoned()");
+
+        // Act / Assert: deprecated declarations, with their notes
+        var deprecated = _fixture.WithDeprecatedFactory;
+        Assert.EndsWith("\n[[deprecated(\"use value\")]] int legacy() const", GetSignature(deprecated, $"{Specifiers}/legacy"), StringComparison.Ordinal);
+        Assert.Contains("> **Deprecated:** use value", GetPageTexts(deprecated, $"{Specifiers}/legacy"));
+        Assert.Contains("> **Deprecated**", GetPageTexts(deprecated, $"{Specifiers}/oldest"));
+        Assert.EndsWith("\nstruct [[deprecated(\"use Specifiers\")]] Retired", GetSignature(deprecated, "fixtures.declarations/Retired"), StringComparison.Ordinal);
+        Assert.Contains("> **Deprecated:** use Specifiers", GetPageTexts(deprecated, "fixtures.declarations/Retired"));
+        Assert.EndsWith("\ntypedef struct [[deprecated(\"use Point\")]] { ... } old_point_t;", GetSignature(deprecated, "fixtures.declarations/old_point_t"), StringComparison.Ordinal);
+        Assert.False(_fixture.PublicFactory.Writers.ContainsKey($"{Specifiers}/legacy"));
+    }
+
+    /// <summary>
+    ///     Validates that doc-comment prose escapes only what HTML would misread in both formats (<c>\&lt;T\&gt;</c>),
+    ///     that Markdown emphasis (<c>*many*</c>) and a backtick code span pass through, and that a leading <c>#</c> and
+    ///     a raw HTML heading tag do not make a heading.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DocText_EscapedInBothFormats()
+    {
+        // Arrange
+        string[] expected =
+        [
+            "Copies values; a angle \\<T\\> and a \\< b && c \\> d.",
+            "Use `std::vector<int> &v` for *many* values.\n\n\\# Not a heading\n\n\\<h2\\>Raw\\</h2\\> heading tag.\n\nOr in Python:",
+        ];
+
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.declarations/copy_values");
+        var single = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        Assert.All(expected, text => Assert.Contains(text, gradual));
+        Assert.All(expected, text => Assert.Contains(text, single));
+        Assert.DoesNotContain(_fixture.PublicFactory.Writers["fixtures.declarations/copy_values"].Operations.OfType<HeadingOperation>(), h => h.Text.Contains("heading", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that every <c>@code</c> block of a comment is shown, in source order, in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_SeveralCodeBlocks_AllShown()
+    {
+        // Arrange
+        string[] expected = ["cpp: copy_values(a, b, c);", "py: copy_values(a, b, c)"];
+
+        // Act
+        static List<string> Blocks(IEnumerable<MarkdownOperation> operations) =>
+            operations.OfType<CodeBlockOperation>().Select(c => $"{c.Language}: {c.Code}").ToList();
+        var gradual = Blocks(_fixture.PublicFactory.Writers["fixtures.declarations/copy_values"].Operations);
+        var single = Blocks(_fixture.PublicSingleFileFactory.Writers["api"].Operations);
+
+        // Assert
+        Assert.Equal(expected, gradual);
+        Assert.Equal(expected, single.Where(block => block.Contains("copy_values", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Validates that <c>@param[in]</c>, <c>@param[out]</c>, and <c>@param[in,out]</c> fill a Direction column in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_ParameterDirections_Shown()
+    {
+        // Arrange
+        string[] expectedDirections = ["in", "out", "in, out"];
+
+        // Act
+        static TableOperation ParameterTable(IEnumerable<MarkdownOperation> operations) =>
+            operations.OfType<TableOperation>().First(t => t.Rows.Any(r => r[0] == "source"));
+        var gradual = ParameterTable(_fixture.PublicFactory.Writers["fixtures.declarations/copy_values"].Operations);
+        var single = ParameterTable(_fixture.PublicSingleFileFactory.Writers["api"].Operations);
+
+        // Assert
+        Assert.Equal(["Parameter", "Type", "Direction", "Description"], gradual.Headers);
+        Assert.Equal(expectedDirections, gradual.Rows.Select(r => r[2]));
+        Assert.Equal(gradual.Headers, single.Headers);
+        Assert.Equal(expectedDirections, single.Rows.Select(r => r[2]));
+    }
+
+    /// <summary>Validates that a <c>\link</c> command is shown as its text with the target as code, in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_LinkCommand_Shown()
+    {
+        // Arrange
+        const string summary = "Draws with the specifiers (`Specifiers`).";
+
+        // Act / Assert
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicFactory, "fixtures.declarations/draw"));
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicSingleFileFactory, "api"));
+    }
+
+    /// <summary>Validates that floating-point and hexadecimal literals are shown as written in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_LiteralValues_ShownAsWritten()
+    {
+        // Act / Assert
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, "fixtures.declarations/Specifiers/pi", _fixture.PublicSingleFileFactory, "static constexpr double pi = 3.14159;");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, "fixtures.declarations/Specifiers/mask", _fixture.PublicSingleFileFactory, "static constexpr unsigned int mask = 0x10;");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, "fixtures.declarations/e", _fixture.PublicSingleFileFactory, "inline constexpr double e = 2.71828;");
     }
 }

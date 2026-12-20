@@ -113,7 +113,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: `IMarkdownWriterFactory factory`, `string nsKey`, `CppEmitter.NamespaceDeclarations nsDecls`,
     `CppTypeLinkResolver cppResolver`.
   - *Preconditions*: `factory`, `nsKey`, and `nsDecls` must not be null.
-  - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, the namespace's doc comment
+  - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, for an inline namespace the note
+    of `CppEmitter.BuildInlineNamespaceNote` (its declarations are also members of the enclosing namespace), the
+    namespace's doc comment
     through `CppEmitter.WriteDocumentation` without the no-description placeholder (nothing when it has none), then
     emits Types, Enums, Type
     Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the Variables table has Variable,
@@ -128,8 +130,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     display name, class, and resolver.
   - *Preconditions*: `ctx` must not be null; `ctx.Class` must not be null.
   - *Algorithm*: creates a writer at `(nsKey, className)`, emits an H1 heading with the display name, the signature
-    block (qualified name comment, optional template declaration, `#include` directive, optional class declaration
-    line), the documentation and Template Parameters section (`CppEmitter.WriteDocumentation`), base-types paragraph,
+    block (`WriteClassSignatureBlock`: qualified name comment, `#include` directive, template header, and class
+    declaration line), the documentation and Template Parameters section (`CppEmitter.WriteDocumentation`), base-types
+    paragraph,
     then calls `WriteClassMemberTables`. If the class has no visible members, no nested classes, no type aliases, no
     nested enums, and no visible using-declarations, returns after emitting the heading, signature block,
     documentation, base-types paragraph, and External Types section; otherwise proceeds to `WriteClassMemberTables`.
@@ -152,9 +155,12 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Parameters*: `IMarkdownWriterFactory factory`, `string nsKey`, `string nsDisplayName`,
     `CppEnum cppEnum`.
   - *Preconditions*: `factory` and `cppEnum` must not be null.
-  - *Algorithm*: creates a writer at `(nsKey, cppEnum.Name)`, emits an H1 heading, the
-    qualified-name comment and optional `#include` directive in a signature block, the documentation
-    (`CppEmitter.WriteDocumentation`), a Values table if the enum has enumerators, and the External Types section.
+  - *Algorithm*: creates a writer at `(nsKey, cppEnum.Name)`, emits an H1 heading, the signature block of
+    `CppEmitter.BuildEnumSignature` (qualified-name comment, `#include` directive when the location is known, and the
+    declaration line with the scoped keyword and underlying type), the documentation
+    (`CppEmitter.WriteDocumentation`), a Values table if the enum has enumerators (rows from
+    `CppEmitter.BuildEnumValueRow`, each enumerator with its initializer as written, such as `On = 0x10`), and the
+    External Types section.
 
 - **WriteTypeAliasPage**: `private void WriteTypeAliasPage(IMarkdownWriterFactory factory,
   string nsKey, string nsDisplayName, CppTypeAlias alias, CppTypeLinkResolver cppResolver)` —
@@ -244,11 +250,10 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
 - **WriteClassSignatureBlock**: `private void WriteClassSignatureBlock(IMarkdownWriter writer,
   CppClass cls, string qualifiedClassName)` — emits the fenced C++ signature block for a class.
   - *Parameters*: `IMarkdownWriter writer`, `CppClass cls`, `string qualifiedClassName`.
-  - *Algorithm*: calls `GetIncludePath` on the source file, builds a signature string from the
-    qualified name comment, optional template declaration, `#include` directive, and optional
-    class declaration line, then calls `writer.WriteSignature`. Returns immediately without
-    emitting any signature content when `cls.Location` is null or `cls.Location.File` is null
-    or empty.
+  - *Algorithm*: writes `CppEmitter.BuildClassSignature` with the include path of `cls.Location`
+    (`GetIncludePathOrNull`): the qualified name comment, the `#include` directive when the location is known, the
+    template header, and the class declaration line (class key, `final`, and the bases as written). Every class
+    gets the block, also one without a location (then without the `#include`).
 
 - **WriteClassBaseTypesParagraph**: `private static void WriteClassBaseTypesParagraph(
   IMarkdownWriter writer, CppClass cls)` — emits the `**Inherits**: …` paragraph when the class

@@ -14,9 +14,9 @@ Tests run with the standard xUnit.net test runner.
 ### Acceptance Criteria
 
 - Every record type stores its constructor parameters in the correct properties.
-- `CppParameter.DefaultValue` and `CppDocComment.Example` are `null` when omitted, and
-  `CppDocComment.Exceptions`, `ReturnValues`, `SeeAlso`, and `Sections` are empty unless supplied and keep the
-  supplied order; `CppDocSection` stores its label and text.
+- `CppParameter.DefaultValue` is `null` when omitted, and `CppDocComment.Examples`, `Exceptions`, `ReturnValues`,
+  `SeeAlso`, and `Sections` are empty unless supplied and keep the supplied order; `CppDocSection` stores its label
+  and text.
 - `CppDocComment` implements value equality.
 - `CppAccessibility` contains exactly `Public`, `Protected`, and `Private`.
 - `CppField`, `CppFunction`, and `CppClass` expose their core behavioral flags correctly.
@@ -47,12 +47,12 @@ name, template parameters, template header, constraint expression, and deprecate
 `CppConcept_Construction_SetsNameTemplateAndConstraint`.
 
 **CppDocComment optional slots default to empty**: Verifies that constructing `CppDocComment`
-without an example leaves `Example` `null` with language `cpp`, and its template parameters, exceptions, return
+without an example leaves `Examples` empty, and its template parameters, exceptions, return
 values, see-also references, and sections empty, matching the documented optional metadata contract. Tested by
 `CppDocComment_OptionalSlots_WhenNotProvided_AreEmpty`.
 
-**CppDocComment stores its structured slots**: Verifies that the example, exceptions, return values, see-also
-references, and sections given to a `CppDocComment` are stored in order. Tested by
+**CppDocComment stores its structured slots**: Verifies that the examples (code and language), exceptions, return
+values, see-also references, and sections given to a `CppDocComment` are stored in order. Tested by
 `CppDocComment_Construction_SetsStructuredSlots`.
 
 **CppDocSection stores its label and text**: Verifies that `CppDocSection` stores `Precondition` and its text.
@@ -90,6 +90,24 @@ property. Tested by `CppFunction_Construction_SetsCoreProperties`.
 **CppClass.IsFinal flag is correctly stored**: Verifies that a `CppClass` constructed with
 `IsFinal = false` reports that value correctly. Tested by
 `CppClass_Construction_SetsCoreProperties`.
+
+**Type declaration details default to undeclared**: Verifies that a class defaults to the `class` key and not
+typedef-named, a base to no written access, an enumeration to unscoped with no underlying type, an enumerator to no
+initializer, and a namespace to not inline, and that supplied values (a protected virtual pack base, `0x10`, `union`,
+inline) are stored. Tested by `CppTypeDeclarationDetails_Defaults_AreUndeclared`.
+
+**Function head details default to undeclared**: Verifies that a function defaults to not `inline`, `constexpr`,
+`consteval`, defaulted, or a specialization, with no template arguments and no requires-clauses, a parameter to not an
+explicit object parameter, and a class, alias, and variable to no requires-clause, and that supplied values are
+stored. Tested by `CppFunction_HeadDetails_DefaultToUndeclared`.
+
+**Data member, variable, and attribute details default to undeclared**: Verifies that a field defaults to none of
+`constexpr`, `inline`, `mutable`, `constinit`, and `thread_local` and no bit-field width, a variable to neither
+`constinit` nor `thread_local`, and a function, field, variable, class, and enumeration to no attributes and no
+deprecation message, and that supplied values are stored. Tested by `CppField_DeclarationDetails_DefaultToUndeclared`.
+A doc comment defaults to no examples and stores several in order
+(`CppDocComment_OptionalSlots_WhenNotProvided_AreEmpty`,
+`CppDocComment_Construction_SetsStructuredSlots`).
 
 **CppField.IsDeprecated flag**: Verifies that a `CppField` constructed with `IsDeprecated = false`
 reports that value correctly from the `IsDeprecated` property. Tested by

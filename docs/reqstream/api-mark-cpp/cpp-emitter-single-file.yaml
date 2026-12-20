@@ -19,6 +19,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-EmitsGlobalNamespaceSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsLibraryNameHeading
               - ApiMarkCpp-CppEmitterSingleFile-EmitsNamespaceHeading
+              - ApiMarkCpp-CppEmitterSingleFile-MarkInlineNamespaces
               - ApiMarkCpp-CppEmitterSingleFile-EmitsClassSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsFreeFunctionSection
               - ApiMarkCpp-CppEmitterSingleFile-EmitsEnumSection
@@ -84,7 +85,38 @@ sections:
               Class sections keep type-level information discoverable in single-file output.
             children:
               - ApiMarkCpp-CppEmitterSingleFile-ListUsingDeclarations
+              - ApiMarkCpp-CppEmitterSingleFile-ShowTypeDeclarations
+              - ApiMarkCpp-CppEmitterSingleFile-QualifyNestedTypes
             tests: [CppEmitterSingleFile_Emit_ClassData_ContainsClassSection]
+          - id: ApiMarkCpp-CppEmitterSingleFile-ShowTypeDeclarations
+            title: >-
+              CppEmitterSingleFile shall show in every class section and every namespace-scope and nested enum section
+              a signature block with the qualified name (with the template parameters of a class template), the
+              #include directive, the template header, and the declaration line, in that order, as the
+              gradual-disclosure pages do, and each enumerator in the values table with its initializer as written.
+            justification: |
+              Class sections showed no bases, final, or class key, and enum sections had no signature at all, so the
+              single file documented less than the gradual-disclosure pages.
+            tests:
+              - CppEmitterSingleFile_Emit_ClassSection_ShowsDeclarationLine
+              - CppEmitterSingleFile_Emit_EnumSection_ShowsSignature
+          - id: ApiMarkCpp-CppEmitterSingleFile-QualifyNestedTypes
+            title: >-
+              CppEmitterSingleFile shall qualify a nested type, and its members, aliases, and enums, with its
+              enclosing classes in the qualified-name comments, as the gradual-disclosure pages do.
+            justification: |
+              The comment gave conf::Inner for conf::Widget::Inner, a name that does not exist.
+            tests:
+              - CppEmitterSingleFile_Emit_NestedClass_QualifiesWithEnclosingClass
+          - id: ApiMarkCpp-CppEmitterSingleFile-MarkInlineNamespaces
+            title: >-
+              CppEmitterSingleFile shall write, under the heading of an inline namespace, a note that its
+              declarations are also members of the enclosing namespace.
+            justification: |
+              Readers can name the declarations of an inline namespace without it; the single file must say so, as
+              the gradual-disclosure namespace page does.
+            tests:
+              - CppEmitterSingleFile_Emit_InlineNamespace_WritesInlineNote
           - id: ApiMarkCpp-CppEmitterSingleFile-EmitsFreeFunctionSection
             title: CppEmitterSingleFile shall emit a section for each documented free function.
             justification: |

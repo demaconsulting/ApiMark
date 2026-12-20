@@ -23,6 +23,19 @@ sections:
           - ApiMarkCpp-CppGenerator-ApiMdListsAllNamespacesWithTypeCount
           - ApiMarkCpp-CppGenerator-GroupOperatorOverloadsOnSinglePage
           - ApiMarkCpp-CppGenerator-ShowDirectInheritanceInTypeSignature
+          - ApiMarkCpp-CppGenerator-RenderEnumDeclarationsAndValues
+          - ApiMarkCpp-CppGenerator-QualifyNestedTypeNames
+          - ApiMarkCpp-CppGenerator-MarkInlineNamespaces
+          - ApiMarkCpp-CppGenerator-RenderExplicitObjectParameters
+          - ApiMarkCpp-CppGenerator-RenderRequiresClauses
+          - ApiMarkCpp-CppGenerator-OmitImplicitTemplateParameters
+          - ApiMarkCpp-CppGenerator-RenderFunctionTemplateSpecializations
+          - ApiMarkCpp-CppGenerator-RenderDefaultedFunctions
+          - ApiMarkCpp-CppGenerator-RenderDeclaredReturnTypes
+          - ApiMarkCpp-CppGenerator-RenderFunctionSpecifiers
+          - ApiMarkCpp-CppGenerator-RenderDeclarationSpecifiers
+          - ApiMarkCpp-CppGenerator-RenderAttributes
+          - ApiMarkCpp-CppGenerator-RenderLiteralsAsWritten
           - ApiMarkCpp-CppGenerator-EmitIntraDocLinksInTableCells
           - ApiMarkCpp-CppGenerator-ApplyGitignoreStylePatternSelectionToHeaders
           - ApiMarkCpp-CppGenerator-SearchIncludeFoldersWithoutFollowingFoundLinks
@@ -97,6 +110,7 @@ sections:
           - ApiMarkCpp-CppEmitterGradualDisclosure-RenderNamesLiterally
           - ApiMarkCpp-CppEmitterSingleFile-RenderNamesLiterally
           - ApiMarkCpp-CppTypeLinkResolver-EscapeTypeText
+          - ApiMarkCpp-CppGenerator-EscapeDocCommentText
         tests:
           - CppGenerator_Generate_MarkdownSignificantSignatures_RenderLiterally
       - id: ApiMarkCpp-EmitExternalTypesSection

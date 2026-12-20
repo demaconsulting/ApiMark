@@ -195,26 +195,43 @@ constructs.
   pages an unqualified type name links to the type C++ finds from where it is written, from the enclosing class and
   namespace outward and the global namespace last: `void f(Widget* w);` inside `namespace global` links
   `global::Widget`, even when the global namespace declares a `Widget` too. Earlier versions listed the
-  global namespace as `global` (`global.md`); the old pages are removed on the next run
+  global namespace as `global` (`global.md`); the old pages are removed on the next run. An inline namespace
+  (`inline namespace v1`) is marked under its heading in both formats: *Inline namespace: its declarations are also
+  members of `conf`.*
 - **Template parameters** — every class, function, alias, variable, and concept template shows its template
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
-  each named parameter's `@tparam` description
-- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier; an unnamed struct,
+  each named parameter's `@tparam` description. A requires-clause after the template parameters is shown on the
+  header line as written (`template <typename T> requires std::copyable<T>`), for function, class, alias, and
+  variable templates. An abbreviated function template (`void abbreviated(Numeric auto x)`) has no template header
+  and no *Template Parameters* rows for its `auto` parameters, as declared
+- **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier. Every type page and
+  single-file section shows the type's declaration line as declared, after the `#include` and the template header:
+  the class key (`struct Point`, `union Value`), `final`, and the direct bases with the access and `virtual` written in
+  the header and the `...` of a pack expansion (`class Derived final : public Widget`, `struct Crtp : Base<Crtp>`, a
+  base written without an access specifier being shown without one); a class template shows
+  `template <typename T, std::size_t N = 4>` and then `class Array`. A nested type is named with its enclosing classes
+  in both formats (`// conf::Widget::Inner`, `// conf::Outer::In<int>`); an unnamed struct,
   union, or enum declared by a `typedef` (`typedef struct { ... } point_t;`, also in a class) is documented as the class
-  or enum `point_t` with its fields or values, and the `typedef` is not listed as an alias as well; union members follow
+  or enum `point_t` with its fields or values, its declaration line is the typedef form
+  (`typedef struct { ... } point_t;`), and the `typedef` is not listed as an alias as well; union members follow
   the same visibility rules as struct members (public by default). Public nested classes, enums, `using` aliases, and
   `typedef`s are documented with the class (nested enums get a page in the class folder); the members of an anonymous
   union or struct are documented as fields of the enclosing class, with the access in effect where the anonymous member
   is declared, and the doc comment of the anonymous member is shown with each of them as an *Anonymous union* (or
   *Anonymous struct*) note. A field is shown as declared, with its name inside a function-pointer, member-pointer, or
-  array declarator (`void (*callback)(int);`, `int values[4];`). A member-pointer type is written relative to the
+  array declarator (`void (*callback)(int);`, `int values[4];`), its `static`, `thread_local`, `inline`, `constexpr`,
+  `constinit` (C++20), and `mutable` specifiers where they are written (a `static constexpr` member, which is
+  implicitly `inline`, is not shown `inline`), and a bit-field's width as written (`unsigned int flags : 2 + 1;`). A
+  member-pointer type is written relative to the
   enclosing namespace and class (`int Statics::*member;` inside `Statics`), the same with every clang version, and
   without a leading global `::` (`int ::ns::Statics::*` and `int ::Thing::*` are shown as `int Statics::*` and
   `int Thing::*`, as clang 18 writes them; inside a namespace that also declares a `Thing`, `Thing::*` therefore does
   not tell the global `Thing` from that namespace's own); in the
   gradual-disclosure tables its class links to the class page when the class is documented. A
-  variable or static data member that holds a lambda is shown as `auto` (`inline auto on_event;`), and a field of an
+  variable or static data member declared `auto` is shown with its initializer as written
+  (`inline auto on_event = [](int x) { return x; };`, `static constexpr auto value = V;`; one longer than 64 characters
+  is shown as `/* ... */`), and a field of an
   unnamed type as `struct (unnamed) field;`: clang names these types after the path of the header, which never
   appears in the output
 - **Functions** — free functions and member functions, including member function templates and constructor templates
@@ -224,8 +241,17 @@ constructs.
   `operator size_type() const`). Every signature is shown as declared: default arguments as written, the
   C-style variadic `...`, parameter packs (`Args &&... args`), the qualifiers after the parameter list (`const`,
   `&&`, `noexcept`), `static`, `virtual`, `explicit` and `explicit(condition)` (C++20) as written on constructors and
-  conversion functions (an inherited constructor keeps the base constructor's), `override`, `final`, `= 0`, and
-  `= delete`. An `explicit` that a macro produces (`#define MY_EXPLICIT explicit`) is not shown. A function that
+  conversion functions (an inherited constructor keeps the base constructor's), `inline`, `constexpr`, and `consteval`
+  where they are written (a defaulted constructor that is only implicitly `constexpr` is not shown `constexpr`), the
+  `this` of a C++23 explicit object parameter (`auto && get(this Self &&self)`), a placeholder return type as declared
+  (`auto`, `decltype(auto)`, `const auto &`, and `auto operator<=>(const Widget &) const = default`, not the type the
+  compiler deduces), a trailing requires-clause (`void sink(T value) requires (sizeof(T) > 1)`), `override`, `final`,
+  `= 0`, `= delete`, and `= default`. A `static` free function shows `static`. An `explicit`, `constexpr`, or
+  `consteval` that a macro produces
+  (`#define MY_EXPLICIT explicit`) is not shown. An explicit specialization of a function template is shown with
+  `template <>` and its template arguments after the name
+  (`constexpr const int & max_of<int>(const int &a, const int &b) noexcept`), on the page of the template's
+  overloads. A function that
   returns a function pointer, member-function pointer, or array reference has its name and parameters inside the
   return type's declarator (`void (*get_handler(int id))(int)`, `int (&row())[3]`), and its *Returns* section shows
   the return type (`void (*)(int)`); a function declared with a trailing return type is shown in that form
@@ -244,7 +270,10 @@ constructs.
   example `using callback_t = void (*)(int)`), and alias templates (with their template header)
 - **Concepts** — C++20 `concept` declarations at namespace scope, with their template parameters, constraint
   expression (as written in the header), and doc comment; parse with `--cpp-standard c++20`
-- **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations
+- **Enumerations** — scoped (`enum class`) and unscoped (`enum`) enumerations, each with its declaration line as
+  declared (`enum class Mode : unsigned char`, `enum Flags : unsigned`) in both formats, and each enumerator with its
+  initializer as written in the values table (`On = 0x10`, `F1 = 1u << 0`; an initializer longer than 64 characters is
+  shown as `/* ... */`)
 - **Class template specializations** — explicit (`template <> struct traits<int>`) and partial
   (`template <typename T> struct traits<T*>`) specializations at namespace scope, and those of a member class template
   in a class (documented as nested classes), each on its own page next to the primary template; implicit and explicit
@@ -260,15 +289,26 @@ constructs.
   parameter types, are not listed. In a class template, a using-declaration of a dependent base
   (`using Base<T>::f;`) is listed as written in a *Using Declarations* table, because what it names is not known until
   the template is instantiated
-- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`, `inline`, and
-  `constexpr` qualifiers, template parameters, and doc comment; the out-of-line definition of a static data member is
+- **Variables** — namespace-scope variables and variable templates, with their type, `extern`, `static`,
+  `thread_local`, `inline`, `constexpr`, and `constinit` specifiers, template parameters, and doc comment; the
+  out-of-line definition of a static data member is
   documented only as the field of its class. Explicit (`template <> constexpr int size_v<int> = 4;`) and partial
   variable template specializations get their own pages next to the primary template; instantiations are not documented
 
+- **Attributes** — the standard attributes `[[nodiscard]]` (with its reason), `[[noreturn]]`, `[[deprecated]]`
+  (with its message), `[[maybe_unused]]`, and `[[no_unique_address]]` of functions, fields, variables, classes, and
+  enumerations are shown in the signature where C++ puts them (`[[nodiscard]] int value() const noexcept`,
+  `struct [[deprecated("use Specifiers")]] Retired`). The same attribute written another way, such as
+  `__attribute__((warn_unused_result))`, is shown as the standard attribute (`[[nodiscard]]`). A declaration with
+  `[[deprecated]]` (documented with `--include-obsolete`) also gets a *Deprecated* note with the message, unless its
+  comment has a `@deprecated` section. clang ignores `[[no_unique_address]]` on Windows targets, so it is not shown
+  there
+
 Constructs are filtered by the `--api-headers` patterns — only declarations from
-matched headers appear in the output. `static constexpr` fields and `constexpr` variables
+matched headers appear in the output. `constexpr` and `constinit` fields and variables
 with a simple literal initializer (e.g. `static constexpr int MaxCount = 42;` or
-`inline constexpr int max_widgets = 16;`) render their value in the signature, including
+`inline constexpr int max_widgets = 16;`) render their value in the signature as written in the header
+(`static constexpr double pi = 3.14159;`, `static constexpr unsigned int mask = 0x10;`), including
 when the literal has a leading unary `+`/`-` directly over it (e.g.
 `static constexpr int Offset = -5;` still renders as a literal). Computed initializers
 (such as `2 * 21` or `T(3.14L)`) are not folded and render without a value. For a
@@ -375,7 +415,7 @@ Block form:
 ```
 
 Every supported command is rendered in both output formats, in this order: the summary, the detailed
-description, the labeled blocks, the example, the template parameters, the parameters, the return value, the
+description, the labeled blocks, the examples, the template parameters, the parameters, the return value, the
 return values, the exceptions, and the see-also references.
 
 | Command | Rendered as |
@@ -383,6 +423,7 @@ return values, the exceptions, and the see-also references.
 | `@brief`, `@short`, or the first paragraph | The summary: in index tables and at the top of the page or section |
 | Later paragraphs, `@details`, `@remarks`, `@remark` | The detailed description, with lists kept |
 | `@param <name>` | The description in the parameters table |
+| `@param[in]`, `@param[out]`, `@param[in,out]` | The description, and the direction in a *Direction* column |
 | `@tparam <name>` | The description in the *Template Parameters* table |
 | `@return`, `@returns`, `@result` | *Returns* (gradual) or a `**Returns:**` line (single file) |
 | `@retval <value>` | A *Return Values* table of value and meaning |
@@ -393,7 +434,8 @@ return values, the exceptions, and the see-also references.
 | `@deprecated`, `@since`, `@todo`, `@bug` | A blockquote labeled *Deprecated*, *Since*, *To do*, or *Bug* |
 | `@author`, `@version`, `@date`, `@copyright` | A blockquote labeled *Author*, *Version*, *Date*, or *Copyright* |
 | `@par Title` | A blockquote labeled with the title; `@par` without a title adds a paragraph |
-| `@code` ... `@endcode` | A fenced code block (see *Example Code Blocks*) |
+| `@code` ... `@endcode` | A fenced code block, one per block, in order (see *Example Code Blocks*) |
+| `\link name text \endlink` | ``text (`name`)``, like `@ref name "text"` (see below) |
 
 A declaration without a summary renders *No description provided.* in the output; a namespace without a doc
 comment shows nothing. Labeled blocks appear in the order you wrote them, each on one line. A plain paragraph
@@ -404,6 +446,17 @@ the `[[deprecated]]` attribute. Other Doxygen commands, such as structural ones 
 A `@see` or `@sa` text that is a comma-separated list of C++ names is written as one code span per name: qualified
 names, template names such as `std::vector<int>`, and operator names such as `operator<<`, `operator()`, and
 `operator bool`, with or without a parameter list. Any other text is written as you wrote it.
+
+Markdown in comments is passed through, as Doxygen supports it by default: emphasis (`**bold**`, `*em*`), links
+(`[text](url)`), inline code (`` `std::vector<int> &v` ``), and lists render as Markdown. Only the characters HTML
+would misread are escaped outside code: `<`, `>`, and an `&` that does not start an entity reference, so
+`A angle <T> and a < b && c > d` keeps its `<T>` (raw HTML tags other than the Doxygen ones listed below are shown as
+text). A line that starts with `#` and a raw HTML heading tag such as `<h2>` are shown as text too, so a comment cannot
+add a heading to the page.
+
+clang reads `\link` as a block that runs to the end of the comment, so everything after the link (the rest of the
+text, and commands such as `@param` written after it) is shown as plain text, in the text the link is in and in
+paragraphs after it. Put `\link` last in a comment, or use `@ref name "text"`, which has no such limit.
 
 A comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`,
 `int /* units */ size();`) hides the doc comment above it: clang attaches no comment to the declaration, so it has no
@@ -485,7 +538,8 @@ Config ParseConfig(const std::string& path);
 
 The content between `@code` and `@endcode` is extracted verbatim by `ClangAstParser`
 from the Doxygen `BlockCommandComment` AST node and emitted as a fenced `cpp` code block
-in the output. The code block appears on the member detail page under the *Example* heading.
+in the output. The code block appears on the member detail page under the *Example* heading. A comment with
+several `@code` blocks shows each of them, in the order written.
 
 Use the Doxygen language hint `@code{.py}` to select another fence language; the hint may contain
 letters, digits, and `+#-_`. Without a hint, or with an invalid one, the fence uses `cpp`.
@@ -560,8 +614,8 @@ texts, and table cells: `int* operator*(int* b)` is written as `operator\*(int \
 `std::vector<int>` as `std::vector\<int\>`, so the asterisk does not start emphasis and the angle
 brackets do not disappear as an HTML tag. An underscore inside a word (`set_value`) stays as written.
 A pipe is escaped only inside tables, so the heading of `operator|` reads `operator|(Flags, Flags)`.
-Using-declarations are shown as code spans. Doc-comment text is Markdown and is written as you
-wrote it.
+Using-declarations are shown as code spans. Doc-comment text is Markdown and is passed through, with
+only the characters HTML would misread escaped (see *Doc Comments*).
 
 The escapes do not change heading anchors: the anchor is the GitHub slug of the rendered heading,
 which is the slug of the name as declared, so `operator\*(int \*)` and `operator*(int *)` give the

@@ -133,6 +133,93 @@ on Windows and a symbolic link elsewhere, and the test is skipped where it canno
 base class in the rendered class declaration line. Tested by
 `CppGenerator_Generate_InheritanceClass_EmitsBaseClassInSignature`.
 
+**Type declaration lines in both formats**: Verifies that every class of `DeclarationFixtures.h` shows the same
+signature block on its gradual page and in the single file: `struct Point`, `union Value`,
+`template <typename T, std::size_t N = 4>` then `class Array` after the `#include`, `class Derived final : public
+Widget`, `struct Crtp : Base<Crtp>`, `struct Mixed : private Point, protected virtual Widget`, and
+`struct Pack : Bs...`. Tested by `CppGenerator_Generate_TypeDeclarations_ShownInBothFormats`.
+
+**Typedef-named declaration lines**: Verifies that `point_t`, `number_t`, and `power_mode_t` end their signature
+blocks with the typedef form in both formats. Tested by `CppGenerator_Generate_TypedefNamedTags_ShowTypedefDeclaration`.
+
+**Enum declaration lines and values in both formats**: Verifies that `Mode`, `Flags`, `Color`, `Level`, `Phase`, and
+the nested `Widget::Kind` show `enum class Mode : unsigned char`, `enum Flags : unsigned`, `enum Color`,
+`enum struct Level : short`, `enum class Phase`, and `enum class Kind : char`, and the values `On = 0x10`,
+`F1 = 1u << 0`, `Red = 1`,
+`Low = -1`, and `First = 'a'` as written, on the gradual pages and in the single file. Tested by
+`CppGenerator_Generate_EnumDeclarationsAndValues_ShownInBothFormats`.
+
+**Nested type names in the single file**: Verifies that the single file names `Widget::Inner`, `Outer::In<int>`, and
+`Array::Node<K>` (and the member `Widget::Inner::z`) with their enclosing classes, as their gradual pages do. Tested by
+`CppGenerator_Generate_NestedTypeNames_QualifiedInSingleFile`.
+
+**Inline namespace marked in both formats**: Verifies that the page and the single-file section of the inline
+namespace `fixtures::declarations::v1` start with the inline-namespace note, and that its enclosing namespace has none.
+Tested by `CppGenerator_Generate_InlineNamespace_MarkedInline`.
+
+**Requires-clauses in both formats**: Verifies that `copy`, `same_size`, `Box`, `BoxOf`, and `is_boxable` show their
+requires-clause on the template header line and `sink` and `Box::put` their trailing requires-clause, on the gradual
+pages and in the single file. Tested by `CppGenerator_Generate_RequiresClauses_ShownAsWritten`.
+
+**Abbreviated function templates in both formats**: Verifies that `abbreviated(Sized auto x)` and `Box::take` show no
+template header and no Template Parameters section, that no signature holds an invented `<auto` parameter, and that
+`mixed` shows only `template <typename T>` and one Template Parameters row. Tested by
+`CppGenerator_Generate_AbbreviatedFunctionTemplate_NoInventedTemplateHeader`.
+
+**Function template explicit specializations in both formats**: Verifies that `max_of` shows the primary template and
+`template <>` then `constexpr const int & max_of<int>(const int &a, const int &b) noexcept` on its page and in the
+single file. Tested by `CppGenerator_Generate_FunctionTemplateSpecialization_ShowsTemplateArguments`.
+
+**Defaulted functions in both formats**: Verifies `Defaults() = default`, `Defaults(Defaults &&) noexcept = default`,
+the deleted assignment, and `bool operator==(const Ordered &) const = default`. Tested by
+`CppGenerator_Generate_DefaultedFunctions_ShowEqualsDefault`.
+
+**Declared return types in both formats**: Verifies `auto deduced() const`, `decltype(auto) forward(int &x) const`,
+`const auto & first(const int &x) const`, the free `inline auto deduced()` and `inline decltype(auto)
+forward_ref(int &x)`, and `auto operator<=>(const Ordered &) const = default`. Tested by
+`CppGenerator_Generate_DeducedReturnTypes_ShownAsDeclared`.
+
+**Function specifiers in both formats**: Verifies `static constexpr int twice(int v)`, `inline int count() const`, and
+`consteval int answer()`, and that no defaulted constructor is shown `constexpr`. Tested by
+`CppGenerator_Generate_FunctionSpecifiers_ShownAsDeclared`.
+
+**Explicit object parameters in both formats**: Verifies, from a C++23 header of its own, `template <typename Self>`
+then `auto && get(this Self &&self)` and `int val(this Widget w)` on the member pages and in the single file, and the
+single-file heading `val(this Widget)`; skipped when the installed clang rejects the header. Tested by
+`CppGenerator_Generate_ExplicitObjectParameters_ShownInBothFormats`.
+
+**Declaration specifiers in both formats**: Verifies `static inline int label;`, `static constexpr int max_value =
+100;`, `static constexpr int computed;`, `mutable int cache;`, `unsigned int flags : 2 + 1;`, `static thread_local int
+per_thread;`, `static constexpr auto value = V;`, `thread_local inline int g_per_thread;`, `static inline int
+internal_answer()`, `constinit int counter = 0;`, and `static inline constinit int count = 7;` on the gradual pages
+and in the single file. Tested by `CppGenerator_Generate_DeclarationSpecifiers_ShownAsDeclared`.
+
+**Attributes in both formats**: Verifies `[[nodiscard]]`, `[[nodiscard("...")]]`, `[[noreturn]]`, and
+`[[maybe_unused]]` on functions, a data member, and a variable, the GNU `warn_unused_result` as `[[nodiscard]]`, and,
+with deprecated declarations included, `[[deprecated("use value")]]` on `legacy` with the note `> **Deprecated:** use
+value`, the note `> **Deprecated**` on `oldest`, and `struct [[deprecated("use Specifiers")]] Retired` with its note.
+Tested by `CppGenerator_Generate_Attributes_ShownWithDeprecationNote`.
+
+**Literal values in both formats**: Verifies `static constexpr double pi = 3.14159;`, `static constexpr unsigned int
+mask = 0x10;`, and `inline constexpr double e = 2.71828;`. Tested by
+`CppGenerator_Generate_LiteralValues_ShownAsWritten`.
+
+**Escaped doc text in both formats**: Verifies that `copy_values` shows `a angle \<T\> and a \< b && c \> d`, the code
+span `` `std::vector<int> &v` ``, the emphasis `*many*`, `\# Not a heading`, and `\<h2\>Raw\</h2\>`, with no heading
+added, on its page and in the single file. Tested by `CppGenerator_Generate_DocText_EscapedInBothFormats`.
+
+**Several code blocks in both formats**: Verifies both examples of `copy_values` in order (`cpp`, then `py`). Tested by
+`CppGenerator_Generate_SeveralCodeBlocks_AllShown`.
+
+**Parameter directions in both formats**: Verifies the `Direction` column with `in`, `out`, and `in, out`. Tested by
+`CppGenerator_Generate_ParameterDirections_Shown`.
+
+**Link commands in both formats**: Verifies `Draws with the specifiers (`Specifiers`).`. Tested by
+`CppGenerator_Generate_LinkCommand_Shown`.
+
+**Using-declarations of template base members are not reported**: Verifies that `--enforce-docs All` over the doc-tag
+fixture reports no member of `DocTagDerived`. Tested by `Check_UsingDeclarationOfTemplateBase_NotReported`.
+
 **Union members appear under Public visibility**: Verifies that a union's field and method
 declared before any access specifier receive member pages and are listed on the union's type
 page under `Public` visibility. Tested by

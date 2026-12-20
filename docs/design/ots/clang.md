@@ -76,6 +76,49 @@ users to control the exact compiler version used for parsing.
 - **Template parameter nodes** — `ClassTemplateDecl` nodes wrap `CXXRecordDecl` children and
   carry `TemplateTypeParmDecl` and `NonTypeTemplateParmDecl` children that describe template
   parameters.
+- **Declaration heads** — a `CXXRecordDecl` reports its class key in `"tagUsed"` (`class`, `struct`, `union`) and
+  its bases in a `"bases"` array whose entries hold `"type"."qualType"` as written (`Base<Crtp>`), `"access"` (the
+  access in effect), `"writtenAccess"` (`none` when no access specifier is written), `"isVirtual"`, and
+  `"isPackExpansion"`. An `EnumDecl` reports `"scopedEnumTag"` (`class`/`struct`) and `"fixedUnderlyingType"` (with
+  `"qualType"` keeping an alias as written but a builtin in full, `unsigned int` for `unsigned`). An
+  `EnumConstantDecl`'s initializer is its expression child, whose `"range"` covers the initializer exactly: clang 22
+  wraps it in a `ConstantExpr` with the computed `"value"`, clang 18 may give an `ImplicitCastExpr` without one, so
+  `ClangAstParser` reads the text through the range. A `NamespaceDecl` reports `"isInline"` (also for
+  `namespace a::inline b`). All of these were verified identical in clang 18 and 22.
+- **Function declaration heads** — a `ParmVarDecl` reports `"explicitObjectParameter": true` for a C++23 parameter
+  declared with `this` (also inside a member `FunctionTemplateDecl`). A function reports `"explicitlyDefaulted"`
+  (`"default"`, or `"deleted"` when a written `= default` is implicitly deleted) and `"explicitlyDeleted"` for a written
+  `= delete`; `"inline"` is `isInlineSpecified()`, true only for a written `inline`, but `"constexpr"` is
+  `isConstexpr()`, also true for a defaulted member that is only implicitly constexpr (`Widget() = default`, a
+  defaulted `operator<=>`), and `"immediate"` also marks an escalated function, so `ClangAstParser` reads `constexpr`
+  and `consteval` from the source between `"range"."begin"` and `"loc"`. The `"type"."qualType"` of a function with a
+  placeholder return type is the deduced type (`int ()` for `auto deduced()`), read as declared from the same source
+  span. A requires-clause is an expression child of the template node (after the template parameters) or of the
+  function node (between the parameters and the body) whose range covers the constraint but not the `requires`
+  keyword. The `TemplateTypeParmDecl` clang invents for each `auto` parameter of an abbreviated function template
+  (`x:auto`) is `"isImplicit": true`. A namespace-scope explicit specialization of a function template is a
+  `FunctionDecl` with `TemplateArgument` children whose `"range"."begin"` is the `template` of `template <>` and whose
+  `"loc"` is the name, followed in the source by the argument list. All of these were verified identical in clang 18
+  and 22, except that a declaration's `"range"."begin"` is at a leading `[[attribute]]` in clang 22 and after it in
+  clang 18, so the source scans skip attributes.
+- **Variables, data members, and attributes** — a `VarDecl` reports `"storageClass"`, `"constexpr"` as declared, and
+  `"tls"` for thread storage, but `"inline"` is `isInline()`, also true for a `static constexpr` data member that is
+  only implicitly inline, so `ClangAstParser` reads `inline` and `constexpr` from the source span before the name. A
+  `FieldDecl` reports `"mutable"` and `"isBitfield"`, with the width as its first expression child, whose range covers
+  the width as written. The `"type"."qualType"` of a variable declared `auto` is the deduced type (`const int`, or
+  `const auto` in a template). Attributes are child nodes: `WarnUnusedResultAttr` (`[[nodiscard]]`, also the GNU
+  `warn_unused_result`), `CXX11NoReturnAttr`, `DeprecatedAttr` with its `"message"`, `UnusedAttr`
+  (`[[maybe_unused]]`), `NoUniqueAddressAttr`, and `ConstInitAttr` (`constinit`), whose ranges cover the attribute name
+  and arguments (`nodiscard("why")`); `"implicit"` and `"inherited"` mark attributes clang adds or copies from an
+  earlier declaration. A literal initializer's range covers the literal as written, while its `"value"` is clang's
+  printing (`3.1415899999999999` for `3.14159`, `16` for `0x10`). All of these were verified identical in clang 18 and
+  22. On a Windows (MSVC) target clang ignores `[[no_unique_address]]` (it expects `[[msvc::no_unique_address]]`), so
+  no node is reported there.
+- **Doc comment details** — a `ParamCommandComment` reports `"direction"` (`in`, `out`, `in,out`) with `"explicit":
+  true` only when written; each `@code` block is its own `VerbatimBlockComment`; `\link` is a `VerbatimBlockComment`
+  named `link` with an empty `"closeName"`, whose `VerbatimBlockLineComment` children are every later line of the
+  comment (clang never recognizes `\endlink`). `TextComment` nodes are split at `<` and `&`, also inside backtick code
+  spans. All of these were verified identical in clang 18 and 22.
 - **Unnamed-entity and member-pointer spellings** — clang names a lambda's closure type and an unnamed type after
   its source location, with the absolute path of the header: `ns::(lambda at C:\src\p.hpp:18:19)`; clang 18 writes
   `(unnamed struct at ...)` where clang 22 writes `(unnamed at ...)`. clang 18 also writes the class of a member

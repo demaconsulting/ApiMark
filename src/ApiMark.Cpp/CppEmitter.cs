@@ -317,13 +317,15 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///       <item><c>static</c> or <c>virtual</c> leads (mutually exclusive; <c>static</c> wins; never on a constructor).</item>
     ///       <item>
     ///         <see cref="CppFunction.ExplicitSpecifier"/> (<c>explicit</c> or <c>explicit(expression)</c>, as written,
-    ///         on a constructor or conversion function) follows <c>static</c> or <c>virtual</c> and precedes the
-    ///         declarator, as in <c>virtual explicit operator int() const</c>.
+    ///         on a constructor or conversion function) follows <c>static</c> or <c>virtual</c>, then <c>inline</c>,
+    ///         then <c>constexpr</c> or <c>consteval</c>, all before the declarator, as in
+    ///         <c>virtual explicit operator int() const</c> or <c>static constexpr int cf(int a)</c>.
     ///       </item>
     ///       <item>
-    ///         The parameters, each written with <see cref="BuildParameterDeclarator"/> and its default argument as
-    ///         written, then <c>...</c> for a C-style variadic function, then <see cref="CppFunction.Qualifiers"/>
-    ///         (cv, ref, exception specification) follow the name.
+    ///         The name, then the template arguments of an explicit specialization (<c>max_of&lt;int&gt;</c>), then the
+    ///         parameters, each written with <see cref="BuildParameterDeclarator"/> (<c>this</c> before an explicit
+    ///         object parameter) and its default argument as written, then <c>...</c> for a C-style variadic function,
+    ///         then <see cref="CppFunction.Qualifiers"/> (cv, ref, exception specification).
     ///       </item>
     ///       <item>
     ///         A return type with a declarator group (a pointer or reference to a function or array, or a member
@@ -331,9 +333,12 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///         <c>void (*get(int id) const noexcept)(int)</c> or <c>int (&amp;row() &amp;&amp;)[3]</c>; any other
     ///         return type precedes them. A trailing-return declaration is written in the trailing form, as declared:
     ///         <c>auto get(int id) const -&gt; void (*)(int)</c>. Constructors and conversion functions have no
-    ///         return type.
+    ///         return type. A placeholder return type (<c>auto</c>, <c>decltype(auto)</c>) is shown as declared.
     ///       </item>
-    ///       <item><c>override</c>, <c>final</c>, <c>= 0</c>, and <c>= delete</c> follow the whole declarator.</item>
+    ///       <item>
+    ///         The trailing requires-clause (<c>requires (sizeof(T) &gt; 1)</c>), <c>override</c>, <c>final</c>, and
+    ///         <c>= 0</c>, <c>= delete</c>, or <c>= default</c> follow the whole declarator.
+    ///       </item>
     ///     </list>
     ///     Stateless and thread-safe.
     /// </remarks>
@@ -347,7 +352,49 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     <c>void (*get_handler(int id))(int)</c>, <c>Circle(double radius)</c> for a constructor, or
     ///     <c>explicit operator bool() const</c> for an explicit conversion function.
     /// </returns>
-    internal static string BuildMethodSignature(CppFunction fn, string? declaredName = null)
+    internal static string BuildMethodSignature(CppFunction fn, string? declaredName = null) =>
+        BuildSignaturePrefix(fn) + BuildFunctionDeclarator(fn, declaredName) + BuildSignatureSuffix(fn);
+
+    /// <summary>
+    ///     Builds the attributes and decl-specifiers a signature starts with, each followed by a space: the attributes
+    ///     (<c>[[nodiscard]]</c>), <c>static</c> or <c>virtual</c>, the explicit specifier, <c>inline</c>, then
+    ///     <c>constexpr</c> or <c>consteval</c>.
+    /// </summary>
+    /// <param name="fn">The function.</param>
+    /// <returns>The specifiers, such as <c>[[nodiscard]] static constexpr </c>, or an empty string when there are none.</returns>
+    private static string BuildSignaturePrefix(CppFunction fn)
+    {
+        // Constructors have no storage qualifier; static and virtual are mutually exclusive, and static wins
+        string?[] specifiers =
+        [
+            BuildAttributeSpecifiers(fn.Attributes),
+            fn.IsStatic && !fn.IsConstructor ? "static" : null,
+            fn.IsVirtual && !fn.IsStatic && !fn.IsConstructor ? "virtual" : null,
+            fn.ExplicitSpecifier.Length > 0 ? fn.ExplicitSpecifier : null,
+            fn.IsInline ? "inline" : null,
+            fn.IsConstexpr && !fn.IsConsteval ? "constexpr" : null,
+            fn.IsConsteval ? "consteval" : null,
+        ];
+        return string.Concat(specifiers.OfType<string>().Select(specifier => specifier + " "));
+    }
+
+    /// <summary>
+    ///     Builds the attribute specifiers of a declaration, each attribute in its own brackets, as in
+    ///     <c>[[nodiscard]] [[deprecated("use g")]]</c>.
+    /// </summary>
+    /// <param name="attributes">The attributes without brackets.</param>
+    /// <returns>The attribute specifiers, or <see langword="null"/> when there are none.</returns>
+    internal static string? BuildAttributeSpecifiers(IReadOnlyList<string> attributes) =>
+        attributes.Count == 0 ? null : string.Join(' ', attributes.Select(attribute => $"[[{attribute}]]"));
+
+    /// <summary>
+    ///     Builds the declarator of a signature with its return type: the name, the template arguments of an explicit
+    ///     specialization, the parameters, and the qualifiers, placed relative to the return type.
+    /// </summary>
+    /// <param name="fn">The function.</param>
+    /// <param name="declaredName">The name to declare, or <see langword="null"/> to use <see cref="CppFunction.Name"/>.</param>
+    /// <returns>The return type and declarator, such as <c>void (*get(int id))(int)</c>.</returns>
+    private static string BuildFunctionDeclarator(CppFunction fn, string? declaredName)
     {
         // The parameter list: each declarator with its default argument, then "..." for a variadic function
         var paramParts = fn.Parameters
@@ -361,75 +408,47 @@ internal sealed partial class CppEmitter : IApiEmitter
         }
 
         // The name, parameters, and qualifiers form the function declarator the return type wraps
-        var core = $"{declaredName ?? fn.Name}({string.Join(", ", paramParts)})";
+        var core = $"{declaredName ?? fn.Name}{fn.TemplateArguments}({string.Join(", ", paramParts)})";
         if (fn.Qualifiers.Length > 0)
         {
             core = $"{core} {fn.Qualifiers}";
-        }
-
-        var sb = new System.Text.StringBuilder();
-
-        // Constructors have no return type or storage qualifier prefix; static and virtual are
-        // mutually exclusive, and static takes priority
-        if (!fn.IsConstructor)
-        {
-            if (fn.IsStatic)
-            {
-                sb.Append("static ");
-            }
-            else if (fn.IsVirtual)
-            {
-                sb.Append("virtual ");
-            }
-        }
-
-        // The explicit specifier is a decl-specifier: after static or virtual, before the declarator
-        if (fn.ExplicitSpecifier.Length > 0)
-        {
-            sb.Append(fn.ExplicitSpecifier).Append(' ');
         }
 
         // Place the function declarator relative to the return type
         var returnTypeName = SimplifyTypeName(fn.ReturnTypeName);
         if (fn.IsConstructor || fn.IsConversion)
         {
-            sb.Append(core);
-        }
-        else if (fn.HasTrailingReturn)
-        {
-            sb.Append("auto ").Append(core).Append(" -> ").Append(returnTypeName);
-        }
-        else if (FindDeclaratorGroupEnd(returnTypeName) >= 0)
-        {
-            sb.Append(BuildDeclarator(returnTypeName, core));
-        }
-        else
-        {
-            sb.Append(returnTypeName).Append(' ').Append(core);
+            return core;
         }
 
-        // The override and final specifiers, then the pure or deleted specifier, follow the whole declarator
-        if (fn.IsOverride)
+        if (fn.HasTrailingReturn)
         {
-            sb.Append(" override");
+            return $"auto {core} -> {returnTypeName}";
         }
 
-        if (fn.IsFinal)
-        {
-            sb.Append(" final");
-        }
+        return FindDeclaratorGroupEnd(returnTypeName) >= 0
+            ? BuildDeclarator(returnTypeName, core)
+            : $"{returnTypeName} {core}";
+    }
 
-        if (fn.IsPure)
-        {
-            sb.Append(" = 0");
-        }
-
-        if (fn.IsDeleted)
-        {
-            sb.Append(" = delete");
-        }
-
-        return sb.ToString();
+    /// <summary>
+    ///     Builds what follows the whole declarator of a signature, each part after a space: the trailing
+    ///     requires-clause, <c>override</c>, <c>final</c>, then <c>= 0</c>, <c>= delete</c>, or <c>= default</c>.
+    /// </summary>
+    /// <param name="fn">The function.</param>
+    /// <returns>The suffix, such as <c> requires (sizeof(T) &gt; 1)</c> or <c> override = 0</c>, or an empty string.</returns>
+    private static string BuildSignatureSuffix(CppFunction fn)
+    {
+        string?[] parts =
+        [
+            fn.TrailingRequiresClause == null ? null : $"requires {fn.TrailingRequiresClause}",
+            fn.IsOverride ? "override" : null,
+            fn.IsFinal ? "final" : null,
+            fn.IsPure ? "= 0" : null,
+            fn.IsDeleted ? "= delete" : null,
+            fn.IsDefaulted ? "= default" : null,
+        ];
+        return string.Concat(parts.OfType<string>().Select(part => " " + part));
     }
 
     /// <summary>
@@ -447,12 +466,14 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     function, or <see langword="null"/> to use <see cref="CppFunction.Name"/>.
     /// </param>
     /// <returns>
-    ///     A declaration such as <c>template &lt;typename T&gt;\nT as() const</c>, or <see cref="BuildMethodSignature"/>
-    ///     alone for a function that is not a template.
+    ///     A declaration such as <c>template &lt;typename T&gt;\nT as() const</c>,
+    ///     <c>template &lt;typename T&gt; requires std::copyable&lt;T&gt;\nT copy(const T &amp;v)</c>,
+    ///     <c>template &lt;&gt;\nconst int &amp;max_of&lt;int&gt;(...)</c> for an explicit specialization, or
+    ///     <see cref="BuildMethodSignature"/> alone for a function that is not a template.
     /// </returns>
     internal static string BuildFunctionDeclaration(CppFunction fn, string? declaredName = null)
     {
-        var templateHeader = BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        var templateHeader = BuildTemplateHeader(fn.TemplateParams, fn.IsSpecialization, fn.RequiresClause);
         var signature = BuildMethodSignature(fn, declaredName);
         return templateHeader.Length > 0 ? $"{templateHeader}\n{signature}" : signature;
     }
@@ -464,61 +485,199 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <remarks>
     ///     Shared by every heading and overload link of both output formats so they list the same types; a C-style
     ///     variadic function ends the list with <c>...</c>, so <c>log(const char *)</c> and
-    ///     <c>log(const char *, ...)</c> stay distinguishable. Stateless and thread-safe.
+    ///     <c>log(const char *, ...)</c> stay distinguishable, and an explicit object parameter keeps its <c>this</c>
+    ///     (<c>get(this Self &amp;&amp;)</c>), so it is not read as an argument. Stateless and thread-safe.
     /// </remarks>
     /// <param name="fn">The function whose parameter types to list.</param>
     /// <returns>The simplified parameter types separated by <c>", "</c>; empty for a function without parameters.</returns>
     internal static string BuildParameterTypeList(CppFunction fn)
     {
-        var types = fn.Parameters.Select(p => SimplifyTypeName(p.TypeName));
+        var types = fn.Parameters.Select(p => p.IsExplicitObject ? $"this {SimplifyTypeName(p.TypeName)}" : SimplifyTypeName(p.TypeName));
         return string.Join(", ", fn.IsVariadic ? types.Append("...") : types);
     }
 
     /// <summary>
-    ///     Builds the class declaration line for a <see cref="CppClass"/> for display in the
-    ///     signature block of its type page, appending <c>final</c> when the class is marked
-    ///     final and base class names when inheritance is present.
+    ///     Builds the class declaration line for a <see cref="CppClass"/> for display in the signature block of its
+    ///     type page or section, as declared: the class key, the name, <c>final</c>, and the base clause.
     /// </summary>
     /// <remarks>
-    ///     Used when <see cref="CppClass.IsFinal"/> is true or when the class has direct base
-    ///     types so that the declaration fragment makes the constraint and inheritance chain
-    ///     immediately visible to readers without them needing to open the header file.
+    ///     Every class shows this line so readers see at a glance whether the type is a <c>class</c>, <c>struct</c>,
+    ///     or <c>union</c>, whether it can be derived from, and what it inherits, without opening the header. Each base
+    ///     shows the access and <c>virtual</c> written in the header and nothing more, so <c>struct Crtp :
+    ///     Base&lt;Crtp&gt;</c> is not shown as <c>public Base&lt;Crtp&gt;</c>, and a pack expansion keeps its
+    ///     <c>...</c>. An unnamed record named by a <c>typedef</c> is shown in the typedef form, because it has no
+    ///     name of its own to declare. Standard attributes go between the class key and the name, where C++ puts them
+    ///     (<c>class [[deprecated]] Old</c>). Stateless and thread-safe.
     /// </remarks>
     /// <param name="cls">The C++ class to produce a declaration line for.</param>
     /// <returns>
-    ///     A C++ declaration string such as <c>class FinalClass final</c>,
-    ///     <c>class FinalClass final : public Shape</c>, or
-    ///     <c>class Circle : public Shape</c>.
+    ///     A C++ declaration string such as <c>struct Point</c>, <c>class FinalClass final : public Shape</c>,
+    ///     <c>struct Crtp : Base&lt;Crtp&gt;</c>, or <c>typedef struct { ... } point;</c>.
     /// </returns>
     internal static string BuildClassDeclaration(CppClass cls)
     {
-        var sb = new System.Text.StringBuilder();
-        sb.Append("class ");
-        sb.Append(cls.Name);
-
-        // Append the final specifier so readers can see at a glance that the class
-        // cannot be used as a base class
-        if (cls.IsFinal)
+        // Attributes follow the class key, also in the typedef form of an unnamed record
+        var baseClause = BuildBaseClause(cls.BaseTypes);
+        var attributes = BuildAttributeSpecifiers(cls.Attributes) is { } specifiers ? $" {specifiers}" : string.Empty;
+        if (cls.IsTypedefNamed)
         {
-            sb.Append(" final");
+            return $"typedef {cls.ClassKey}{attributes}{baseClause} {{ ... }} {cls.Name};";
         }
 
-        // Append base class names in the declaration when inheritance is present
-        // so the inheritance chain is visible without opening the header
-        if (cls.BaseTypes.Count > 0)
+        // The final specifier tells readers the class cannot be used as a base class
+        var final = cls.IsFinal ? " final" : string.Empty;
+        return $"{cls.ClassKey}{attributes} {cls.Name}{final}{baseClause}";
+    }
+
+    /// <summary>Builds the base clause of a class declaration, such as <c> : public Shape, Renderable</c>.</summary>
+    /// <param name="baseTypes">The direct base types, in declaration order.</param>
+    /// <returns>The clause with its leading <c> : </c>, or an empty string when the class has no named base.</returns>
+    private static string BuildBaseClause(IReadOnlyList<CppBaseType> baseTypes)
+    {
+        var specifiers = baseTypes
+            .Select(BuildBaseSpecifier)
+            .Where(specifier => specifier.Length > 0)
+            .ToList();
+        return specifiers.Count > 0 ? $" : {string.Join(", ", specifiers)}" : string.Empty;
+    }
+
+    /// <summary>
+    ///     Builds one base specifier as written: the written access, <c>virtual</c>, and the type, with <c>...</c>
+    ///     after a pack expansion.
+    /// </summary>
+    /// <param name="baseType">The base type.</param>
+    /// <returns>A specifier such as <c>protected virtual Base&lt;int&gt;</c> or <c>Bs...</c>; empty when the type has no name.</returns>
+    private static string BuildBaseSpecifier(CppBaseType baseType)
+    {
+        var name = SimplifyTypeName(baseType.Name);
+        if (string.IsNullOrEmpty(name))
         {
-            var baseNames = cls.BaseTypes
-                .Select(bt => SimplifyTypeName(bt.Name))
-                .Where(n => !string.IsNullOrEmpty(n))
-                .ToList();
-            if (baseNames.Count > 0)
-            {
-                sb.Append(" : ");
-                sb.Append(string.Join(", ", baseNames.Select(n => $"public {n}")));
-            }
+            return string.Empty;
         }
 
-        return sb.ToString();
+        string?[] parts = [baseType.Access, baseType.IsVirtual ? "virtual" : null, baseType.IsPackExpansion ? $"{name}..." : name];
+        return string.Join(' ', parts.Where(part => !string.IsNullOrEmpty(part)));
+    }
+
+    /// <summary>
+    ///     Builds the enumeration declaration line for a <see cref="CppEnum"/> for display in the signature block of its
+    ///     page or section, as declared: <c>enum</c>, the scoped keyword, the name, and the fixed underlying type.
+    /// </summary>
+    /// <remarks>
+    ///     Readers need to know whether the enumerators are scoped (written <c>Mode::On</c>) and which type holds them,
+    ///     so the line shows both. An unnamed enumeration named by a <c>typedef</c> is shown in the typedef form.
+    ///     Standard attributes go between the key and the name (<c>enum class [[deprecated]] Mode</c>).
+    ///     Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="en">The enumeration.</param>
+    /// <returns>
+    ///     A declaration such as <c>enum class Mode : unsigned char</c>, <c>enum Flags : unsigned</c>, <c>enum Color</c>,
+    ///     or <c>typedef enum { ... } mode_t;</c>.
+    /// </returns>
+    internal static string BuildEnumDeclaration(CppEnum en)
+    {
+        // Attributes follow the key, also in the typedef form of an unnamed enumeration
+        var enumBase = string.IsNullOrEmpty(en.UnderlyingType) ? string.Empty : $" : {en.UnderlyingType}";
+        var attributes = BuildAttributeSpecifiers(en.Attributes) is { } specifiers ? $" {specifiers}" : string.Empty;
+        if (en.IsTypedefNamed)
+        {
+            return $"typedef enum{attributes}{enumBase} {{ ... }} {en.Name};";
+        }
+
+        var key = string.IsNullOrEmpty(en.ScopedKeyword) ? "enum" : $"enum {en.ScopedKeyword}";
+        return $"{key}{attributes} {en.Name}{enumBase}";
+    }
+
+    /// <summary>
+    ///     Builds the signature block of a class: the qualified-name comment, the <c>#include</c> directive, the
+    ///     template header, and the class declaration line, in that order.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by the type page and the single-file section, so both formats show the same block. The template
+    ///     header goes right before the declaration it introduces (never before the <c>#include</c>), so the last
+    ///     lines form a valid declaration head.
+    /// </remarks>
+    /// <param name="cls">The class.</param>
+    /// <param name="qualifiedName">The qualified name shown in the comment, such as <c>mylib::Array&lt;T, N&gt;</c>.</param>
+    /// <param name="includePath">The include path of the header declaring the class, or <see langword="null"/> when unknown.</param>
+    /// <returns>The signature block text, lines separated by <c>\n</c>.</returns>
+    internal static string BuildClassSignature(CppClass cls, string qualifiedName, string? includePath) =>
+        BuildTypeSignature(qualifiedName, includePath, BuildTemplateDeclaration(cls), BuildClassDeclaration(cls));
+
+    /// <summary>
+    ///     Builds the signature block of an enumeration: the qualified-name comment, the <c>#include</c> directive, and
+    ///     the enumeration declaration line.
+    /// </summary>
+    /// <remarks>Shared by the enum page and the single-file section, so both formats show the same block.</remarks>
+    /// <param name="en">The enumeration.</param>
+    /// <param name="qualifiedName">The qualified name shown in the comment, such as <c>mylib::Mode</c>.</param>
+    /// <param name="includePath">The include path of the header declaring the enumeration, or <see langword="null"/> when unknown.</param>
+    /// <returns>The signature block text, lines separated by <c>\n</c>.</returns>
+    internal static string BuildEnumSignature(CppEnum en, string qualifiedName, string? includePath) =>
+        BuildTypeSignature(qualifiedName, includePath, string.Empty, BuildEnumDeclaration(en));
+
+    /// <summary>Gets the column headers of the values table of an enumeration, shared by both formats.</summary>
+    internal static string[] EnumValueHeaders => ["Value", DescriptionColumnHeader];
+
+    /// <summary>
+    ///     Builds the row of an enumerator in the values table of an enumeration: the enumerator with its initializer as
+    ///     written (<c>On = 0x10</c>), escaped, and its summary.
+    /// </summary>
+    /// <remarks>Shared by both formats so an enumerator reads the same everywhere. Stateless and thread-safe.</remarks>
+    /// <param name="value">The enumerator.</param>
+    /// <returns>The two table cells.</returns>
+    internal static string[] BuildEnumValueRow(CppEnumValue value)
+    {
+        var text = value.Initializer == null ? value.Name : $"{value.Name} = {value.Initializer}";
+        return [MarkdownEscaper.Escape(text), GetSummary(value.Doc) ?? NoDescriptionPlaceholder];
+    }
+
+    /// <summary>Joins the lines of a type signature block, leaving out the include and template lines when empty.</summary>
+    /// <param name="qualifiedName">The qualified name shown in the comment.</param>
+    /// <param name="includePath">The include path, or <see langword="null"/> when unknown.</param>
+    /// <param name="templateHeader">The template header, or empty for a declaration that is not a template.</param>
+    /// <param name="declaration">The declaration line.</param>
+    /// <returns>The signature block text.</returns>
+    private static string BuildTypeSignature(string qualifiedName, string? includePath, string templateHeader, string declaration)
+    {
+        string?[] lines =
+        [
+            $"// {qualifiedName}",
+            includePath == null ? null : $"#include \"{includePath}\"",
+            templateHeader.Length > 0 ? templateHeader : null,
+            declaration,
+        ];
+        return string.Join("\n", lines.OfType<string>());
+    }
+
+    /// <summary>Returns the include path of the header a declaration is in, or <see langword="null"/> when its location is unknown.</summary>
+    /// <param name="location">The declaration's source location, or <see langword="null"/>.</param>
+    /// <returns>The include path (see <see cref="GetIncludePath(string)"/>), or <see langword="null"/>.</returns>
+    internal string? GetIncludePathOrNull(CppSourceLocation? location) =>
+        string.IsNullOrEmpty(location?.File) ? null : GetIncludePath(location.File);
+
+    /// <summary>
+    ///     Builds the paragraph that marks an inline namespace, naming the namespace whose members its declarations also
+    ///     are, or <see langword="null"/> for a namespace that is not inline.
+    /// </summary>
+    /// <remarks>
+    ///     The declarations of an inline namespace (<c>inline namespace v1</c>) can be named without it (<c>conf::f</c>
+    ///     for <c>conf::v1::f</c>), so both formats say so under the namespace heading.
+    /// </remarks>
+    /// <param name="nsDecls">The namespace.</param>
+    /// <returns>The paragraph Markdown, or <see langword="null"/>.</returns>
+    internal static string? BuildInlineNamespaceNote(NamespaceDeclarations nsDecls)
+    {
+        if (!nsDecls.IsInline)
+        {
+            return null;
+        }
+
+        var separator = nsDecls.QualifiedName.LastIndexOf("::", StringComparison.Ordinal);
+        var enclosing = separator < 0
+            ? "the global namespace"
+            : MarkdownEscaper.CodeSpan(nsDecls.QualifiedName[..separator]);
+        return $"Inline namespace: its declarations are also members of {enclosing}.";
     }
 
     /// <summary>
@@ -597,8 +756,8 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
-    ///     Builds the <c>template &lt;...&gt;</c> declaration line for a class, suitable for inclusion
-    ///     before the <c>#include</c> line in the signature block.
+    ///     Builds the <c>template &lt;...&gt;</c> declaration line for a class, shown right before its declaration line
+    ///     in the signature block (see <see cref="BuildClassSignature"/>).
     /// </summary>
     /// <param name="cls">The class to inspect for template parameters.</param>
     /// <returns>
@@ -606,7 +765,7 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     for an explicit specialization, or an empty string for non-template classes.
     /// </returns>
     internal static string BuildTemplateDeclaration(CppClass cls) =>
-        BuildTemplateHeader(cls.TemplateParams, cls.IsSpecialization);
+        BuildTemplateHeader(cls.TemplateParams, cls.IsSpecialization, cls.RequiresClause);
 
     /// <summary>
     ///     Builds the declaration of a C++20 concept for display in a signature block: the
@@ -631,15 +790,17 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <remarks>
     ///     Shared by every templated declaration (classes, functions, aliases, and variables) so each
     ///     shows its template header the same way. An explicit specialization has no parameters and
-    ///     shows <c>template &lt;&gt;</c>.
+    ///     shows <c>template &lt;&gt;</c>. A requires-clause after the template parameters is written on the
+    ///     header line, as <c>template &lt;typename T&gt; requires std::copyable&lt;T&gt;</c>.
     /// </remarks>
     /// <param name="templateParams">The template parameters, in declaration order.</param>
     /// <param name="isSpecialization">Whether the declaration is an explicit or partial specialization.</param>
+    /// <param name="requiresClause">The constraint of the requires-clause, or <see langword="null"/> when there is none.</param>
     /// <returns>
     ///     A header such as <c>template &lt;typename T&gt;</c>, <c>template &lt;&gt;</c> for an explicit
     ///     specialization, or an empty string for a declaration that is not a template.
     /// </returns>
-    internal static string BuildTemplateHeader(IReadOnlyList<CppTemplateParam> templateParams, bool isSpecialization)
+    internal static string BuildTemplateHeader(IReadOnlyList<CppTemplateParam> templateParams, bool isSpecialization, string? requiresClause = null)
     {
         if (templateParams.Count == 0)
         {
@@ -647,7 +808,8 @@ internal sealed partial class CppEmitter : IApiEmitter
         }
 
         // Each parameter is shown as declared; one without a recorded declaration shows typename
-        return $"template <{string.Join(", ", templateParams.Select(tp => tp.Declaration ?? $"typename {tp.Name}".TrimEnd()))}>";
+        var header = $"template <{string.Join(", ", templateParams.Select(tp => tp.Declaration ?? $"typename {tp.Name}".TrimEnd()))}>";
+        return requiresClause == null ? header : $"{header} requires {requiresClause}";
     }
 
     /// <summary>
@@ -662,7 +824,7 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <returns>A declaration such as <c>template &lt;typename T&gt;\nusing vec_t = std::vector&lt;T&gt;</c>, without a trailing semicolon.</returns>
     internal static string BuildTypeAliasDeclaration(CppTypeAlias alias)
     {
-        var templateHeader = BuildTemplateHeader(alias.TemplateParams, isSpecialization: false);
+        var templateHeader = BuildTemplateHeader(alias.TemplateParams, isSpecialization: false, alias.RequiresClause);
         var declaration = $"using {alias.Name} = {SimplifyTypeName(alias.UnderlyingTypeName)}";
         return templateHeader.Length > 0 ? $"{templateHeader}\n{declaration}" : declaration;
     }
@@ -672,74 +834,89 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     preceded by its template header when it is a variable template.
     /// </summary>
     /// <remarks>
-    ///     The qualifiers are written in the order <c>extern</c>/<c>static</c>, <c>inline</c>,
-    ///     <c>constexpr</c>. clang reports the type of a <c>constexpr</c> variable with the implied
-    ///     top-level <c>const</c>, which is dropped so the declaration reads as written
-    ///     (<c>inline constexpr int max_widgets = 16;</c>). An explicit variable template specialization
-    ///     shows <c>template &lt;&gt;</c> and a partial one its own parameters.
+    ///     The attributes come first, then the specifiers in the order <c>extern</c>/<c>static</c>,
+    ///     <c>thread_local</c>, <c>inline</c>, <c>constexpr</c>, <c>constinit</c>. clang reports the type of a
+    ///     <c>constexpr</c> variable with the implied top-level <c>const</c>, which is dropped so the declaration
+    ///     reads as written (<c>inline constexpr int max_widgets = 16;</c>). An explicit variable template
+    ///     specialization shows <c>template &lt;&gt;</c> and a partial one its own parameters.
     /// </remarks>
     /// <param name="variable">The variable to produce a declaration for.</param>
     /// <returns>A declaration such as <c>inline constexpr int MaxWidgets = 16;</c>.</returns>
     internal static string BuildVariableDeclaration(CppVariable variable)
     {
-        var sb = new System.Text.StringBuilder();
-        var templateHeader = BuildTemplateHeader(variable.TemplateParams, variable.IsSpecialization);
-        if (templateHeader.Length > 0)
-        {
-            sb.Append(templateHeader).Append('\n');
-        }
-
-        if (variable.StorageClass is "extern" or "static")
-        {
-            sb.Append(variable.StorageClass).Append(' ');
-        }
-
-        if (variable.IsInline)
-        {
-            sb.Append("inline ");
-        }
-
-        if (variable.IsConstexpr)
-        {
-            sb.Append("constexpr ");
-        }
-
-        // The name goes into the declarator: after the type for a plain type, inside the parentheses
-        // of a function or array pointer/reference, and before the bounds of an array
-        var typeName = SimplifyTypeName(variable.TypeName);
-        if (variable.IsConstexpr)
-        {
-            typeName = RemoveImpliedConst(typeName);
-        }
-
-        sb.Append(BuildDeclarator(typeName, variable.Name));
-        if (variable.Value != null)
-        {
-            sb.Append(" = ").Append(variable.Value);
-        }
-
-        sb.Append(';');
-        return sb.ToString();
+        var templateHeader = BuildTemplateHeader(variable.TemplateParams, variable.IsSpecialization, variable.RequiresClause);
+        string?[] specifiers =
+        [
+            BuildAttributeSpecifiers(variable.Attributes),
+            variable.StorageClass is "extern" or "static" ? variable.StorageClass : null,
+            variable.IsThreadLocal ? "thread_local" : null,
+            variable.IsInline ? "inline" : null,
+            variable.IsConstexpr ? "constexpr" : null,
+            variable.IsConstinit ? "constinit" : null,
+        ];
+        var declaration = BuildDataDeclaration(specifiers, variable.TypeName, variable.IsConstexpr, variable.Name, null, variable.Value);
+        return templateHeader.Length > 0 ? $"{templateHeader}\n{declaration}" : declaration;
     }
 
     /// <summary>
-    ///     Builds the declaration of a class field for display in a signature block, with the name
-    ///     placed inside its declarator and the literal value appended when one is known.
+    ///     Builds the declaration of a class field for display in a signature block, as declared: the attributes and
+    ///     specifiers, the name placed inside its declarator, a bit-field's width, and the value when one is known.
     /// </summary>
     /// <remarks>
     ///     Shared by the gradual-disclosure member pages, the combined member pages, and the single-file
-    ///     member sections (including compact members) so a field reads the same everywhere. A field
-    ///     signature does not show <c>static</c> or <c>constexpr</c>, so the type keeps clang's spelling,
-    ///     including the top-level <c>const</c> that <c>constexpr</c> implies (<c>void (*const noop)(int)</c>,
-    ///     <c>const int MaxCount = 42</c>); only namespace-scope variables, which show <c>constexpr</c>,
-    ///     drop it.
+    ///     member sections (including compact members) so a field reads the same everywhere. The attributes come
+    ///     first, then the specifiers in the order <c>static</c>, <c>thread_local</c>, <c>inline</c>,
+    ///     <c>constexpr</c>, <c>constinit</c>, <c>mutable</c>. A <c>constexpr</c> member drops the top-level
+    ///     <c>const</c> it implies, as a variable does (<c>static constexpr int MaxCount = 42;</c>), while any other
+    ///     member keeps clang's spelling of its type (<c>void (*const noop)(int)</c>).
     /// </remarks>
     /// <param name="field">The field to produce a declaration for.</param>
-    /// <returns>A declaration such as <c>void (*callback)(int);</c>, <c>int values[4];</c>, or <c>int MaxCount = 42;</c>.</returns>
+    /// <returns>
+    ///     A declaration such as <c>void (*callback)(int);</c>, <c>int values[4];</c>, <c>unsigned int flags : 3;</c>,
+    ///     or <c>static constexpr int MaxCount = 42;</c>.
+    /// </returns>
     internal static string BuildFieldDeclaration(CppField field)
     {
-        var declarator = BuildDeclarator(SimplifyTypeName(field.TypeName), field.Name);
-        return field.Value is not null ? $"{declarator} = {field.Value};" : $"{declarator};";
+        string?[] specifiers =
+        [
+            BuildAttributeSpecifiers(field.Attributes),
+            field.IsStatic ? "static" : null,
+            field.IsThreadLocal ? "thread_local" : null,
+            field.IsInline ? "inline" : null,
+            field.IsConstexpr ? "constexpr" : null,
+            field.IsConstinit ? "constinit" : null,
+            field.IsMutable ? "mutable" : null,
+        ];
+        return BuildDataDeclaration(specifiers, field.TypeName, field.IsConstexpr, field.Name, field.BitWidth, field.Value);
+    }
+
+    /// <summary>
+    ///     Builds the declaration of a variable or data member from its parts: the specifiers, the declarator, the
+    ///     bit-field width, and the value.
+    /// </summary>
+    /// <param name="specifiers">The attributes and specifiers in order; <see langword="null"/> entries are left out.</param>
+    /// <param name="typeName">The declared type.</param>
+    /// <param name="isConstexpr">Whether the declaration is <c>constexpr</c>, so the type's implied <c>const</c> is dropped.</param>
+    /// <param name="name">The declared name.</param>
+    /// <param name="bitWidth">The bit-field width, or <see langword="null"/>.</param>
+    /// <param name="value">The value, or <see langword="null"/>.</param>
+    /// <returns>The declaration, ending with <c>;</c>.</returns>
+    private static string BuildDataDeclaration(
+        string?[] specifiers,
+        string typeName,
+        bool isConstexpr,
+        string name,
+        string? bitWidth,
+        string? value)
+    {
+        // The name goes into the declarator: after the type for a plain type, inside the parentheses
+        // of a function or array pointer/reference, and before the bounds of an array
+        var simplified = SimplifyTypeName(typeName);
+        var declarator = BuildDeclarator(isConstexpr ? RemoveImpliedConst(simplified) : simplified, name);
+        var prefix = string.Concat(specifiers.OfType<string>().Select(specifier => specifier + " "));
+        var width = bitWidth == null ? string.Empty : $" : {bitWidth}";
+        var initializer = value == null ? string.Empty : $" = {value}";
+        return $"{prefix}{declarator}{width}{initializer};";
     }
 
     /// <summary>
@@ -755,11 +932,21 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     type alone, which is already valid as written. A parameter pack keeps clang's spelling with the
     ///     ellipsis before the name (<c>Args &amp;&amp;... args</c>), except that a pack whose type has a declarator
     ///     group takes the ellipsis inside the group, where C++ requires it (clang's <c>Ts (*)(int)...</c> declares
-    ///     <c>Ts (*...callbacks)(int)</c>).
+    ///     <c>Ts (*...callbacks)(int)</c>). An explicit object parameter starts with <c>this</c>
+    ///     (<c>this Self &amp;&amp;self</c>).
     /// </remarks>
     /// <param name="parameter">The parameter to produce a declarator for.</param>
     /// <returns>The declarator, such as <c>int count</c> or <c>void (*cb)(int)</c>, or the type when unnamed.</returns>
     internal static string BuildParameterDeclarator(CppParameter parameter)
+    {
+        var declarator = BuildParameterDeclaratorCore(parameter);
+        return parameter.IsExplicitObject ? $"this {declarator}" : declarator;
+    }
+
+    /// <summary>Builds the declarator of a function parameter without the <c>this</c> of an explicit object parameter.</summary>
+    /// <param name="parameter">The parameter.</param>
+    /// <returns>The declarator, or the type when unnamed.</returns>
+    private static string BuildParameterDeclaratorCore(CppParameter parameter)
     {
         var typeName = SimplifyTypeName(parameter.TypeName);
 
@@ -1150,6 +1337,12 @@ internal sealed partial class CppEmitter : IApiEmitter
 
         /// <summary>Gets the doc comment attached to the namespace declaration, if any.</summary>
         public CppDocComment? Doc { get; }
+
+        /// <summary>
+        ///     Gets a value indicating whether the namespace is an inline namespace, whose declarations are also members
+        ///     of the enclosing namespace (see <see cref="BuildInlineNamespaceNote"/>).
+        /// </summary>
+        public bool IsInline { get; init; }
 
         /// <summary>Gets the list of owned classes and structs declared in this namespace.</summary>
         public List<CppClass> Classes { get; } = [];

@@ -242,7 +242,11 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             ctx.Class.Doc,
-            CreateLayout(2, ctx.CppResolver, ctx.PageDirectory, externalTypes, ctx.Scope) with { TemplateParams = ctx.Class.TemplateParams });
+            CreateLayout(2, ctx.CppResolver, ctx.PageDirectory, externalTypes, ctx.Scope) with
+            {
+                TemplateParams = ctx.Class.TemplateParams,
+                Deprecation = ctx.Class.DeprecationMessage,
+            });
         WriteClassBaseTypesParagraph(writer, ctx.Class);
 
         // Collect visible constructors, methods, and fields; sorted alphabetically for deterministic output
@@ -316,38 +320,12 @@ internal sealed class CppEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Emits the fenced C++ signature block for a class, including the qualified name comment,
-    ///     optional template declaration, <c>#include</c> directive, and optional class declaration line.
+    ///     Emits the fenced C++ signature block for a class: the qualified name comment, the <c>#include</c>
+    ///     directive when the location is known, the template header, and the class declaration line (see
+    ///     <see cref="CppEmitter.BuildClassSignature"/>).
     /// </summary>
-    private void WriteClassSignatureBlock(IMarkdownWriter writer, CppClass cls, string qualifiedClassName)
-    {
-        var sourceFile = cls.Location?.File;
-        if (string.IsNullOrEmpty(sourceFile))
-        {
-            return;
-        }
-
-        var includePath = _emitter.GetIncludePath(sourceFile);
-        var sigParts = new List<string> { $"// {qualifiedClassName}" };
-
-        // Prepend the template<...> line when the class is a template so the signature
-        // is a valid, copy-pasteable C++ forward-declaration fragment
-        var templateDecl = CppEmitter.BuildTemplateDeclaration(cls);
-        if (!string.IsNullOrEmpty(templateDecl))
-        {
-            sigParts.Add(templateDecl);
-        }
-
-        sigParts.Add($"#include \"{includePath}\"");
-
-        // Append the class declaration line when the class is marked final or has base types
-        if (cls.IsFinal || cls.BaseTypes.Count > 0)
-        {
-            sigParts.Add(CppEmitter.BuildClassDeclaration(cls));
-        }
-
-        writer.WriteSignature("cpp", string.Join("\n", sigParts));
-    }
+    private void WriteClassSignatureBlock(IMarkdownWriter writer, CppClass cls, string qualifiedClassName) =>
+        writer.WriteSignature("cpp", CppEmitter.BuildClassSignature(cls, qualifiedClassName, _emitter.GetIncludePathOrNull(cls.Location)));
 
     /// <summary>
     ///     Emits the <c>**Inherits**: …</c> paragraph listing simplified base type names when
@@ -754,7 +732,12 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             fn.Doc,
-            CreateLayout(parametersHeadingLevel, cppResolver, currentFolder, externalTypes, nsDisplayName) with { TemplateParams = fn.TemplateParams, Function = fn });
+            CreateLayout(parametersHeadingLevel, cppResolver, currentFolder, externalTypes, nsDisplayName) with
+            {
+                TemplateParams = fn.TemplateParams,
+                Function = fn,
+                Deprecation = fn.DeprecationMessage,
+            });
     }
 
     /// <summary>
@@ -832,6 +815,7 @@ internal sealed class CppEmitterGradualDisclosure
             {
                 TemplateParams = method.TemplateParams,
                 Function = method,
+                Deprecation = method.DeprecationMessage,
             });
     }
 
@@ -871,7 +855,10 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             field.Doc,
-            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes, ctx.Scope));
+            CreateLayout(ctx.ParametersHeadingLevel, ctx.CppResolver, ctx.CurrentFolder, ctx.ExternalTypes, ctx.Scope) with
+            {
+                Deprecation = field.DeprecationMessage,
+            });
     }
 
     /// <summary>
@@ -909,36 +896,23 @@ internal sealed class CppEmitterGradualDisclosure
         using var writer = factory.CreateMarkdown(_names.Directory(enumKey), _names.Name(enumKey));
         writer.WriteHeading(1, MarkdownEscaper.Escape(cppEnum.Name));
 
-        // Emit the fully-qualified name comment and optional #include directive so readers
-        // have everything needed to use the type without browsing the header tree
-        var qualifiedName = string.IsNullOrEmpty(nsDisplayName)
-            ? cppEnum.Name
-            : $"{nsDisplayName}::{cppEnum.Name}";
-        if (cppEnum.Location != null)
-        {
-            var includePath = _emitter.GetIncludePath(cppEnum.Location.File);
-            writer.WriteSignature("cpp", $"// {qualifiedName}\n#include \"{includePath}\"");
-        }
-        else
-        {
-            writer.WriteSignature("cpp", $"// {qualifiedName}");
-        }
+        // Emit the fully-qualified name comment, the #include directive when the location is known, and the
+        // declaration line, so readers have everything needed to use the type without browsing the header tree
+        var qualifiedName = CppEmitter.Qualify(nsDisplayName, cppEnum.Name);
+        writer.WriteSignature("cpp", CppEmitter.BuildEnumSignature(cppEnum, qualifiedName, _emitter.GetIncludePathOrNull(cppEnum.Location)));
 
         // Emit the documentation with the shared doc-comment writer
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
-        CppEmitter.WriteDocumentation(writer, cppEnum.Doc, CreateLayout(2, _cppResolver, _names.Directory(enumKey), externalTypes, nsDisplayName));
+        CppEmitter.WriteDocumentation(
+            writer,
+            cppEnum.Doc,
+            CreateLayout(2, _cppResolver, _names.Directory(enumKey), externalTypes, nsDisplayName) with { Deprecation = cppEnum.DeprecationMessage });
 
-        // Emit a values table so readers can see all valid values and their meanings
+        // Emit a values table so readers can see all valid values, as written, and their meanings
         if (cppEnum.Values.Count > 0)
         {
             writer.WriteHeading(2, "Values");
-            var headers = new[] { "Value", CppEmitter.DescriptionColumnHeader };
-            var rows = cppEnum.Values.Select(item =>
-            {
-                var itemSummary = CppEmitter.GetSummary(item.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
-                return new[] { MarkdownEscaper.Escape(item.Name), itemSummary };
-            });
-            writer.WriteTable(headers, rows);
+            writer.WriteTable(CppEmitter.EnumValueHeaders, cppEnum.Values.Select(CppEmitter.BuildEnumValueRow));
         }
 
         CppEmitter.WriteExternalTypesSection(writer, externalTypes);
@@ -1084,7 +1058,11 @@ internal sealed class CppEmitterGradualDisclosure
         CppEmitter.WriteDocumentation(
             writer,
             variable.Doc,
-            CreateLayout(2, cppResolver, variableFolder, externalTypes, nsDisplayName) with { TemplateParams = variable.TemplateParams });
+            CreateLayout(2, cppResolver, variableFolder, externalTypes, nsDisplayName) with
+            {
+                TemplateParams = variable.TemplateParams,
+                Deprecation = variable.DeprecationMessage,
+            });
 
         // Resolve the variable type to track any non-std external type references
         cppResolver.Linkify(CppEmitter.SimplifyTypeName(variable.TypeName), variableFolder, externalTypes, nsDisplayName);
@@ -1111,6 +1089,12 @@ internal sealed class CppEmitterGradualDisclosure
         writer.WriteHeading(1, string.IsNullOrEmpty(nsDecls.QualifiedName)
             ? MarkdownEscaper.Escape(nsDecls.DisplayName)
             : $"{MarkdownEscaper.Escape(nsDecls.DisplayName)} Namespace");
+
+        // An inline namespace says that its declarations are also members of the enclosing namespace
+        if (CppEmitter.BuildInlineNamespaceNote(nsDecls) is { } inlineNote)
+        {
+            writer.WriteParagraph(inlineNote);
+        }
 
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();

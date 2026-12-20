@@ -28,6 +28,42 @@ accurate type pages, member detail pages, and function signatures. Tested by
 `CppGenerator_Generate_ValidHeaders_CreatesEnumPage`, and
 `CppGenerator_Generate_TemplateClass_CreatesTypePage`.
 
+**Declaration heads are reported as written**: Verifies that clang reports the class key of each record, the type,
+written access, `virtual`, and pack expansion of each base, the scoped keyword and fixed underlying type of each
+enumeration, an enumerator initializer whose range covers it exactly (whether clang wraps it in a `ConstantExpr` or an
+`ImplicitCastExpr`), and whether a namespace is inline. Tested by
+`ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack`,
+`ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers`, and
+`ClangAstParser_Parse_InlineNamespace_MarkedInline`.
+
+**Function declaration details are reported**: Verifies that clang marks explicit object parameters, reports
+`= default` and `= delete` as written, reports a requires-clause as an expression child whose range covers the
+constraint, marks the template parameters of an abbreviated function template implicit, lists the template arguments
+of a function template's explicit specialization, and reports the source span from a function's first decl-specifier
+(or `template <>`) to its name, from which the specifiers and a placeholder return type are read the same in clang 18
+and 22. Tested by `ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter`,
+`ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten`,
+`ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters`,
+`ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments`,
+`ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted`, `ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared`,
+`ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly`, and
+`ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten`.
+
+**Variable, data member, and attribute details are reported**: Verifies that clang reports the storage class,
+`constexpr`, thread storage, `mutable`, and bit-field width of variables and data members, the source span before
+their name from which `inline`, `constexpr`, and a placeholder type are read, the attribute nodes with the
+`deprecated` message and ranges that cover each attribute as written, the `constinit` attribute, and literal ranges
+from which a value is read as written, the same in clang 18 and 22. Tested by
+`ClangAstParser_Parse_DeclarationSpecifiers_ReturnsWrittenSpecifiersOnly`,
+`ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage`, and
+`ClangAstParser_Parse_LiteralValues_ReadAsWritten`.
+
+**Doc comment directions, examples, and links are reported**: Verifies that clang reports the explicit direction of a
+`@param[dir]`, each `@code` block as its own verbatim block, and the lines after a `\link` as verbatim lines, the
+same in clang 18 and 22. Tested by `ClangAstParser_Parse_ParamDirections_Returned`,
+`ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder`, and
+`ClangAstParser_Parse_LinkCommand_RendersTextAndTarget`.
+
 **Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen comment data is
 available on parsed declarations so ClangAstParser can render `@brief` descriptions as paragraphs in the output, that
 block commands such as `@throws` carry their exception type (as a command argument in clang 22, as text in clang 18),

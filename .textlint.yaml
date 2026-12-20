@@ -43,16 +43,22 @@ words:
   - archs
   - arities
   - bicc
+  - Bitfield
   - bodyless
+  - boxable
   - casefold
   - casetwin
   - cctor
   - cdecl
   - CODEDOC
+  - consteval
   - Constexpr
+  - constinit
   - cout
   - cppreference
   - Crefs
+  - Crtp
+  - cstddef
   - cstdint
   - declspec
   - dedented
@@ -66,6 +72,7 @@ words:
   - downcasting
   - DOWNTO
   - endcode
+  - endlink
   - Evain
   - fastcall
   - FILESCOPE
