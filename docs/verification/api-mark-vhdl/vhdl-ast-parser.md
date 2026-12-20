@@ -28,8 +28,15 @@ directory; each test deletes its file.
 - A file with two architecture bodies returns two `VhdlArchitectureDecl` records.
 - A package declaration returns a `VhdlPackageDecl` with populated Types, Constants,
   Components, and Subprograms collections.
-- Type texts, default and constant values, type definitions, and signatures equal the source text,
-  including case, spacing, and line breaks.
+- The generics of a generic package, the elements of a record type (one per name, with the inline
+  `--!` comment of their line), the generics and ports of a component, and the signal, shared variable,
+  alias, and attribute declarations of a package are reported; an attribute specification is not.
+- A package instantiation design unit is reported as a package with its doc comment, the generic
+  package name, and the generic map (or none); a package instantiation inside a package is not reported.
+- Port and parameter default values are reported as written, or null when absent.
+- Type texts, default and constant values, type definitions, and generic maps equal the source text,
+  including case, spacing, and line breaks, without the comments inside them; signatures equal the
+  source text exactly.
 - Port directions, generic filtering, and parameter mode strings follow the extraction semantics in
   the VhdlAstParser design.
 - VHDL-2008 declarations (generic types, subprograms, and packages; generic packages; package and
@@ -229,9 +236,10 @@ by `VhdlAstParser_Parse_TypeAndValueText_PreservedVerbatim`.
 **Identifier-list ports**: Verifies that `a, b, c : out ...` gives three ports sharing the direction,
 type, and inline doc comment. Tested by `VhdlAstParser_Parse_IdentifierListPorts_OneRecordPerIdentifier`.
 
-**Port direction mapping**: Verifies the direction of ports with no mode, `in`, `linkage`, `out`,
-`inout`, `buffer`, the `signal` class, `bus`, a default value, and the `constant` class, and that a
-`variable` port is skipped. Tested by `VhdlAstParser_Parse_PortModes_DirectionMapped`.
+**Port direction mapping**: Verifies the direction of ports with no mode, `in`, `linkage` (reported as
+`LINKAGE`), `out`, `inout`, `buffer`, the `signal` class, `bus`, a default value, and the `constant` class,
+that a `variable` port is skipped, and that the default value `'1'` is kept while a port without one has
+none. Tested by `VhdlAstParser_Parse_PortModes_DirectionMapped`.
 
 **Non-constant generics not reported**: Verifies that VHDL-2008 generic types, subprograms, and
 packages and a `signal` generic are skipped while constant generics (with and without a default) are
@@ -286,16 +294,35 @@ definitions are reported as the source text between `is` and the closing semicol
 
 **Generic packages and instantiations**: Verifies that a generic package with a generic map, package
 and subprogram instantiations, a nested package, undocumented declarations (alias, attribute, signal,
-shared variable), and a package instantiation design unit are accepted, that only the outer package is
-reported, and that instantiations are not reported as subprograms. Tested by
-`VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted`.
+shared variable), and a package instantiation design unit are accepted; that the generic package is
+reported with its constant generic `n` (the generic type is not), and the alias, attribute, signal, and
+shared variable with their kinds, types, and values; that the design-unit instantiation is reported as a
+second package with its generic package and generic map; and that the nested package and
+instantiations are not reported. Tested by `VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted`.
+
+**Record fields**: Verifies that a record type reports one field per name (`b, c` give two fields) with
+its subtype and the `--!` comment at the end of its line, that an ordinary `--` comment is no
+documentation, and that comments are removed from the record and enumeration definitions while the
+whitespace around them is kept. Tested by `VhdlAstParser_Parse_RecordType_FieldsReportedWithInlineDocs`.
+
+**Package signals, shared variables, aliases, and attributes**: Verifies that a signal declaration with
+two names and a default value, a shared variable, an alias with a subtype, an operator alias with a
+signature, and an attribute declaration are reported with their kinds, types, values, and doc comments,
+and that an attribute specification is not reported. Tested by
+`VhdlAstParser_Parse_PackageOtherDeclarations_Reported`.
+
+**Package instantiation**: Verifies that `package inst_pkg is new work.gen_pkg generic map (N => 8);` is
+reported as a package with its `@brief`, the package name `work.gen_pkg`, the generic map text, and no
+members, and that an instantiation without a generic map has none. Tested by
+`VhdlAstParser_Parse_PackageInstantiation_ReportedAsPackage`.
 
 **Instantiations and protected type items**: Verifies that package instantiations with and without a
 generic map, subprogram instantiations with a signature, an operator designator, and a generic map, and a
 protected type with a VHDL-2019 generic header and generic map, subprogram declarations (with the
 `parameter` keyword), a subprogram instantiation, an attribute specification, a use clause, and VHDL-2019
 private variable and alias declarations are accepted, that the protected type definition is reported
-verbatim, and that no instantiation is reported as a subprogram. Tested by
+verbatim, that no instantiation is reported as a subprogram, and that only the design-unit
+instantiation is reported as a package. Tested by
 `VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted`.
 
 **Subprogram generic list and parameter keyword**: Verifies that a VHDL-2008 generic function written
@@ -379,13 +406,13 @@ clause lacks the `;` after its `)`, or whose port clause has unbalanced parenthe
 with the entity body and the file accepted. Tested by
 `VhdlAstParser_Parse_MalformedEntityHeaderClause_ThrowsInvalidOperationException`.
 
-**Malformed declaration clauses**: Verifies that a `port` or `generic` not followed by `(` in a component
-declaration, a `generic` not followed by `(` in a package header, a `generic map` not followed by `(` in a
-package header, a package instantiation, and a subprogram instantiation, a package instantiation with
-`generic` but no `map` or with text after its generic map, a subprogram instantiation with a malformed
-signature, a subprogram `generic` or `parameter` not followed by `(` (also inside a protected type), a
-protected type `generic` not followed by `(`, and an interface package whose `generic map` is not
-followed by `(` each throw `InvalidOperationException` at the exact position. Tested by
+**Malformed declaration clauses**: Verifies that a `port` or `generic` not followed by `(` in a component declaration, a
+`generic` not followed by `(` in a package header, a `generic map` not followed by `(` in a package header, a package
+instantiation, and a subprogram instantiation, a package instantiation with `generic` but no `map` or with text after
+its generic map, a subprogram instantiation with a malformed signature, a subprogram `generic` or `parameter` not
+followed by `(` (also inside a protected type), a protected type `generic` not followed by `(`, an interface package
+whose `generic map` is not followed by `(`, and a package signal declaration without its colon each throw
+`InvalidOperationException` at the exact position. Tested by
 `VhdlAstParser_Parse_MalformedDeclarationClause_ThrowsInvalidOperationException`.
 
 **Missing semicolon after a return subtype**: Verifies that a function declaration with a constrained
@@ -401,9 +428,10 @@ reporting `<EOF>`. Tested by `VhdlAstParser_Parse_EmptyFile_ThrowsInvalidOperati
 configuration, a context declaration, and a package body is accepted and reports no entities,
 architectures, or packages. Tested by `VhdlAstParser_Parse_ConfigurationAndContext_AcceptedNotReported`.
 
-**Component with generics and ports**: Verifies that a component declaration with generic and port
-clauses reports only its name and doc comment. Tested by
-`VhdlAstParser_Parse_ComponentWithGenericsAndPorts_NameOnly`.
+**Component with generics and ports**: Verifies that a component declaration reports its name and doc
+comment, its generic with type, default value, and inline doc comment, and its ports with direction
+(including `LINKAGE`), default value, and inline doc comment. Tested by
+`VhdlAstParser_Parse_ComponentWithGenericsAndPorts_GenericsAndPortsReported`.
 
 **Excessive parenthesis nesting**: Verifies, for 10,000 nested parentheses in a package constant value,
 an entity generic default, an entity port type, and an architecture header, that parsing throws

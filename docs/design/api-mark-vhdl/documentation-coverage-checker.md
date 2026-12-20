@@ -5,11 +5,10 @@
 
 ### Purpose
 
-`DocumentationCoverageChecker` scans the file models parsed by
-`VhdlGenerator` for entities, ports, generics, packages, and package-level
-exported declarations (types, constants, components, subprograms) that lack a
-documentation summary. It powers the opt-in `--enforce-docs` CLI flag for the
-`vhdl` language.
+`DocumentationCoverageChecker` scans the file models parsed by `VhdlGenerator` for entities, ports, generics, packages,
+and package-level exported declarations (generics, types with their record fields, constants, components with their
+generics and ports, subprograms) that lack a documentation summary. It powers the opt-in `--enforce-docs` CLI flag for
+the `vhdl` language.
 
 **Known v1 simplifications (deliberate, not bugs)**:
 
@@ -29,6 +28,10 @@ documentation summary. It powers the opt-in `--enforce-docs` CLI flag for the
   check the architecture's own summary (an architecture is a named,
   referenceable declaration analogous to a class). Undocumented internals
   are simply left out of the output.
+- **Package signals, shared variables, aliases, and attributes are never
+  checked.** The emitters list only the documented ones (`VhdlPackageDecl.OtherDeclarations`),
+  like architecture internals, so an undocumented one is not part of the
+  output and is not a violation.
 - **CLI-only — no MSBuild support.** `ApiMarkTask` (MSBuild) has no VHDL
   language support at all today; VHDL documentation-coverage enforcement is
   reachable only through the `ApiMark.Tool` CLI directly.
@@ -39,7 +42,9 @@ Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and
 `ApiMark.Core.UndocumentedApiItem` types (see the IDocumentationCoverageCapable
 design document under the ApiMarkCore subsystem).
 `Kind` values produced by this checker: `Entity`, `Generic`, `Port`,
-`Architecture`, `Package`, `Type`, `Constant`, `Component`, `Subprogram`.
+`Architecture`, `Package`, `Type`, `Field`, `Constant`, `Component`, `Subprogram`.
+Display names are dotted paths: `entity.port`, `package.generic`, `package.type.field`,
+and `package.component.port` (and `.generic`).
 
 **"Documented" bar (v1)**: A declaration is considered documented when its
 `VhdlDocComment.Summary` is a non-null, non-whitespace string, mirroring the
@@ -49,8 +54,8 @@ design document under the ApiMarkCore subsystem).
 
 **Check** (internal static): Scans `fileModels` for entities (and their
 generics/ports), architectures (own summary only), and packages (and their
-types/constants/components/subprograms) that lack a non-empty documentation
-summary.
+generics, types with their record fields, constants, components with their generics and ports,
+and subprograms) that lack a non-empty documentation summary.
 
 - *Parameters*: `IReadOnlyList<VhdlFileModel> fileModels` — the file models
   collected by `VhdlGenerator.Parse`. May contain fewer entries than the
@@ -62,14 +67,18 @@ summary.
   checked. Does not mutate `fileModels`.
 - *Algorithm*: for each file model, checks each `Entity` (and its `Generics`
   and `Ports`) via `CheckEntity`, each `Architecture`'s own summary directly,
-  and each `Package` (and its `Types`, `Constants`, `Components`,
+  and each `Package` (and its `Generics`, `Types`, `Constants`, `Components`,
   `Subprograms`) via `CheckPackage`.
 
 **CheckEntity** (private): Checks a single entity for a missing summary, then
-checks each of its generics and ports.
+checks each of its generics and ports via `CheckGenericsAndPorts`.
+
+**CheckGenericsAndPorts** (private): Checks each generic and port of an entity,
+component, or generic package, naming each `{owner}.{name}`.
 
 **CheckPackage** (private): Checks a single package for a missing summary,
-then checks each of its types, constants, components, and subprograms.
+then its generics, each type and the fields of a record type, constants, each
+component with its generics and ports, and subprograms.
 
 ### Error Handling
 
@@ -81,7 +90,7 @@ undocumented.
 ### Dependencies
 
 - **VhdlAstModel** — `VhdlFileModel`, `VhdlEntityDecl`, `VhdlArchitectureDecl`,
-  `VhdlPackageDecl`, `VhdlGenericDoc`, `VhdlPortDoc`, `VhdlTypeDecl`,
+  `VhdlPackageDecl`, `VhdlGenericDoc`, `VhdlPortDoc`, `VhdlTypeDecl`, `VhdlRecordFieldDoc`,
   `VhdlConstantDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`,
   `VhdlDocComment`.
 - **ApiMark.Core** — `DocumentationCoverageResult`, `UndocumentedApiItem`.

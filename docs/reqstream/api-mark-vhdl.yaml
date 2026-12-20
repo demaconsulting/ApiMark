@@ -35,6 +35,7 @@ sections:
           - ApiMarkVhdl-VhdlAstParser-LimitReportedErrors
           - ApiMarkVhdl-VhdlAstParser-PreserveSourceText
           - ApiMarkVhdl-VhdlAstParser-ParsePortDirections
+          - ApiMarkVhdl-VhdlAstParser-ParseDefaultValues
           - ApiMarkVhdl-VhdlAstParser-AcceptVhdl2008Declarations
           - ApiMarkVhdl-VhdlAstParser-IgnoreBodyContents
           - ApiMarkVhdl-VhdlAstParser-RenderInlineEmphasis

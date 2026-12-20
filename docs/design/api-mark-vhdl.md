@@ -22,8 +22,9 @@ following units:
 - **VhdlAstModel** — group of immutable record types (`VhdlEntityDecl`,
   `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl`, `VhdlConstantDecl`,
   `VhdlSignalDecl`, `VhdlProcessDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`, `VhdlParamDecl`, `VhdlParamDoc`,
-  `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlDocComment`, and the `VhdlSubprogramKind`
-  enum) that represent the parsed VHDL AST.
+  `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlRecordFieldDoc`, `VhdlOtherDecl`, `VhdlPackageInstantiation`,
+  `VhdlDocComment`, and the `VhdlSubprogramKind` and `VhdlOtherDeclKind` enums) that represent the
+  parsed VHDL AST.
 - **VhdlAstParser** — internal parser that pre-processes source lines to
   extract --! doc comments, runs the VhdlLexer and VhdlBodySkipper over the
   file, parses the remaining declarations with the generated `VhdlDeclParser`
@@ -238,6 +239,6 @@ N/A - not a safety-classified software item.
   documented.
 - VHDL identifiers are case-insensitive; entity and architecture names are preserved
   as-is from the source file for file naming.
-- v1 scope: entities, architectures, and packages are documented; package bodies,
-  configurations, and signal/component declarations inside architectures are
+- v1 scope: entities, architectures, packages, and package instantiations are documented;
+  package bodies, configurations, and component declarations inside architectures are
   out of scope.

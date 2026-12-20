@@ -51,7 +51,9 @@ rules, in outline:
   (`genericMapAspect : GENERIC MAP parenGroup`).
 - `packageInstDecl : PACKAGE identifier IS NEW typeMark genericMapAspect? SEMI` and
   `subprogramInstDecl : (FUNCTION | PROCEDURE) designator IS NEW subprogramName signature? genericMapAspect? SEMI`
-  — instantiations are not documented, but their shape is checked, so a generic map
+  — a package instantiation design unit is documented as a package (see Extraction Semantics);
+  nested package instantiations and subprogram instantiations are not documented, but their shape
+  is checked, so a generic map
   whose `generic map` is not followed by `(` (or any other malformed instantiation) is
   a syntax error. `subprogramName` is a name or operator symbol, optionally selected
   by library or package names, and `signature` is `[t1, t2 return r]`.
@@ -63,14 +65,18 @@ rules, in outline:
   `formalTypeText` up to the `;` or `)` that ends the element and not documented. A
   semicolon after the last element is a syntax error.
 - `packageItem` is one of `typeDecl` (full or incomplete), `subtypeDecl`,
-  `constantDecl` (with or without a value), `componentDecl`, `subprogramDecl`,
+  `constantDecl` (with or without a value), `signalDecl`, `sharedVariableDecl`
+  (`SHARED VARIABLE identifierList COLON subtypeText (VAR_ASSIGN valueText)? SEMI`), `aliasDecl`
+  (`ALIAS aliasDesignator (COLON aliasSubtypeText)? IS valueText SEMI`, where the designator is an
+  identifier, operator symbol, or character literal and `aliasSubtypeText` stops at `is`),
+  `attributeDecl` (`ATTRIBUTE identifier COLON typeMark SEMI`), `componentDecl`, `subprogramDecl`,
   `subprogramInstDecl`, a nested `packageDecl` or `packageInstDecl`, or `otherDecl`
-  (signal, shared variable, file, alias, attribute, disconnect, use, and group
-  declarations, accepted but not documented).
+  (non-shared variable, file, disconnect, use, and group declarations and attribute specifications,
+  which have `of` after the attribute name; accepted but not documented).
 - `architectureItem : (typeDecl | subtypeDecl | constantDecl | signalDecl) EOF` — a second entry rule, used for one
   declaration located by VhdlBodySkipper directly in an architecture's declarative part.
   `signalDecl : SIGNAL identifierList COLON subtypeText signalKind? (VAR_ASSIGN valueText)? SEMI`, with
-  `signalKind : REGISTER | BUS`, is used only here, so package signals stay undocumented (`otherDecl`).
+  `signalKind : REGISTER | BUS`, is shared with `packageItem`.
   `subtypeText` stops at `bus` and `register`, so the signal kind is not part of the type name.
 - `subprogramSpec` covers `pure`/`impure` functions and procedures with an optional
   VHDL-2008 generic list (`subprogramHeader`) and an optional `parameter` keyword
@@ -85,7 +91,8 @@ rules, in outline:
   error instead of joining the next declaration to the return subtype.
 - Text that is reported verbatim is matched as a run of tokens with balanced
   parentheses instead of being parsed: `subtypeText`, `returnText`, `valueText`,
-  `typeDefinition` (record and physical definitions run to their typed `end`), and
+  `typeDefinition` (physical definitions run to their typed `end`; a record definition is a
+  sequence of `recordElement : identifierList COLON subtypeText SEMI` up to `end record`), and
   `skipToSemi`. A protected type definition is also reported verbatim, but it is
   matched item by item: an optional VHDL-2019 generic header (`packageHeader`), then
   `subprogramDecl`, `subprogramInstDecl`, or `protectedOtherItem` (attribute
@@ -106,8 +113,9 @@ The tree walk reproduces the following rules for each model field:
 - **Entity name and doc**: `identifier` text; preceding doc comment of the `entity` line.
 - **Generic**: an `interfaceObject` with no class or `constant`, no mode or `in`, and no `bus`; one
   record per identifier; type and default are source text; inline doc from the line of the last token.
-- **Port**: class absent or `signal` gives the direction from the mode (none, `in`, and `linkage` give
-  `IN`); class `constant` with mode none or `in` gives `IN`; `variable` and `file` ports are dropped.
+- **Port**: class absent or `signal` gives the direction from the mode (none and `in` give `IN`,
+  `linkage` gives `LINKAGE`); class `constant` with mode none or `in` gives `IN`; `variable` and `file`
+  ports are dropped. The default value is source text, or null when there is none.
 - **Architecture**: `identifier` text; the entity name is the entity reference with its tokens joined
   (no whitespace).
 - **Architecture internals**: for each item span whose `BodyStartIndex` equals the start index of the
@@ -119,22 +127,32 @@ The tree walk reproduces the following rules for each model field:
 - **File doc**: the first `--!` line whose text starts with the `@file` tag, expanded to its whole
   contiguous `--!` block and parsed with `ParseDocCommentLines` (which drops `@file` lines); null when
   the file has none.
-- **Package**: name and doc, then each top-level `packageItem`; nested packages are not visited.
+- **Package**: name and doc, the constant generics of its `packageHeader` (as for an entity), then
+  each top-level `packageItem`; nested packages and instantiations are not visited.
+- **Package instantiation** (design unit): a `VhdlPackageDecl` with the name and preceding doc comment,
+  no members, and `Instantiation` holding the `typeMark` text (tokens joined) and the source text of the
+  `genericMapAspect` (null when absent).
 - **Type**: `typeDecl` with `IS typeDefinition`; the definition is source text; incomplete types are
-  ignored.
+  ignored. Each `recordElement` gives one `VhdlRecordFieldDoc` per identifier, with the subtype as
+  source text and the inline doc from the line of the element's `;`.
+- **Signal, shared variable**: one `VhdlOtherDecl` per identifier, with type and default value as
+  source text and the preceding doc comment. **Alias**: the designator text, the subtype (or null), and
+  the aliased name with its signature as source text. **Attribute**: the name and the type mark.
 - **Subtype**: `subtypeText` source text.
 - **Constant**: type and value are source text; the value is null for a deferred constant; one record
   per identifier.
-- **Component**: name and doc only; its clauses are checked but not documented.
+- **Component**: name and doc, and its generics and ports exactly as for an entity.
 - **Subprogram**: the name is the identifier, or the operator symbol with its quotes; the signature is
   the source text of `subprogramSpec` (including `pure`/`impure`); the return type is the source text of
   `returnText`.
 - **Parameter mode**: the class keyword (`SIGNAL`, `VARIABLE`, `CONSTANT`, as written) and the direction
   (`IN`, `OUT`, `INOUT`, `BUFFER`, as written; `linkage` gives none) joined with a space; `file`
-  parameters are dropped.
+  parameters are dropped. The default value is source text, or null when there is none.
 
 "Source text" means the characters of the original file from the start of the rule's
-first token to the end of its last token, so case, spacing, and line breaks are kept.
+first token to the end of its last token, so case, spacing, and line breaks are kept, with
+every comment inside the range removed (`GetSourceRange`). A subprogram signature is the one
+exception: it is shown as a code block exactly as written, comments included (`GetRawSourceRange`).
 
 ### Key Methods
 
@@ -201,15 +219,17 @@ generic subprograms.
 parse tree explicitly (it does not derive from a generated visitor; no visitor or
 listener classes are generated). `Walk` iterates `designUnit().libraryUnit()` and
 dispatches entity, architecture, and package declarations to `VisitEntity`,
-`VisitArchitecture`, and `VisitPackage`. Package bodies, package instantiations,
+`VisitArchitecture`, `VisitPackage`, and `VisitPackageInstantiation`. Package bodies,
 configurations, and contexts are ignored.
 
 **VhdlVisitor.VisitEntity / VisitArchitecture / VisitPackage** (private): Collect one
 declaration each, following the Extraction Semantics table. `VisitPackage` calls
-`ParsePackageItem` for each top-level item, which dispatches type, subtype,
-constant (`ParseConstantDeclaration`), component, and subprogram
-(`ParseSubprogramDecl`) declarations; all other items are ignored. `VisitArchitecture`
-collects the architecture's internals from the item spans of its body.
+`ParsePackageItem` for each top-level item, which dispatches type (`AddTypeDeclaration`, shared
+with architecture items), subtype, constant (`ParseConstantDeclaration`), component (generics and
+ports through `ParseGenerics` and `ParsePorts`), subprogram (`ParseSubprogramDecl`), and signal,
+shared variable, alias, and attribute (`ParseOtherDeclaration`) declarations; all other items are
+ignored. `VisitPackageInstantiation` records a package instantiation design unit as a package.
+`VisitArchitecture` collects the architecture's internals from the item spans of its body.
 
 **VhdlVisitor.ParseArchitectureItem** (private): Parses one declaration span. It copies
 the span's default-channel tokens (`new CommonToken(token)`, so the file's tokens are not
@@ -222,14 +242,14 @@ silently, because architecture bodies are not validated; otherwise it maps the i
 described under Extraction Semantics. Each item is parsed once over its own tokens, so
 the work stays linear in the size of the file.
 
-**VhdlVisitor.ParseEntityGenerics** (private): Converts a `GenericClauseContext`
-(or null) into `List<VhdlGenericDoc>`; skips elements that `IsConstantGeneric`
-rejects and expands identifier lists.
+**VhdlVisitor.ParseGenerics** (private): Converts the `GenericClauseContext` of an entity,
+component, or generic package (or null) into `List<VhdlGenericDoc>`; skips elements that
+`IsConstantGeneric` rejects and expands identifier lists.
 
-**VhdlVisitor.ParseEntityPorts / ParsePortInterfaceDeclaration** (private): Convert a
-`PortClauseContext` (or null) into `List<VhdlPortDoc>`; each `InterfaceElementContext`
-yields zero or more records with the direction from `ExtractPortDirection` (`IN`,
-`OUT`, `INOUT`, or `BUFFER`).
+**VhdlVisitor.ParsePorts / ParsePortInterfaceDeclaration** (private): Convert the
+`PortClauseContext` of an entity or component (or null) into `List<VhdlPortDoc>`; each
+`InterfaceElementContext` yields zero or more records with the direction from
+`ExtractPortDirection` (`IN`, `OUT`, `INOUT`, `BUFFER`, or `LINKAGE`) and the default value.
 
 **VhdlVisitor.ParseSubprogramDecl** (private): Converts a `SubprogramSpecContext`
 into a `VhdlSubprogramDecl` (name, kind, signature, parameters from
@@ -239,9 +259,17 @@ into a `VhdlSubprogramDecl` (name, kind, signature, parameters from
 (or null) into `List<VhdlParamDecl>`; `ExtractClassText` and `ExtractModeText` give
 the two parts of the mode string.
 
-**VhdlVisitor.GetSourceRange** (private): Returns
-`sourceText[ctx.Start.StartIndex..(ctx.Stop.StopIndex + 1)]` for a
-`ParserRuleContext`, recovering the verbatim text of a rule.
+**VhdlVisitor.GetSourceRange** (private): Returns the text of the original file from
+`ctx.Start.StartIndex` to `ctx.Stop.StopIndex` for a `ParserRuleContext`, without the
+comments in that range. It finds the first lexer token of the range by binary search on
+`StartIndex` (the tokens are in source order), then copies the text between the tokens on the
+`COMMENTS` channel, so the work is proportional to the number of tokens in the range. Each comment
+is removed and the whitespace around it is kept. A record element's `--!` description is shown
+in its own column, so it must not appear in the record's definition too.
+
+**VhdlVisitor.GetRawSourceRange** (private): Returns
+`sourceText[ctx.Start.StartIndex..(ctx.Stop.StopIndex + 1)]`, comments included; used only
+for subprogram signatures.
 
 **VhdlAstParser.CollectingErrorListener** (private sealed class): Error listener
 that accumulates errors instead of writing them to `Console.Error`.
@@ -378,7 +406,8 @@ structured for declaration extraction and named independently. The statement of 
 - **VhdlAstModel** (internal) — produces record instances (`VhdlFileModel`,
   `VhdlEntityDecl`, `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl`,
   `VhdlConstantDecl`, `VhdlSignalDecl`, `VhdlProcessDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`, `VhdlParamDecl`,
-  `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlDocComment`, `VhdlParamDoc`) defined there.
+  `VhdlPortDoc`, `VhdlGenericDoc`, `VhdlRecordFieldDoc`, `VhdlOtherDecl`, `VhdlPackageInstantiation`,
+  `VhdlDocComment`, `VhdlParamDoc`) defined there.
 - **VhdlLexer** (unit) — the generated `VhdlLexer` class that tokenizes the file.
 - **VhdlBodySkipper** (unit) — `VhdlBodySkipper.Collapse`, which replaces design-unit
   bodies with body tokens, locates the items directly in architecture bodies, and

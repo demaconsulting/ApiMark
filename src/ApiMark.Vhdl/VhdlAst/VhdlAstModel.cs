@@ -16,14 +16,18 @@ public record VhdlDocComment(string? Summary, string? Details, IReadOnlyList<Vhd
     public IReadOnlyList<string> Tests { get; init; } = [];
 }
 
-/// <summary>Represents a port in a VHDL entity declaration.</summary>
+/// <summary>Represents a port in a VHDL entity or component declaration.</summary>
 /// <param name="Name">Port name.</param>
-/// <param name="Direction">Port direction: one of IN, OUT, INOUT, or BUFFER (uppercase). Defaults to IN per VHDL-2008 when no explicit direction is written.</param>
+/// <param name="Direction">Port direction: one of IN, OUT, INOUT, BUFFER, or LINKAGE (uppercase). Defaults to IN per VHDL-2008 when no explicit direction is written.</param>
 /// <param name="TypeName">Port type as declared in source.</param>
 /// <param name="Doc">Documentation extracted from inline --! comment, or null.</param>
-public record VhdlPortDoc(string Name, string Direction, string TypeName, VhdlDocComment? Doc);
+public record VhdlPortDoc(string Name, string Direction, string TypeName, VhdlDocComment? Doc)
+{
+    /// <summary>Gets the default value expression text as declared in source, or null when the port has none.</summary>
+    public string? DefaultValue { get; init; }
+}
 
-/// <summary>Represents a generic parameter in a VHDL entity declaration.</summary>
+/// <summary>Represents a constant generic in a VHDL entity, component, or generic package declaration.</summary>
 /// <param name="Name">Generic name.</param>
 /// <param name="TypeName">Generic type as declared in source.</param>
 /// <param name="DefaultValue">Default value expression text, or null.</param>
@@ -73,11 +77,24 @@ public record VhdlSignalDecl(string Name, string TypeName, string? DefaultValue,
 /// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
 public record VhdlProcessDecl(string Label, VhdlDocComment? Doc);
 
-/// <summary>Represents a type or subtype declaration in a VHDL package.</summary>
+/// <summary>Represents an element (field) of a VHDL record type.</summary>
+/// <param name="Name">Element name.</param>
+/// <param name="TypeName">Element subtype indication as declared in source.</param>
+/// <param name="Doc">Documentation extracted from inline --! comment, or null.</param>
+public record VhdlRecordFieldDoc(string Name, string TypeName, VhdlDocComment? Doc);
+
+/// <summary>Represents a type or subtype declaration in a VHDL package or architecture.</summary>
 /// <param name="Name">Type name.</param>
-/// <param name="Definition">Type definition text as declared in source.</param>
+/// <param name="Definition">Type definition text as declared in source, without comments.</param>
 /// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
-public record VhdlTypeDecl(string Name, string Definition, VhdlDocComment? Doc);
+public record VhdlTypeDecl(string Name, string Definition, VhdlDocComment? Doc)
+{
+    /// <summary>
+    ///     Gets the elements of a record type, one per name, in source order; empty for every other type and for
+    ///     a subtype.
+    /// </summary>
+    public IReadOnlyList<VhdlRecordFieldDoc> Fields { get; init; } = [];
+}
 
 /// <summary>Represents a constant declaration in a VHDL package.</summary>
 /// <param name="Name">Constant name.</param>
@@ -89,7 +106,52 @@ public record VhdlConstantDecl(string Name, string TypeName, string? Value, Vhdl
 /// <summary>Represents a component declaration in a VHDL package.</summary>
 /// <param name="Name">Component name.</param>
 /// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
-public record VhdlComponentDecl(string Name, VhdlDocComment? Doc);
+public record VhdlComponentDecl(string Name, VhdlDocComment? Doc)
+{
+    /// <summary>Gets the constant generics of the component, one per name, in source order.</summary>
+    public IReadOnlyList<VhdlGenericDoc> Generics { get; init; } = [];
+
+    /// <summary>Gets the ports of the component, one per name, in source order.</summary>
+    public IReadOnlyList<VhdlPortDoc> Ports { get; init; } = [];
+}
+
+/// <summary>Specifies the kind of a <see cref="VhdlOtherDecl"/>.</summary>
+public enum VhdlOtherDeclKind
+{
+    /// <summary>Indicates a signal declaration.</summary>
+    Signal,
+
+    /// <summary>Indicates a shared variable declaration.</summary>
+    SharedVariable,
+
+    /// <summary>Indicates an alias declaration.</summary>
+    Alias,
+
+    /// <summary>Indicates an attribute declaration.</summary>
+    Attribute,
+}
+
+/// <summary>
+///     Represents a signal, shared variable, alias, or attribute declaration in a VHDL package: the package
+///     items that are neither types, constants, components, nor subprograms.
+/// </summary>
+/// <param name="Name">Declared name; an alias of an operator keeps its quotes.</param>
+/// <param name="Kind">The kind of declaration.</param>
+/// <param name="TypeName">
+///     Subtype indication (signal, shared variable, alias with a subtype) or type mark (attribute) as declared in
+///     source, or null for an alias without a subtype.
+/// </param>
+/// <param name="Value">
+///     Default value expression text of a signal or shared variable, or the aliased name (with its signature, if
+///     any) of an alias; null when a signal or shared variable has no default value and for an attribute.
+/// </param>
+/// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
+public record VhdlOtherDecl(string Name, VhdlOtherDeclKind Kind, string? TypeName, string? Value, VhdlDocComment? Doc);
+
+/// <summary>Represents the instantiation of a generic package (<c>package p is new lib.q generic map (...)</c>).</summary>
+/// <param name="PackageName">Name of the generic package as written, such as <c>work.gen_pkg</c>.</param>
+/// <param name="GenericMap">The generic map aspect text as declared in source, without comments, or null when there is none.</param>
+public record VhdlPackageInstantiation(string PackageName, string? GenericMap);
 
 /// <summary>Specifies whether a subprogram declaration is a function or procedure.</summary>
 public enum VhdlSubprogramKind
@@ -105,7 +167,11 @@ public enum VhdlSubprogramKind
 /// <param name="Name">Parameter name.</param>
 /// <param name="Mode">Parameter mode token(s): one of the direction keywords (IN, OUT, INOUT, BUFFER), one of the object-class keywords (SIGNAL, VARIABLE, CONSTANT, FILE), a combination of both (e.g., SIGNAL IN), or an empty string when no explicit mode is specified.</param>
 /// <param name="TypeName">Parameter type as declared in source.</param>
-public record VhdlParamDecl(string Name, string Mode, string TypeName);
+public record VhdlParamDecl(string Name, string Mode, string TypeName)
+{
+    /// <summary>Gets the default value expression text as declared in source, or null when the parameter has none.</summary>
+    public string? DefaultValue { get; init; }
+}
 
 /// <summary>Represents a subprogram (function or procedure) declaration in a VHDL package.</summary>
 /// <param name="Name">Subprogram name.</param>
@@ -116,7 +182,11 @@ public record VhdlParamDecl(string Name, string Mode, string TypeName);
 /// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
 public record VhdlSubprogramDecl(string Name, VhdlSubprogramKind Kind, string Signature, IReadOnlyList<VhdlParamDecl> Parameters, string? ReturnType, VhdlDocComment? Doc);
 
-/// <summary>Represents a VHDL package declaration.</summary>
+/// <summary>Represents a VHDL package declaration or package instantiation.</summary>
+/// <remarks>
+///     A package instantiation design unit (<c>package p is new lib.q ...</c>) is represented as a package with
+///     <see cref="Instantiation"/> set and no members, so that it is listed and named like any other package.
+/// </remarks>
 /// <param name="Name">Package name.</param>
 /// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
 /// <param name="Types">Type and subtype declarations in the package.</param>
@@ -129,7 +199,21 @@ public record VhdlPackageDecl(
     IReadOnlyList<VhdlTypeDecl> Types,
     IReadOnlyList<VhdlConstantDecl> Constants,
     IReadOnlyList<VhdlComponentDecl> Components,
-    IReadOnlyList<VhdlSubprogramDecl> Subprograms);
+    IReadOnlyList<VhdlSubprogramDecl> Subprograms)
+{
+    /// <summary>Gets the constant generics of a generic package, one per name, in source order; empty otherwise.</summary>
+    public IReadOnlyList<VhdlGenericDoc> Generics { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the signal, shared variable, alias, and attribute declarations of the package, one per name, in
+    ///     source order. They are collected whether or not they are documented; the emitters list only the
+    ///     documented ones.
+    /// </summary>
+    public IReadOnlyList<VhdlOtherDecl> OtherDeclarations { get; init; } = [];
+
+    /// <summary>Gets the instantiation details when this is a package instantiation, or null for a package declaration.</summary>
+    public VhdlPackageInstantiation? Instantiation { get; init; }
+}
 
 /// <summary>Represents all VHDL declarations parsed from a single source file.</summary>
 /// <param name="FilePath">Absolute path to the source file.</param>

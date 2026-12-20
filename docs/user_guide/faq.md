@@ -214,7 +214,9 @@ ApiMark documents the following VHDL constructs when they carry `--!` doc commen
 
 - **Entities** — entity name, generic parameters, port declarations
 - **Architectures** — architecture name and doc comment (listed inline on the entity page)
-- **Packages** — package name, types, constants, components, and subprograms
+- **Packages** — package name, generics, types (with record fields), constants, documented signals,
+  shared variables, aliases, and attributes, components (with their generics and ports), and subprograms
+- **Package instantiations** — listed as packages, with the instantiated package and generic map
 
 `--!` doc comments are single-line comments prefixed with `--!` placed
 immediately before the construct they describe.

@@ -129,6 +129,66 @@ same VHDL name.
   from `bus`. Both format-specific emitters use it to find the architectures of an entity and the
   `@param` description of each subprogram parameter.
 
+**VhdlEmitter.WriteGenericsTable** (internal static): Writes the generics table of an entity,
+component, or generic package, shared by both format-specific emitters.
+
+- *Parameters*: `IMarkdownWriter writer`, `IReadOnlyList<VhdlGenericDoc> generics` — not empty.
+- *Returns*: `void`.
+- *Algorithm*: writes a table with the columns Name, Type, Default, and Description, one row per
+  generic; the Default column is always present (empty cell when no default). Names, types, and
+  defaults are escaped with `MarkdownEscaper.Escape`; a missing summary shows `NoDescriptionPlaceholder`.
+
+**VhdlEmitter.WritePortsTable** (internal static): Writes the ports table of an entity or component.
+
+- *Parameters*: `IMarkdownWriter writer`, `IReadOnlyList<VhdlPortDoc> ports` — not empty.
+- *Returns*: `void`.
+- *Algorithm*: writes the columns Name, Direction, Type, and Description, with a Default column
+  before Description only when at least one port has a default value (ports seldom have one, so
+  the column is not shown empty). Cells are escaped as for generics.
+
+**VhdlEmitter.WriteParametersTable** (internal static): Writes the parameters table of a subprogram
+for both formats.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlSubprogramDecl subprogram` — has parameters.
+- *Returns*: `void`.
+- *Algorithm*: writes the columns Name, Type (`FormatParamType`), and Description (the `@param`
+  description matched with `IdentifiersEqual`), with a Default column before Description only when
+  at least one parameter has a default value.
+
+**VhdlEmitter.WritePackageMembers** (internal static): Writes everything of a package below its
+description, file description, and tests, except its subprograms, so both formats lay out a package
+the same way.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlPackageDecl pkg`, `int level` — heading level of the
+  sections (2 on a gradual-disclosure page, depth+3 in the single file).
+- *Returns*: `void`.
+- *Algorithm*, each part only when it has content:
+  1. For a package instantiation, the paragraph ``Instantiates `{package}` with `{generic map}`.``
+     (or ``Instantiates `{package}`.`` without a generic map); the generic map is collapsed to one line.
+  2. A Generics heading and `WriteGenericsTable` for the generics of a generic package.
+  3. A Types heading and, per type, ``**{name}** — `{definition}` ``, the summary (or the placeholder),
+     and the details. A record type with fields shows `record` as its definition and is followed by a
+     table with the columns Name, Type, and Description, one row per field.
+  4. A Constants heading and, per constant, ``**{name}** : `{type}` = `{value}` `` (the value part only
+     when declared), the summary, and the details.
+  5. An Other Declarations heading and the list from `FormatOtherDeclarations`, written only when that
+     list is not null.
+  6. A Components heading and, per component, ``**{name}** — {summary}``, the details, and, when present,
+     a `**Generics:**` paragraph with `WriteGenericsTable` and a `**Ports:**` paragraph with
+     `WritePortsTable`. Component entries are not headings, so the tables get bold labels.
+
+**VhdlEmitter.FormatOtherDeclarations** (internal static): Formats the documented signals, shared
+variables, aliases, and attributes of a package.
+
+- *Parameters*: `VhdlPackageDecl pkg`.
+- *Returns*: `string?` — a Markdown bulleted list, or `null` when none has a non-empty summary.
+- *Algorithm*: like `FormatArchitectureInternals`, one line per documented declaration in source
+  order: ``- **{name}** (signal `{type}` = `{value}`): {summary}``,
+  ``- **{name}** (shared variable `{type}` = `{value}`): {summary}`` (the value part only when
+  declared), ``- **{name}** (alias `{type}` of `{name}`): {summary}`` (the type part only when a
+  subtype is declared), and ``- **{name}** (attribute `{type}`): {summary}``. Undocumented
+  declarations of these kinds are left out, as they are not checked by `--enforce-docs`.
+
 **VhdlNames** (internal): Builds the `SymbolNameRegistry` for the parsed model. Every entity, package and
 subprogram page name comes from it and is escaped exactly once; reserved device names (for example `aux`) get a
 `_` suffix. `api` is reserved for the index page. An entity and a package with the same name, and names that differ
@@ -151,11 +211,14 @@ See `docs/design/api-mark-core/file-naming-rules.md`.
   `config.Format` is `GradualDisclosure`.
 - **VhdlEmitterSingleFile** (internal) — instantiated and called when
   `config.Format` is `SingleFile`.
-- **MarkdownEscaper** (ApiMarkCore) — escapes the names of architecture internals and builds
-  the code spans of their code texts and of file names; the unit tests use the real escaper.
+- **MarkdownEscaper** (ApiMarkCore) — escapes the names of architecture internals and package members,
+  the cells of the generics, ports, parameters, and fields tables, and builds the code spans of code
+  texts and of file names; the unit tests use the real escaper.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
   `VhdlArchitectureDecl` (with its internals: `VhdlTypeDecl`, `VhdlConstantDecl`,
-  `VhdlSignalDecl`, `VhdlProcessDecl`), `VhdlPackageDecl`, and `VhdlDocComment` record types.
+  `VhdlSignalDecl`, `VhdlProcessDecl`), `VhdlPackageDecl` (with its generics, record fields,
+  other declarations, components, and instantiation), `VhdlSubprogramDecl`, and `VhdlDocComment`
+  record types.
 
 ### Callers
 

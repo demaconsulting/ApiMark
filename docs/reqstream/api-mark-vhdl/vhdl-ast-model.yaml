@@ -6,7 +6,7 @@ sections:
       - title: VhdlAstModel Requirements
         requirements:
           - id: ApiMarkVhdl-VhdlAstModel
-            title: VhdlAstModel shall represent the data contract between the VHDL parser and emitters, including entity names, port lists, generics, architectures, packages (with types, constants, components, and subprograms), architecture internals (types, constants, signals, and labeled processes), file-level doc comments, and associated doc comments with their test descriptions.
+            title: VhdlAstModel shall represent the data contract between the VHDL parser and emitters, including entity names, port lists with default values, generics, architectures, packages (with generics, types with their record fields, constants, signals, shared variables, aliases, attributes, components with their generics and ports, and subprograms with parameter default values), package instantiations, architecture internals (types, constants, signals, and labeled processes), file-level doc comments, and associated doc comments with their test descriptions.
             justification: |
               A stable data contract between VhdlAstParser and the emitters allows each
               component to be developed and tested independently.
@@ -22,3 +22,7 @@ sections:
               - VhdlAstParser_Parse_TestTags_CollectedAndRemovedFromDetails
               - VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments
               - VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc
+              - VhdlAstParser_Parse_RecordType_FieldsReportedWithInlineDocs
+              - VhdlAstParser_Parse_PackageOtherDeclarations_Reported
+              - VhdlAstParser_Parse_PackageInstantiation_ReportedAsPackage
+              - VhdlAstParser_Parse_ComponentWithGenericsAndPorts_GenericsAndPortsReported
