@@ -18,8 +18,9 @@ the C++ type and expression spellings those records hold.
 | --- | --- |
 | `CppAccessibility` | Enum: `Public`, `Protected`, `Private`. |
 | `CppSourceLocation` | File path and line number of a declaration. |
-| `CppParamDoc` | Documented parameter name and description. |
-| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Example (members listed below). |
+| `CppParamDoc` | Documented parameter name and description, and the direction of `@param[dir]` (`null` when none). |
+| `CppCodeExample` | Example of a `@code` block: the code and its fenced-code language (`cpp` without a hint). |
+| `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Examples (members listed below). |
 | `CppDocSection` | Labeled block of a doc comment (`@note`, `@warning`, `@pre`, titled `@par`, ...): label and text. |
 | `CppBaseType` | Direct base: name, written access (`null` if none), `virtual` and pack-expansion flags. |
 | `CppTemplateParam` | Template parameter: name (empty when unnamed), declaration as written, pack flag. |

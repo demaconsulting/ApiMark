@@ -139,7 +139,8 @@ supplies non-null values).
   attribute (`BuildDeprecationNote`: `> **Deprecated:** message`, the message escaped, or `> **Deprecated**` without
   one, from `layout.Deprecation`; left out when the comment has a `@deprecated` section, which says more), each
   `@code` example in source order
-  (`WriteCodeBlock` with `ExampleLanguage`), the template parameters (`WriteTemplateParametersSection` with
+  (`WriteCodeBlock` with `CppCodeExample.Language` and `CppCodeExample.Code`), the template parameters
+  (`WriteTemplateParametersSection` with
   `layout.TemplateParams`), and for a `layout.Function` its parameters table (`Parameter`, `Type`, `Description`;
   name escaped, type through `layout.RenderType`, `@param` text or the placeholder; with a `Direction` column
   before the description, `in`, `out`, or `in, out`, only when a `@param` entry has a direction,
@@ -238,7 +239,8 @@ supplies non-null values).
   (none when `CppBaseType.Access` is `null`, so `struct Crtp : Base<Crtp>` is not shown as `public Base<Crtp>`),
   `virtual`, and the type, with `...` after a pack expansion (`struct Mixed : private Point, protected virtual
   Widget, Bs...`). A typedef-named record (`IsTypedefNamed`) is shown in the typedef form
-  (`typedef struct { ... } point;`) because it has no name of its own to declare.
+  (`typedef struct { ... } point;`, with its attributes after the key: `typedef struct [[deprecated]] { ... } point;`)
+  because it has no name of its own to declare.
 - **BuildEnumDeclaration** — renders the declaration line of an enumeration: `enum`, the scoped keyword
   (`ScopedKeyword`, `class` or `struct`), the attributes, the name, and `:` with the fixed underlying type as written
   (`enum class Mode : unsigned char`, `enum Flags : unsigned`); a typedef-named enumeration is shown as

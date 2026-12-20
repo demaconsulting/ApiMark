@@ -14,9 +14,9 @@ Tests run with the standard xUnit.net test runner.
 ### Acceptance Criteria
 
 - Every record type stores its constructor parameters in the correct properties.
-- `CppParameter.DefaultValue` and `CppDocComment.Example` are `null` when omitted, and
-  `CppDocComment.Exceptions`, `ReturnValues`, `SeeAlso`, and `Sections` are empty unless supplied and keep the
-  supplied order; `CppDocSection` stores its label and text.
+- `CppParameter.DefaultValue` is `null` when omitted, and `CppDocComment.Examples`, `Exceptions`, `ReturnValues`,
+  `SeeAlso`, and `Sections` are empty unless supplied and keep the supplied order; `CppDocSection` stores its label
+  and text.
 - `CppDocComment` implements value equality.
 - `CppAccessibility` contains exactly `Public`, `Protected`, and `Private`.
 - `CppField`, `CppFunction`, and `CppClass` expose their core behavioral flags correctly.
@@ -47,12 +47,12 @@ name, template parameters, template header, constraint expression, and deprecate
 `CppConcept_Construction_SetsNameTemplateAndConstraint`.
 
 **CppDocComment optional slots default to empty**: Verifies that constructing `CppDocComment`
-without an example leaves `Example` `null` with language `cpp`, and its template parameters, exceptions, return
+without an example leaves `Examples` empty, and its template parameters, exceptions, return
 values, see-also references, and sections empty, matching the documented optional metadata contract. Tested by
 `CppDocComment_OptionalSlots_WhenNotProvided_AreEmpty`.
 
-**CppDocComment stores its structured slots**: Verifies that the example, exceptions, return values, see-also
-references, and sections given to a `CppDocComment` are stored in order. Tested by
+**CppDocComment stores its structured slots**: Verifies that the examples (code and language), exceptions, return
+values, see-also references, and sections given to a `CppDocComment` are stored in order. Tested by
 `CppDocComment_Construction_SetsStructuredSlots`.
 
 **CppDocSection stores its label and text**: Verifies that `CppDocSection` stores `Precondition` and its text.
