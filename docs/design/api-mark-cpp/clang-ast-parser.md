@@ -576,10 +576,11 @@ the text is preferred and the AST value is only the fallback (header unreadable,
 - **ReadEnumUnderlyingType / ReadEnumBaseText** — `fixedUnderlyingType.qualType` keeps an alias as written
   (`std::uint8_t`) but spells a builtin type in full (`unsigned int` for `unsigned`), and is `int` for every scoped
   enumeration, even one with no type written, so the header decides when it can be read: the text between the `:`
-  after the enumeration name (`loc`, not from a macro, separated only by whitespace) and the next `{` or `;` is the
-  type (whitespace runs collapsed), and a `{` or `;` right after the name means none is written (`null`). When the
-  header cannot be read there, or the text holds a comment or preprocessor line, the reported type is used. `null`
-  when clang reports no fixed underlying type.
+  after the enumeration name (`loc`, not from a macro, separated only by whitespace and comments) and the next `{` or
+  `;` is the type (whitespace runs collapsed), and a `{` or `;` after the name means none is written (`null`). An
+  attribute-specifier-seq is only allowed before the name, so none is skipped after it. When the header cannot be read
+  there, or the text holds a comment or preprocessor line, the reported type is used. `null` when clang reports no
+  fixed underlying type.
 - **ApplyDeclarationAsWritten** — applied to every function `ParseMethod` and `ParseFreeFunction` build: `IsInline`
   from the JSON `inline` property (`isInlineSpecified()`, true only for a written `inline`, also one a macro produces);
   `IsConstexpr` and `IsConsteval` from the declaration head (`ReadDeclarationHead`), because clang's `constexpr`

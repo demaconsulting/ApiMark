@@ -94,9 +94,9 @@ internal sealed partial class ClangAstParser
     ///     <c>unsigned</c>), and reports <c>int</c> for every scoped enumeration, whose underlying type is fixed even
     ///     when none is written. So the header decides when it can be read: the text between the <c>:</c> after the
     ///     enumeration name and the <c>{</c> or <c>;</c> that follows is the type, and no <c>:</c> after the name means
-    ///     none is written. The name must be spelled in this header (not by a macro), only whitespace may separate it
-    ///     from the <c>:</c>, and the type text must hold no comment or preprocessor line. Otherwise the reported type is
-    ///     used.
+    ///     none is written. The name must be spelled in this header (not by a macro), only whitespace and comments may
+    ///     separate it from the <c>:</c> (an attribute-specifier-seq goes before the name, never after it), and the type
+    ///     text must hold no comment or preprocessor line. Otherwise the reported type is used.
     /// </remarks>
     /// <param name="node">The <c>EnumDecl</c> JSON node.</param>
     /// <returns>The underlying type, or <see langword="null"/> when the enumeration declares none.</returns>
@@ -132,9 +132,9 @@ internal sealed partial class ClangAstParser
             return (false, null);
         }
 
-        // Only whitespace may separate the name from a lone ':' (not the start of '::'); a '{' or ';' there means
-        // no type is written
-        var colon = SkipWhitespace(source, nameOffset + nameLength);
+        // Only whitespace and comments may separate the name from a lone ':' (not the start of '::'); a '{' or ';'
+        // there means no type is written. An attribute-specifier-seq goes before the name, so none is skipped here
+        var colon = SkipWhitespaceAndComments(source, nameOffset + nameLength, source.Length);
         if (colon < source.Length && source[colon] is (byte)'{' or (byte)';')
         {
             return (true, null);
@@ -152,21 +152,6 @@ internal sealed partial class ClangAstParser
         return string.IsNullOrWhiteSpace(text) || text.Contains('/', StringComparison.Ordinal) || text.Contains('#', StringComparison.Ordinal)
             ? (false, null)
             : (true, WhitespaceRunRegex().Replace(text.Trim(), " "));
-    }
-
-    /// <summary>Returns the offset of the first byte at or after <paramref name="start"/> that is not whitespace.</summary>
-    /// <param name="source">The header bytes.</param>
-    /// <param name="start">The offset to start from.</param>
-    /// <returns>The offset of the first non-whitespace byte, or the length of <paramref name="source"/> when there is none.</returns>
-    private static int SkipWhitespace(byte[] source, int start)
-    {
-        var index = Math.Max(start, 0);
-        while (index < source.Length && source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'\f' or (byte)'\v')
-        {
-            index++;
-        }
-
-        return index;
     }
 
     // =========================================================================
