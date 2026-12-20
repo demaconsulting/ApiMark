@@ -235,7 +235,16 @@ public static class MarkdownEscaper
     ///     <para>
     ///         Lines are scanned in order, outside fenced code blocks (a run of at least three
     ///         <c>`</c> or <c>~</c> after at most three spaces, closed by a run of the same character
-    ///         at least as long; an unclosed fence runs to the end), which are copied unchanged:
+    ///         at least as long; an unclosed fence runs to the end), which are copied unchanged.
+    ///         A fence may also open inside a list item: right after the item's list markers
+    ///         (<c>- ```</c>, <c>1. ~~~</c>), or on a later line indented at most three columns past
+    ///         the content column of the innermost open list item (the column of the text after its
+    ///         marker), even when that puts it four or more columns from the margin. Such a fence
+    ///         closes at a closing run at most three columns past that content column, or at the
+    ///         first non-blank line indented less than the content column, which ends the list item
+    ///         and is scanned as usual. A line indented less than an open item's content column
+    ///         closes that item. Fences inside block quotes (<c>&gt; ```</c>) are not recognized, so
+    ///         heading syntax on their lines is escaped like quoted text. Outside fences:
     ///     </para>
     ///     <list type="bullet">
     ///         <item>
@@ -287,9 +296,7 @@ public static class MarkdownEscaper
         }
 
         StringBuilder? builder = null;
-        var fenceCharacter = '\0';
-        var fenceLength = 0;
-        var inParagraph = false;
+        var state = new HeadingScanState();
         var position = 0;
         while (position < markdown.Length)
         {
@@ -302,44 +309,7 @@ public static class MarkdownEscaper
                 next += markdown[next] == '\r' && next + 1 < markdown.Length && markdown[next + 1] == '\n' ? 2 : 1;
             }
 
-            var line = markdown.AsSpan(position, end - position);
-            var insertAt = -1;
-            if (fenceCharacter != '\0')
-            {
-                // Inside a fenced code block every line is code; only the closing fence ends it
-                if (IsClosingFence(line, fenceCharacter, fenceLength))
-                {
-                    fenceCharacter = '\0';
-                }
-
-                inParagraph = false;
-            }
-            else if (line.IsWhiteSpace())
-            {
-                // A blank line ends the paragraph, so a following underline is a thematic break
-                inParagraph = false;
-            }
-            else if (IndentColumns(line) >= 4)
-            {
-                // Indented code, or a continuation line of the paragraph: never a heading
-            }
-            else if (TryOpenFence(line, out fenceCharacter, out fenceLength))
-            {
-                inParagraph = false;
-            }
-            else
-            {
-                // An underline only matters under paragraph text; an ATX heading needs no context.
-                // Either way the escaped line is paragraph text, which a next underline would raise.
-                insertAt = inParagraph ? FindSetextUnderline(line) : -1;
-                if (insertAt < 0)
-                {
-                    insertAt = FindAtxHeading(line);
-                }
-
-                inParagraph = insertAt >= 0 || !IsThematicBreak(line);
-            }
-
+            var insertAt = ScanHeadingLine(state, markdown.AsSpan(position, end - position));
             if (insertAt >= 0)
             {
                 builder ??= new StringBuilder(markdown.Length + 8).Append(markdown, 0, position);
@@ -358,24 +328,206 @@ public static class MarkdownEscaper
     }
 
     /// <summary>
+    ///     Scans the next line of the text <see cref="EscapeHeadingSyntax"/> escapes and returns the
+    ///     index to insert a backslash at, or -1 when the line needs none.
+    /// </summary>
+    /// <param name="state">The block context left by the previous lines; updated for this line.</param>
+    /// <param name="line">The line, without its line ending.</param>
+    /// <returns>The index of the first <c>#</c>, <c>=</c>, or <c>-</c> to escape, or -1.</returns>
+    private static int ScanHeadingLine(HeadingScanState state, ReadOnlySpan<char> line)
+    {
+        if (state.FenceCharacter != '\0')
+        {
+            if (state.FenceContentColumn == 0 || line.IsWhiteSpace() || IndentColumns(line) >= state.FenceContentColumn)
+            {
+                // Inside a fenced code block every line is code; only the closing fence ends it
+                if (IsClosingFence(line, state.FenceCharacter, state.FenceLength, state.FenceContentColumn))
+                {
+                    state.FenceCharacter = '\0';
+                }
+
+                state.InParagraph = false;
+                return -1;
+            }
+
+            // A line indented less than the list item's content ends the item, and the fence in it
+            state.FenceCharacter = '\0';
+        }
+
+        if (line.IsWhiteSpace())
+        {
+            // A blank line ends the paragraph, so a following underline is a thematic break
+            state.InParagraph = false;
+            return -1;
+        }
+
+        // Indented code, or a continuation line of the paragraph, in the innermost list item or at
+        // the top level: never a fence or a heading
+        var indent = IndentColumns(line);
+        var contentColumn = CloseListItems(state, indent);
+        if (indent - contentColumn >= 4)
+        {
+            return -1;
+        }
+
+        if (TryOpenFenceInListItem(state, line, indent, contentColumn))
+        {
+            state.InParagraph = false;
+            return -1;
+        }
+
+        if (indent >= 4)
+        {
+            // A line of a list item, four or more columns from the margin: never a heading
+            return -1;
+        }
+
+        // An underline only matters under paragraph text; an ATX heading needs no context.
+        // Either way the escaped line is paragraph text, which a next underline would raise.
+        var insertAt = state.InParagraph ? FindSetextUnderline(line) : -1;
+        if (insertAt < 0)
+        {
+            insertAt = FindAtxHeading(line);
+        }
+
+        state.InParagraph = insertAt >= 0 || !IsThematicBreak(line);
+        return insertAt;
+    }
+
+    /// <summary>
+    ///     Closes the open list items whose content column is past <paramref name="indent"/>, and
+    ///     returns the content column of the innermost item still open.
+    /// </summary>
+    /// <param name="state">The block context holding the open list items.</param>
+    /// <param name="indent">The indentation of a non-blank line, in columns.</param>
+    /// <returns>The content column of the innermost open list item; 0 when none is open.</returns>
+    private static int CloseListItems(HeadingScanState state, int indent)
+    {
+        var columns = state.ListColumns;
+        if (columns == null)
+        {
+            return 0;
+        }
+
+        while (columns.Count > 0 && indent < columns[^1])
+        {
+            columns.RemoveAt(columns.Count - 1);
+        }
+
+        return columns.Count > 0 ? columns[^1] : 0;
+    }
+
+    /// <summary>
+    ///     Records the list items <paramref name="line"/> opens and opens the fenced code block that
+    ///     starts the line or the content of its innermost new list item, if any.
+    /// </summary>
+    /// <param name="state">The block context; receives the new list items and the open fence.</param>
+    /// <param name="line">A non-blank line outside a fence, at most three columns past <paramref name="contentColumn"/>.</param>
+    /// <param name="indent">The indentation of <paramref name="line"/>, in columns.</param>
+    /// <param name="contentColumn">The content column of the innermost open list item; 0 when none is open.</param>
+    /// <returns><see langword="true"/> when the line opens a fence.</returns>
+    /// <remarks>
+    ///     Each list marker (see <see cref="FindListMarkerEnd"/>) opens an item whose content
+    ///     column is the column of the first character after the marker and its spaces; an empty
+    ///     item, or one whose text is indented five or more columns past the marker (indented code),
+    ///     has its content column one past the marker and cannot start with a fence. A thematic
+    ///     break (<c>- - -</c>) and a setext underline under paragraph text open no list item.
+    /// </remarks>
+    private static bool TryOpenFenceInListItem(HeadingScanState state, ReadOnlySpan<char> line, int indent, int contentColumn)
+    {
+        var position = CountBlanks(line);
+        var column = indent;
+        var opensListItems = !IsThematicBreak(line) && !(state.InParagraph && indent < 4 && FindSetextUnderline(line) >= 0);
+        while (opensListItems && position < line.Length)
+        {
+            var markerEnd = FindListMarkerEnd(line, position);
+            if (markerEnd < 0)
+            {
+                break;
+            }
+
+            var markerEndColumn = column + (markerEnd - position);
+            var blanks = CountBlanks(line[markerEnd..]);
+            var textColumn = ColumnAfterBlanks(line[markerEnd..], markerEndColumn);
+            state.ListColumns ??= [];
+            if (markerEnd + blanks == line.Length || textColumn - markerEndColumn >= 5)
+            {
+                // An empty item, or one starting with indented code: no fence can start it
+                state.ListColumns.Add(markerEndColumn + 1);
+                return false;
+            }
+
+            state.ListColumns.Add(textColumn);
+            contentColumn = textColumn;
+            column = textColumn;
+            position = markerEnd + blanks;
+        }
+
+        if (!TryOpenFence(line[position..], out var fenceCharacter, out var fenceLength))
+        {
+            return false;
+        }
+
+        state.FenceCharacter = fenceCharacter;
+        state.FenceLength = fenceLength;
+        state.FenceContentColumn = contentColumn;
+        return true;
+    }
+
+    /// <summary>
+    ///     The block context of the lines <see cref="EscapeHeadingSyntax"/> has scanned so far — the
+    ///     open fenced code block, whether the previous line is paragraph text, and the content columns
+    ///     of the open list items.
+    /// </summary>
+    /// <remarks>
+    ///     Each call of <see cref="EscapeHeadingSyntax"/> creates its own instance, so the method stays
+    ///     thread-safe.
+    /// </remarks>
+    private sealed class HeadingScanState
+    {
+        /// <summary>Gets or sets the open fence's character, or <c>\0</c> outside a fenced code block.</summary>
+        public char FenceCharacter { get; set; }
+
+        /// <summary>Gets or sets the open fence's length.</summary>
+        public int FenceLength { get; set; }
+
+        /// <summary>Gets or sets the content column of the list item holding the open fence; 0 outside list items.</summary>
+        public int FenceContentColumn { get; set; }
+
+        /// <summary>Gets or sets whether the previous line is paragraph text, which an underline would raise to a heading.</summary>
+        public bool InParagraph { get; set; }
+
+        /// <summary>Gets or sets the content columns of the open list items, outermost first; null until a list item is seen.</summary>
+        public List<int>? ListColumns { get; set; }
+    }
+
+    /// <summary>
     ///     Returns the indentation of <paramref name="line"/> in columns, with tab stops every four
     ///     columns.
     /// </summary>
     /// <param name="line">The line to measure.</param>
     /// <returns>The number of columns before the first character that is not a space or tab.</returns>
     /// <remarks>Four or more columns make the line indented code or a continuation line.</remarks>
-    private static int IndentColumns(ReadOnlySpan<char> line)
+    private static int IndentColumns(ReadOnlySpan<char> line) => ColumnAfterBlanks(line, 0);
+
+    /// <summary>
+    ///     Returns the column reached after the leading spaces and tabs of <paramref name="text"/>, which
+    ///     starts at <paramref name="column"/>, with tab stops every four columns.
+    /// </summary>
+    /// <param name="text">The text to measure.</param>
+    /// <param name="column">The column of the first character of <paramref name="text"/>.</param>
+    /// <returns>The column of the first character that is not a space or tab.</returns>
+    private static int ColumnAfterBlanks(ReadOnlySpan<char> text, int column)
     {
-        var columns = 0;
-        foreach (var c in line)
+        foreach (var c in text)
         {
             if (c == ' ')
             {
-                columns++;
+                column++;
             }
             else if (c == '\t')
             {
-                columns += 4 - (columns % 4);
+                column += 4 - (column % 4);
             }
             else
             {
@@ -383,7 +535,7 @@ public static class MarkdownEscaper
             }
         }
 
-        return columns;
+        return column;
     }
 
     /// <summary>Counts the spaces and tabs at the start of <paramref name="text"/>.</summary>
@@ -403,7 +555,10 @@ public static class MarkdownEscaper
     /// <summary>
     ///     Determines whether <paramref name="line"/> opens a fenced code block, and with which fence.
     /// </summary>
-    /// <param name="line">A line indented by fewer than four columns.</param>
+    /// <param name="line">
+    ///     A line, or the rest of one after its list markers, whose indentation the caller has checked
+    ///     allows a fence.
+    /// </param>
     /// <param name="fenceCharacter">The fence character (<c>`</c> or <c>~</c>), or <c>\0</c>.</param>
     /// <param name="fenceLength">The length of the opening fence run, or 0.</param>
     /// <returns><see langword="true"/> when the line opens a fence.</returns>
@@ -434,13 +589,17 @@ public static class MarkdownEscaper
     /// <param name="line">A line inside the fenced code block.</param>
     /// <param name="fenceCharacter">The open fence's character.</param>
     /// <param name="fenceLength">The open fence's length.</param>
+    /// <param name="contentColumn">
+    ///     The content column of the list item the fence is in, or 0 for a fence outside list items.
+    /// </param>
     /// <returns>
-    ///     <see langword="true"/> when the line is, after at most three columns of indentation, a run
-    ///     of the fence character at least as long as the open fence, followed only by spaces or tabs.
+    ///     <see langword="true"/> when the line is, after at most three columns of indentation past
+    ///     <paramref name="contentColumn"/>, a run of the fence character at least as long as the open
+    ///     fence, followed only by spaces or tabs.
     /// </returns>
-    private static bool IsClosingFence(ReadOnlySpan<char> line, char fenceCharacter, int fenceLength)
+    private static bool IsClosingFence(ReadOnlySpan<char> line, char fenceCharacter, int fenceLength, int contentColumn)
     {
-        if (IndentColumns(line) >= 4)
+        if (IndentColumns(line) - contentColumn >= 4)
         {
             return false;
         }

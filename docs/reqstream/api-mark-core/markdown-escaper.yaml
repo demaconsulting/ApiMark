@@ -95,6 +95,15 @@ sections:
               - MarkdownEscaper_EscapeHeadingSyntax_BlockQuoteAndListItemHeadings_AreEscaped
               - MarkdownEscaper_EscapeHeadingSyntax_ThematicBreakAfterBlankLine_IsKept
               - MarkdownEscaper_EscapeHeadingSyntax_AppliedTwice_SameAsOnce
+          - id: ApiMarkCore-MarkdownEscaper-KeepListItemFences
+            title: MarkdownEscaper's prose heading escaping shall treat a fenced code block that opens inside a list item — right after the item's markers or at most three columns past the content column of the innermost open list item — as fenced code, copying its lines unchanged until its closing fence or the first non-blank line indented less than that content column.
+            justification: |
+              Doc comments put code samples in list items; a fence on the marker line, or indented by a
+              nested item's content column, was scanned as prose, so a comment line such as "# x" in the
+              sample gained a backslash, and the fence's closing line opened a new fence that hid the
+              headings after it from escaping.
+            tests:
+              - MarkdownEscaper_EscapeHeadingSyntax_HeadingInsideListItemFence_IsKept
           - id: ApiMarkCore-MarkdownEscaper-RejectNull
             title: MarkdownEscaper shall reject null input with ArgumentNullException.
             justification: |

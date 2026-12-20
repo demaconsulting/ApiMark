@@ -214,6 +214,7 @@ sections:
           - ApiMarkCore-MarkdownEscaper-CompactBalancedBrackets
           - ApiMarkCore-MarkdownEscaper-CodeSpanFence
           - ApiMarkCore-MarkdownEscaper-NeutralizeProseHeadings
+          - ApiMarkCore-MarkdownEscaper-KeepListItemFences
           - ApiMarkCore-MarkdownEscaper-RejectNull
         tests:
           - ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText

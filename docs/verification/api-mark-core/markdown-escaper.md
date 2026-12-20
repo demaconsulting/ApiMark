@@ -136,6 +136,13 @@ heading inside an unclosed tilde fence (whose shorter closing run does not close
 that the heading between the two fences is escaped. Tested by
 `MarkdownEscaper_EscapeHeadingSyntax_HeadingInsideFence_IsKept`.
 
+**Headings in fenced code inside list items**: Verifies that a heading (and an underline) inside a fence that
+opens right after a `-` or `1.` marker, right after a nested item's marker, on the line after a `- item` at its
+content column, and on the line after a `10. item` at its content column four columns from the margin is kept,
+and that the heading after the closing fence is escaped; and that an unclosed fence in a list item ends at the
+first line indented less than the item's content, whose heading is escaped. Tested by
+`MarkdownEscaper_EscapeHeadingSyntax_HeadingInsideListItemFence_IsKept`.
+
 **Text that cannot be a heading**: Verifies that `#1 issue`, `#region Setup`, seven `#`, a heading
 indented by four spaces or a tab, a `---` continuation line indented by four spaces, `C# and F#`,
 `a = b - c`, plain prose, and empty text are returned unchanged. Tested by

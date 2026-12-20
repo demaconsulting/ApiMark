@@ -389,6 +389,31 @@ public sealed class MarkdownEscaperTests
     }
 
     /// <summary>
+    ///     Validates that heading syntax inside a fenced code block in a list item is kept — a fence
+    ///     right after the list markers, or on a later line at the content column of the innermost list
+    ///     item (also four or more columns from the margin) — and that the line after the closing fence,
+    ///     or the first line indented less than the item's content (which ends the item and the fence),
+    ///     is escaped again.
+    /// </summary>
+    /// <param name="raw">The prose.</param>
+    /// <param name="expected">The expected prose.</param>
+    [Theory]
+    [InlineData("- ```\n  # x\n  ```\n# After", "- ```\n  # x\n  ```\n\\# After")]
+    [InlineData("1. ~~~\n   # x\n   ---\n   ~~~\n# After", "1. ~~~\n   # x\n   ---\n   ~~~\n\\# After")]
+    [InlineData("- a\n  - ```\n    # x\n    ```\n# After", "- a\n  - ```\n    # x\n    ```\n\\# After")]
+    [InlineData("- item\n  ```\n  # x\n  ```\n# After", "- item\n  ```\n  # x\n  ```\n\\# After")]
+    [InlineData("10. item\n    ```\n    # x\n    ```\n# After", "10. item\n    ```\n    # x\n    ```\n\\# After")]
+    [InlineData("- a\n  ```\n  # x\n# After", "- a\n  ```\n  # x\n\\# After")]
+    public void MarkdownEscaper_EscapeHeadingSyntax_HeadingInsideListItemFence_IsKept(string raw, string expected)
+    {
+        // Act
+        var escaped = MarkdownEscaper.EscapeHeadingSyntax(raw);
+
+        // Assert
+        Assert.Equal(expected, escaped);
+    }
+
+    /// <summary>
     ///     Validates that text that cannot form a heading is returned unchanged: a number sign not
     ///     followed by a space, seven number signs, a line indented by four columns (indented code or a
     ///     continuation line), a backtick run with a backtick in its info string (not a fence), and

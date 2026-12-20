@@ -131,28 +131,42 @@ every line that would render as a heading.
 
 - *Parameters*: `string markdown` — Markdown prose on one or more lines; not null, may be empty.
 - *Algorithm*: text without `#`, `=`, or `-` is returned as it is. Otherwise each line is split off
-  with its line ending (`\n`, `\r\n`, or `\r`, all kept) and classified in order, tracking whether
-  the previous line was paragraph text:
+  with its line ending (`\n`, `\r\n`, or `\r`, all kept) and classified in order by
+  `ScanHeadingLine`, which reads and updates a `HeadingScanState` (one per call) holding the open
+  fence, whether the previous line was paragraph text, and a stack of the content columns of the
+  open list items:
   1. Inside a fenced code block, the line is copied; a closing fence (at most three columns of
-     indentation, a run of the opening fence character at least as long as the opening run,
-     followed only by spaces or tabs) ends the block (`IsClosingFence`). An unclosed fence runs to
-     the end of the text, as in CommonMark.
+     indentation past the content column of the list item the fence opened in, 0 outside list items;
+     a run of the opening fence character at least as long as the opening run, followed only by
+     spaces or tabs) ends the block (`IsClosingFence`). A non-blank line indented less than that
+     content column ends the list item and the fence with it, and is classified by the steps below.
+     An unclosed fence runs to the end of the text, as in CommonMark.
   2. A blank line ends the paragraph.
-  3. A line indented by four or more columns (tab stops every four columns, `IndentColumns`) is
-     indented code or a paragraph continuation; neither can be a heading, so it is copied and the
-     paragraph state is unchanged.
-  4. A line that opens a fence (`TryOpenFence`: at least three `` ` `` or `~`; a backtick fence's
-     info string holds no backtick) starts a fenced code block.
-  5. Under paragraph text, a setext underline (`FindSetextUnderline`: after spaces and any `>`
+  3. A non-blank line closes every open list item whose content column is past its indentation
+     (`CloseListItems`; tab stops every four columns, `IndentColumns`). A line indented four or more
+     columns past the content column of the innermost item still open (0 when none is) is indented
+     code or a paragraph continuation; it can be neither a fence nor a heading, so it is copied and
+     the paragraph state is unchanged.
+  4. The list items the line opens are recorded (`TryOpenFenceInListItem`): each list-item marker
+     (`FindListMarkerEnd`) pushes the content column of its item, the column of the text after the
+     marker and its spaces (`ColumnAfterBlanks`), or one past the marker for an empty item or one
+     whose text is indented five or more columns past it. A thematic break and a setext underline
+     under paragraph text open no item. If the rest of the line opens a fence (`TryOpenFence`: at
+     least three `` ` `` or `~`; a backtick fence's info string holds no backtick), a fenced code
+     block starts, belonging to the innermost item; so a fence right after the markers (```` - ``` ````),
+     and a fence at a nested item's content column four or more columns from the margin, open one.
+  5. A line indented four or more columns from the margin (inside a list item) is never a heading;
+     it is copied and the paragraph state is unchanged.
+  6. Under paragraph text, a setext underline (`FindSetextUnderline`: after spaces and any `>`
      block-quote markers, a run of only `=` or only `-`, followed only by spaces or tabs) gets a
      backslash before its first character.
-  6. Otherwise an ATX heading (`FindAtxHeading`: after at most three spaces and any block-quote
+  7. Otherwise an ATX heading (`FindAtxHeading`: after at most three spaces and any block-quote
      markers (`>` and an optional space) and list-item markers (`-`, `+`, `*`, or one to nine
      digits with `.` or `)`, followed by a space or tab, see `FindListMarkerEnd`), one to six `#`
      followed by a space, a tab, or the end of the line) gets a backslash before its first `#`.
      Content indented four or more columns after a `>`, or five or more after a list marker, is
      indented code in the container and is kept.
-  7. An escaped line is paragraph text; an unescaped line is paragraph text unless it is a thematic
+  8. An escaped line is paragraph text; an unescaped line is paragraph text unless it is a thematic
      break (`IsThematicBreak`: three or more of one of `*`, `-`, `_`, with only spaces or tabs).
 - *Postconditions*: no line outside a fence is an ATX heading or a setext underline under text; all
   other characters, lines, and line endings are unchanged, so the result renders with the same
@@ -161,15 +175,29 @@ every line that would render as a heading.
 - *Deliberate simplifications*: every non-blank line that is not a fence, a thematic break, or
   indented code counts as paragraph text, including a list-item or block-quote line, so a `---`
   directly under a list item (a thematic break in CommonMark) also shows as text; a `---` after a
-  blank line stays a thematic break. Fences are recognized at the top level only (a fence inside a
-  list item or block quote is scanned as prose). Raw HTML heading tags are not handled here: the
-  caller escapes `<` in text that should not hold HTML (see *XmlDocReader*). These choices err on
-  the side of showing text instead of a heading, never the reverse.
+  blank line stays a thematic break. Fences inside block quotes are not recognized (a ```` > ``` ```` line
+  and the quoted lines after it are scanned as quoted prose, so their heading syntax is escaped);
+  ApiMark's prose escapes `>`, so a block quote cannot form there. Raw HTML heading tags are not
+  handled here: the caller escapes `<` in text that should not hold HTML (see *XmlDocReader*). These
+  choices err on the side of showing text instead of a heading. List items are tracked only as far as
+  fences need: a line indented less than an open item's content column closes the item even where
+  CommonMark would continue its paragraph lazily (a fence after such a line belongs to the enclosing
+  item, or to none), and a heading line four or more columns from the margin inside a list item is
+  kept, as a line indented that far always was.
 
-**IndentColumns**, **CountBlanks**, **CountRun**, **TryOpenFence**, **IsClosingFence**,
-**FindAtxHeading**, **FindListMarkerEnd**, **FindSetextUnderline**, **IsThematicBreak** (private
-static): the line classifiers of `EscapeHeadingSyntax` named above; each takes the line as a
-`ReadOnlySpan<char>` and is pure.
+**IndentColumns**, **ColumnAfterBlanks**, **CountBlanks**, **CountRun**, **TryOpenFence**,
+**IsClosingFence**, **FindAtxHeading**, **FindListMarkerEnd**, **FindSetextUnderline**,
+**IsThematicBreak** (private static): the line classifiers of `EscapeHeadingSyntax` named above;
+each takes the line as a `ReadOnlySpan<char>` and is pure.
+
+**ScanHeadingLine**, **CloseListItems**, **TryOpenFenceInListItem** (private static): the line
+scan of `EscapeHeadingSyntax` (`ScanHeadingLine` returns the backslash index of a line or -1) and
+its steps 3 and 4 above; each takes the call's `HeadingScanState` and updates it.
+
+**HeadingScanState** (private nested class): the block context of one `EscapeHeadingSyntax` call —
+the open fence (character, length, and the content column of its list item), the paragraph flag,
+and the list-item content-column stack (allocated at the first list item). Each call creates its
+own, so the method stays thread-safe.
 
 ### Error Handling
 

@@ -746,7 +746,8 @@ exceptions that keep each page's headings and links correct:
   list or quote marker), and a line of only `---` or `===` directly under text, get a backslash. ApiMark numbers the
   heading ids of every page from the headings it writes, and links to overloads and members on other pages are built
   from those ids before the page is written; a heading in your text would add an id that shifts them. The words are
-  kept. Lines inside a fenced code block, in `<c>`, or in `<code>` are never changed. A `---` after a blank line
+  kept. Lines inside a fenced code block (also one that opens inside a list item, such as a fence right after `- ` or
+  indented to the item's text), in `<c>`, or in `<code>` are never changed. A `---` after a blank line
   stays a horizontal rule, but one directly under a list item shows as text.
 - Characters written with XML escapes show as typed: `List&lt;T&gt;` shows as `List<T>` (it is written `List\<T\>`)
   instead of disappearing as an HTML tag, `&lt;h2&gt;` shows as text instead of becoming a heading, and `&amp;amp;`
