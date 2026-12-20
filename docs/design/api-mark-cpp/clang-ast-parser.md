@@ -955,7 +955,8 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   `NormalizeListText` then collapses whitespace runs per line, keeping each line's leading
   indentation. Text without list items gives the same result as the default mode.
 - **CollectVerbatimBlockText / CollectVerbatimLines** — capture `@code` blocks as multi-line examples, each added to
-  `CppDocComment.Examples` in source order as a `CppCodeExample`. clang exposes `@code{.py}` as a first verbatim
+  `CppDocComment.Examples` in source order as a `CppCodeExample`, also an empty block or one with only a language hint
+  (the block being present is what counts). clang exposes `@code{.py}` as a first verbatim
   line `{.py}`; it is removed from the code and its language, sanitized to letters, digits, and `+#-_`, is the
   example's `Language` (default `cpp`). Emitters pass it to `WriteCodeBlock`.
 - **NormalizeSingleLine** — collapses multi-line text to a single paragraph line.

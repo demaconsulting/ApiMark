@@ -892,6 +892,9 @@ computed `2 * 21` is not returned. Tested by `ClangAstParser_Parse_LiteralValues
 and the text between them is a details paragraph. Tested by
 `ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder`.
 
+**Empty code examples**: Verifies that an empty `@code` block and one with only `{.py}` are kept as empty examples
+(`cpp` and `py`). Tested by `ClangAstParser_Parse_EmptyCodeBlocks_KeptAsEmptyExamples`.
+
 **Parameter directions**: Verifies `in`, `out`, and `in,out` for `@param[in]`, `@param[out]`, and `@param[in,out]`, and
 no direction for a plain `@param`. Tested by `ClangAstParser_Parse_ParamDirections_Returned`.
 

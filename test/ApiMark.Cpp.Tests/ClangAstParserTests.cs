@@ -1036,6 +1036,40 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that an empty <c>@code</c>/<c>@endcode</c> block, also one with only a language hint, is kept as an
+    ///     empty example, because the author wrote the block.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_EmptyCodeBlocks_KeptAsEmptyExamples()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Empty.
+            /// @code
+            /// @endcode
+            void Empty();
+
+            /// @brief Hint only.
+            /// @code{.py}
+            /// @endcode
+            void HintOnly();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal(new CppCodeExample(string.Empty, "cpp"), Assert.Single(docs["Empty"]!.Examples));
+        Assert.Equal(new CppCodeExample(string.Empty, "py"), Assert.Single(docs["HintOnly"]!.Examples));
+    }
+
+    /// <summary>
     ///     Validates that the direction written on <c>@param[in]</c>, <c>@param[out]</c>, and <c>@param[in,out]</c> is
     ///     returned, and that a plain <c>@param</c> has none.
     /// </summary>

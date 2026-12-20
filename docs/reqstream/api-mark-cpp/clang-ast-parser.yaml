@@ -226,14 +226,15 @@ sections:
           - id: ApiMarkCpp-ClangAstParser-CodeBlockLanguage
             title: >-
               ClangAstParser shall return every @code/@endcode block of a doc comment as an example, in source order,
-              each with the sanitized language from its Doxygen code{.lang} hint, defaulting to cpp, and exclude the
-              hint from the code.
+              also an empty one or one with only a language hint, each with the sanitized language from its Doxygen
+              code{.lang} hint, defaulting to cpp, and exclude the hint from the code.
             justification: |
               A language tag enables correct syntax highlighting of non-C++ examples, and a comment may show several
               examples.
             tests:
               - ClangAstParser_Parse_CodeBlockLanguage_HonorsHintAndDefaults
               - ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder
+              - ClangAstParser_Parse_EmptyCodeBlocks_KeptAsEmptyExamples
           - id: ApiMarkCpp-ClangAstParser-ParseParameterDirections
             title: >-
               ClangAstParser shall return the direction written on @param[in], @param[out], and @param[in,out] (in,

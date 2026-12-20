@@ -6295,11 +6295,8 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var blockText = CollectVerbatimBlockText(child, out var language);
-        if (!string.IsNullOrEmpty(blockText))
-        {
-            state.Examples.Add(new CppCodeExample(blockText, language));
-        }
+        // A block the author wrote is an example even when it is empty or holds only a language hint
+        state.Examples.Add(new CppCodeExample(CollectVerbatimBlockText(child, out var language), language));
     }
 
     /// <summary>
@@ -7837,16 +7834,16 @@ internal sealed partial class ClangAstParser
     ///     only), or <c>cpp</c> when there is no valid hint. The hint line is removed from the code.
     /// </param>
     /// <returns>
-    ///     The joined code text, trimmed of leading/trailing blank lines, or
-    ///     <see langword="null"/> when the block contains no lines.
+    ///     The joined code text, trimmed of leading/trailing blank lines; empty when the block contains no lines or
+    ///     only a language hint.
     /// </returns>
-    private static string? CollectVerbatimBlockText(JsonElement node, out string language)
+    private static string CollectVerbatimBlockText(JsonElement node, out string language)
     {
         language = "cpp";
         var lines = CollectVerbatimLines(node);
         if (lines.Count == 0)
         {
-            return null;
+            return string.Empty;
         }
 
         // clang exposes "@code{.py}" by putting "{.py}" in the first verbatim line
