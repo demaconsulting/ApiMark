@@ -127,6 +127,8 @@ sections:
               - ApiMarkCpp-CppGenerator-RenderBriefDocComment
               - ApiMarkCpp-CppGenerator-RenderParamAndReturnDocComments
               - ApiMarkCpp-CppGenerator-RenderCodeExampleDocComments
+              - ApiMarkCpp-CppGenerator-RenderParameterDirections
+              - ApiMarkCpp-CppGenerator-RenderLinkCommands
               - ApiMarkCpp-CppGenerator-RenderMissingCommentPlaceholder
               - ApiMarkCpp-CppGenerator-RenderDetailsLists
               - ApiMarkCpp-CppGenerator-RenderDetailedDescription
@@ -155,12 +157,55 @@ sections:
               - CppGenerator_Generate_IntraLibraryReturnType_EmitsMarkdownLinkInReturnsCell
               - CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns
           - id: ApiMarkCpp-CppGenerator-RenderCodeExampleDocComments
-            title: CppGenerator shall render @code/@endcode blocks as fenced code examples.
+            title: >-
+              CppGenerator shall render every @code/@endcode block of a doc comment as a fenced code example, in
+              source order, in both output formats.
             justification: |
-              Example blocks provide usage guidance without requiring readers to open source files.
+              Example blocks provide usage guidance without requiring readers to open source files; only the last
+              block of a comment was kept, so earlier examples were lost.
+            children:
+              - ApiMarkCpp-ClangAstParser-CodeBlockLanguage
+              - ApiMarkCpp-CppEmitter-WriteDocumentationSections
             tests:
               - CppGenerator_Generate_MethodWithCodeExample_EmitsCodeBlockOnMemberPage
               - CppGenerator_SingleFile_MethodWithCodeExample_EmitsCodeBlock
+              - CppGenerator_Generate_SeveralCodeBlocks_AllShown
+          - id: ApiMarkCpp-CppGenerator-RenderParameterDirections
+            title: >-
+              CppGenerator shall show the direction written on @param[in], @param[out], and @param[in,out] in a
+              Direction column of the parameters table, in both output formats.
+            justification: |
+              The direction tells callers whether a pointer or reference parameter is read, written, or both; it was
+              dropped.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseParameterDirections
+              - ApiMarkCpp-CppEmitter-WriteDocumentationSections
+            tests:
+              - CppGenerator_Generate_ParameterDirections_Shown
+          - id: ApiMarkCpp-CppGenerator-RenderLinkCommands
+            title: >-
+              CppGenerator shall show a \link target text \endlink command as the text with the target as code, and
+              keep the comment text after it, in both output formats.
+            justification: |
+              clang reads \link as a block that runs to the end of the comment, so the link and everything after it
+              were dropped.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseLinkCommands
+            tests:
+              - CppGenerator_Generate_LinkCommand_Shown
+          - id: ApiMarkCpp-CppGenerator-EscapeDocCommentText
+            title: >-
+              CppGenerator shall show doc-comment prose as written, escaped for Markdown outside code spans
+              (A angle \<T\> and a \< b && c \> d), without the heading syntax of prose (a # that starts a line, raw
+              HTML heading tags), while Doxygen markup and backtick code spans render as such, in both output formats.
+            justification: |
+              Raw comment text is not Markdown-safe: <T> was swallowed as an HTML tag and * or _ started emphasis, so
+              the page did not say what the comment says, and a heading in a comment broke anchor uniqueness.
+            children:
+              - ApiMarkCpp-ClangAstParser-EscapeDocCommentText
+              - ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
+            tests:
+              - CppGenerator_Generate_DocText_EscapedInBothFormats
           - id: ApiMarkCpp-CppGenerator-RenderMissingCommentPlaceholder
             title: CppGenerator shall emit a standard placeholder when a declaration has no doc comment.
             justification: |
@@ -966,6 +1011,7 @@ sections:
             tests:
               - CppGenerator_Generate_UsingDeclarations_ListedOnDerivedTypePage
               - CppGenerator_Generate_UsingDeclarationOfTemplateBase_TakesBaseMemberDoc
+              - Check_UsingDeclarationOfTemplateBase_NotReported
           - id: ApiMarkCpp-CppGenerator-DocumentTypeUsingDeclarations
             title: >-
               CppGenerator shall document a using-declaration in a class that names a base-class type

@@ -415,7 +415,7 @@ Block form:
 ```
 
 Every supported command is rendered in both output formats, in this order: the summary, the detailed
-description, the labeled blocks, the example, the template parameters, the parameters, the return value, the
+description, the labeled blocks, the examples, the template parameters, the parameters, the return value, the
 return values, the exceptions, and the see-also references.
 
 | Command | Rendered as |
@@ -423,6 +423,7 @@ return values, the exceptions, and the see-also references.
 | `@brief`, `@short`, or the first paragraph | The summary: in index tables and at the top of the page or section |
 | Later paragraphs, `@details`, `@remarks`, `@remark` | The detailed description, with lists kept |
 | `@param <name>` | The description in the parameters table |
+| `@param[in]`, `@param[out]`, `@param[in,out]` | The description, and the direction in a *Direction* column |
 | `@tparam <name>` | The description in the *Template Parameters* table |
 | `@return`, `@returns`, `@result` | *Returns* (gradual) or a `**Returns:**` line (single file) |
 | `@retval <value>` | A *Return Values* table of value and meaning |
@@ -433,7 +434,8 @@ return values, the exceptions, and the see-also references.
 | `@deprecated`, `@since`, `@todo`, `@bug` | A blockquote labeled *Deprecated*, *Since*, *To do*, or *Bug* |
 | `@author`, `@version`, `@date`, `@copyright` | A blockquote labeled *Author*, *Version*, *Date*, or *Copyright* |
 | `@par Title` | A blockquote labeled with the title; `@par` without a title adds a paragraph |
-| `@code` ... `@endcode` | A fenced code block (see *Example Code Blocks*) |
+| `@code` ... `@endcode` | A fenced code block, one per block, in order (see *Example Code Blocks*) |
+| `\link name text \endlink` | ``text (`name`)``, like `@ref name "text"` (see below) |
 
 A declaration without a summary renders *No description provided.* in the output; a namespace without a doc
 comment shows nothing. Labeled blocks appear in the order you wrote them, each on one line. A plain paragraph
@@ -444,6 +446,16 @@ the `[[deprecated]]` attribute. Other Doxygen commands, such as structural ones 
 A `@see` or `@sa` text that is a comma-separated list of C++ names is written as one code span per name: qualified
 names, template names such as `std::vector<int>`, and operator names such as `operator<<`, `operator()`, and
 `operator bool`, with or without a parameter list. Any other text is written as you wrote it.
+
+Doc-comment text is shown as you wrote it: characters that Markdown would read as markup are escaped, so
+`A angle <T> and a < b && c > d` keeps its `<T>`, and `**bold**` or `[text](url)` written in a comment are shown
+literally (use the Doxygen markup below to format text). Text in backticks (`` `std::vector<int> &v` ``) is kept as a
+code span. A line that starts with `#` and a raw HTML heading tag such as `<h2>` are shown as text, so a comment
+cannot add a heading to the page.
+
+clang reads `\link` as a block that runs to the end of the comment, so everything after the link (the rest of the
+text, and commands such as `@param` written after it) is shown as plain text, in the text the link is in and in
+paragraphs after it. Put `\link` last in a comment, or use `@ref name "text"`, which has no such limit.
 
 A comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`,
 `int /* units */ size();`) hides the doc comment above it: clang attaches no comment to the declaration, so it has no
@@ -525,7 +537,8 @@ Config ParseConfig(const std::string& path);
 
 The content between `@code` and `@endcode` is extracted verbatim by `ClangAstParser`
 from the Doxygen `BlockCommandComment` AST node and emitted as a fenced `cpp` code block
-in the output. The code block appears on the member detail page under the *Example* heading.
+in the output. The code block appears on the member detail page under the *Example* heading. A comment with
+several `@code` blocks shows each of them, in the order written.
 
 Use the Doxygen language hint `@code{.py}` to select another fence language; the hint may contain
 letters, digits, and `+#-_`. Without a hint, or with an invalid one, the fence uses `cpp`.
@@ -600,8 +613,8 @@ texts, and table cells: `int* operator*(int* b)` is written as `operator\*(int \
 `std::vector<int>` as `std::vector\<int\>`, so the asterisk does not start emphasis and the angle
 brackets do not disappear as an HTML tag. An underscore inside a word (`set_value`) stays as written.
 A pipe is escaped only inside tables, so the heading of `operator|` reads `operator|(Flags, Flags)`.
-Using-declarations are shown as code spans. Doc-comment text is Markdown and is written as you
-wrote it.
+Using-declarations are shown as code spans. Doc-comment text is escaped the same way outside code
+spans, so it reads as you wrote it (see *Doc Comments*).
 
 The escapes do not change heading anchors: the anchor is the GitHub slug of the rendered heading,
 which is the slug of the name as declared, so `operator\*(int \*)` and `operator*(int *)` give the

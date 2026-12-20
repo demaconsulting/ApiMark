@@ -58,6 +58,12 @@ from which a value is read as written, the same in clang 18 and 22. Tested by
 `ClangAstParser_Parse_Attributes_ReturnsSpellingsAndDeprecationMessage`, and
 `ClangAstParser_Parse_LiteralValues_ReadAsWritten`.
 
+**Doc comment directions, examples, and links are reported**: Verifies that clang reports the explicit direction of a
+`@param[dir]`, each `@code` block as its own verbatim block, and the lines after a `\link` as verbatim lines, the
+same in clang 18 and 22. Tested by `ClangAstParser_Parse_ParamDirections_Returned`,
+`ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder`, and
+`ClangAstParser_Parse_LinkCommand_RendersTextAndTarget`.
+
 **Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen comment data is
 available on parsed declarations so ClangAstParser can render `@brief` descriptions as paragraphs in the output, that
 block commands such as `@throws` carry their exception type (as a command argument in clang 22, as text in clang 18),

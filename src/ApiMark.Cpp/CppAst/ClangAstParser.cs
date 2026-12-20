@@ -6156,7 +6156,7 @@ internal sealed partial class ClangAstParser
     ///     is the summary and every later plain paragraph a paragraph of the details; a plain paragraph
     ///     displaced by a later <c>@brief</c> moves to the front of the details. Block commands fill the
     ///     slot their name selects (see <see cref="HandleBlockCommandComment"/>), <c>@param</c> and
-    ///     <c>@tparam</c> the parameter tables, and <c>@code</c> the example. clang splits the paragraph a
+    ///     <c>@tparam</c> the parameter tables, and each <c>@code</c> block an example. clang splits the paragraph a
     ///     formula (<c>\f$...\f$</c>, <c>\f(...\f)</c>, <c>\f[...\f]</c>, <c>\f{env}...\f}</c>) is written in:
     ///     the formula becomes a sibling node and the text after it a new top-level paragraph. So the
     ///     formula is appended, as a code span, to the text it was written in (the "current target"), and
@@ -6195,6 +6195,7 @@ internal sealed partial class ClangAstParser
 
                 case "ParamCommandComment":
                     HandleParamCommandComment(child, state, state.ParamDocs);
+                    ReadParamDirection(child, state.ParamDirections);
                     break;
 
                 case "TParamCommandComment":
@@ -6259,8 +6260,9 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Processes a single <c>VerbatimBlockComment</c> child node: a <c>@code</c>/<c>@endcode</c> block becomes
-    ///     the code example, and a formula is appended to the current text as a code span.
+    ///     Processes a single <c>VerbatimBlockComment</c> child node: each <c>@code</c>/<c>@endcode</c> block adds a
+    ///     code example, a formula is appended to the current text as a code span, and a <c>\link</c> command is
+    ///     appended to the current text as a reference (see <see cref="HandleLinkCommand"/>).
     /// </summary>
     /// <param name="child">The <c>VerbatimBlockComment</c> JSON node to process.</param>
     /// <param name="state">The accumulator to update.</param>
@@ -6279,6 +6281,13 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        // A \link command is inline text, though clang reads it as a verbatim block
+        if (string.Equals(name, "link", StringComparison.OrdinalIgnoreCase))
+        {
+            HandleLinkCommand(child, state);
+            return;
+        }
+
         // Only @code/@endcode blocks are code examples; other verbatim blocks (e.g. @verbatim) are not
         state.Current = null;
         if (!string.Equals(name, "code", StringComparison.OrdinalIgnoreCase))
@@ -6289,10 +6298,83 @@ internal sealed partial class ClangAstParser
         var blockText = CollectVerbatimBlockText(child, out var language);
         if (!string.IsNullOrEmpty(blockText))
         {
-            state.Example = blockText;
-            state.ExampleLanguage = language;
+            state.Examples.Add(new CppCodeExample(blockText, language));
         }
     }
+
+    /// <summary>
+    ///     Processes a <c>\link target text \endlink</c> command: the link is appended to the current text as
+    ///     <c>text (`target`)</c> (or the code span alone without text), like <c>@ref target "text"</c>, and the comment
+    ///     text after it is kept as text.
+    /// </summary>
+    /// <remarks>
+    ///     clang registers <c>\link</c> as a verbatim block whose end command it never recognizes (clang 18 and 22
+    ///     alike), so the block takes every following line of the comment, including later commands such as
+    ///     <c>@param</c>, as plain lines. The link ends at <c>\endlink</c> (or <c>@endlink</c>), else at the end of its
+    ///     line. The rest of that line and the following lines continue the current text up to a blank line or a
+    ///     line that starts with a command; the lines after that become details paragraphs, split at blank lines. All
+    ///     of it is escaped and shown as written, so nothing is lost, though commands after the link are not
+    ///     interpreted.
+    /// </remarks>
+    /// <param name="child">The <c>VerbatimBlockComment</c> node named <c>link</c>.</param>
+    /// <param name="state">The accumulator to update.</param>
+    private static void HandleLinkCommand(JsonElement child, FullCommentState state)
+    {
+        var lines = CollectVerbatimLines(child);
+        var joined = string.Join("\n", lines);
+        var end = EndLinkRegex().Match(joined);
+        var linkText = end.Success ? joined[..end.Index] : lines.FirstOrDefault() ?? string.Empty;
+        var restLines = (end.Success ? joined[(end.Index + end.Length)..] : " " + string.Join("\n", lines.Skip(1))).Split('\n');
+
+        var words = linkText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var target = state.Current ?? state.StartText();
+        if (words.Length > 0)
+        {
+            var code = MarkdownEscaper.CodeSpan(words[0]);
+            var label = string.Join(' ', words.Skip(1));
+            var reference = label.Length > 0 ? $"{MarkdownEscaper.Escape(label)} ({code})" : code;
+            target.Append(new CollectedText(reference, false, restLines[0].Length > 0 && char.IsWhiteSpace(restLines[0][0])));
+        }
+
+        AppendLinkRestLines(restLines, target, state);
+        state.Current = null;
+    }
+
+    /// <summary>
+    ///     Appends the comment lines after a <c>\link</c>: the first continues <paramref name="target"/>, and each later
+    ///     line continues the text before it, unless a blank line or a line that starts with a command starts a new
+    ///     details paragraph.
+    /// </summary>
+    /// <param name="lines">The lines after the link; the first is the rest of the link's own line.</param>
+    /// <param name="target">The text the link was appended to.</param>
+    /// <param name="state">The accumulator to update.</param>
+    private static void AppendLinkRestLines(string[] lines, DocText target, FullCommentState state)
+    {
+        DocText? current = target;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var content = lines[i].Trim();
+            if (content.Length == 0)
+            {
+                // A blank line ends the paragraph, except on the link's own line
+                current = i == 0 ? current : null;
+                continue;
+            }
+
+            if (i > 0 && content[0] is '@' or '\\')
+            {
+                current = null;
+            }
+
+            current ??= state.StartText();
+            current.Append(new CollectedText(MarkdownEscaper.Escape(content), char.IsWhiteSpace(lines[i][0]) || i > 0, true));
+        }
+    }
+
+    /// <summary>Matches the <c>\endlink</c> or <c>@endlink</c> command that ends a <c>\link</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"[\\@]endlink\b")]
+    private static partial Regex EndLinkRegex();
 
     /// <summary>
     ///     The text a comment part is collected into: the inline Markdown of one or more pieces, joined with
@@ -6324,7 +6406,7 @@ internal sealed partial class ClangAstParser
             get
             {
                 var text = PreserveLists ? _text.ToString().Trim() : NormalizeSingleLine(_text.ToString());
-                return text.Length == 0 ? null : text;
+                return text.Length == 0 ? null : EscapeHeadingSyntax(text);
             }
         }
 
@@ -6399,14 +6481,14 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets or sets the returns text, or <see langword="null"/> when none has been found.</summary>
         public DocText? Returns { get; set; }
 
-        /// <summary>Gets or sets the accumulated code example text, or <see langword="null"/> when none has been found.</summary>
-        public string? Example { get; set; }
-
-        /// <summary>Gets or sets the fenced-code language of <see cref="Example"/>.</summary>
-        public string ExampleLanguage { get; set; } = "cpp";
+        /// <summary>Gets the code examples of the <c>@code</c> blocks, in source order.</summary>
+        public List<CppCodeExample> Examples { get; } = [];
 
         /// <summary>Gets the <c>@param</c> entries.</summary>
         public List<(string Name, DocText Text)> ParamDocs { get; } = [];
+
+        /// <summary>Gets the direction written on each <c>@param[dir]</c> entry, by parameter name.</summary>
+        public Dictionary<string, string> ParamDirections { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Gets the <c>@tparam</c> entries.</summary>
         public List<(string Name, DocText Text)> TemplateParamDocs { get; } = [];
@@ -6460,7 +6542,9 @@ internal sealed partial class ClangAstParser
             var returns = Returns?.Text;
 
             // Parameters without a description document nothing; an exception or value is meaningful alone
-            var paramDocs = Named(ParamDocs, requireText: true);
+            var paramDocs = Named(ParamDocs, requireText: true)
+                .Select(p => ParamDirections.TryGetValue(p.Name, out var direction) ? p with { Direction = direction } : p)
+                .ToList();
             var templateParamDocs = Named(TemplateParamDocs, requireText: true);
             var exceptions = Named(Exceptions, requireText: false);
             var returnValues = Named(ReturnValues, requireText: false);
@@ -6468,16 +6552,16 @@ internal sealed partial class ClangAstParser
             var sections = Sections.Select(s => new CppDocSection(s.Label, s.Text.Text ?? string.Empty)).ToList();
 
             // Return null when the comment block carried no extractable documentation
-            if (summary == null && details == null && returns == null && Example == null &&
+            if (summary == null && details == null && returns == null && Examples.Count == 0 &&
                 paramDocs.Count == 0 && templateParamDocs.Count == 0 && exceptions.Count == 0 &&
                 returnValues.Count == 0 && seeAlso.Count == 0 && sections.Count == 0)
             {
                 return null;
             }
 
-            return new CppDocComment(summary, details, paramDocs, returns, Example)
+            return new CppDocComment(summary, details, paramDocs, returns)
             {
-                ExampleLanguage = ExampleLanguage,
+                Examples = Examples,
                 TemplateParams = templateParamDocs,
                 Exceptions = exceptions,
                 ReturnValues = returnValues,
@@ -6623,7 +6707,7 @@ internal sealed partial class ClangAstParser
         {
             // The name is the first word of the text
             var split = piece.Text.IndexOf(' ', StringComparison.Ordinal);
-            name = split < 0 ? piece.Text : piece.Text[..split];
+            name = UnescapeMarkdown(split < 0 ? piece.Text : piece.Text[..split]);
             piece = piece with { Text = split < 0 ? string.Empty : piece.Text[(split + 1)..], LeadingSpace = true };
         }
 
@@ -6674,7 +6758,7 @@ internal sealed partial class ClangAstParser
 
         var text = new DocText();
         text.Append(CollectTextPiece(paragraph, preserveLists: false, skip));
-        state.Sections.Add((title, text));
+        state.Sections.Add((MarkdownEscaper.Escape(title), text));
         return text;
     }
 
@@ -6789,6 +6873,23 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
+    ///     Records the direction of a <c>@param[in]</c>, <c>@param[out]</c>, or <c>@param[in,out]</c> command:
+    ///     clang reports it in <c>direction</c> (<c>in</c>, <c>out</c>, or <c>in,out</c>) with <c>explicit</c> true when
+    ///     it is written, in clang 18 and 22 alike; a plain <c>@param</c> has an implicit <c>in</c>, which is not shown.
+    /// </summary>
+    /// <param name="child">The <c>ParamCommandComment</c> node.</param>
+    /// <param name="directions">The directions by parameter name, to add to.</param>
+    private static void ReadParamDirection(JsonElement child, Dictionary<string, string> directions)
+    {
+        if (GetBoolProperty(child, "explicit") &&
+            child.TryGetProperty("param", out var name) && name.GetString() is { Length: > 0 } paramName &&
+            child.TryGetProperty("direction", out var direction) && direction.GetString() is { Length: > 0 } value)
+        {
+            directions.TryAdd(paramName, value);
+        }
+    }
+
+    /// <summary>
     ///     Recursively collects all <c>TextComment</c> leaf node text values from a node
     ///     subtree, rendering inline commands and HTML tags as Markdown (see <see cref="CollectTextNodes"/>).
     /// </summary>
@@ -6806,6 +6907,7 @@ internal sealed partial class ClangAstParser
         var builder = new StringBuilder();
         var state = new CommentTextState(builder) { PreserveLists = preserveLists };
         CollectTextNodes(node, state, skipChildren);
+        state.EscapeUnterminatedCodeSpan();
         state.CloseUnterminatedTags();
 
         var raw = builder.ToString();
@@ -6881,6 +6983,43 @@ internal sealed partial class ClangAstParser
 
         /// <summary>Gets or sets the source indentation of the first list item; nested items are indented relative to it.</summary>
         public int ListBaseIndent { get; set; }
+
+        /// <summary>
+        ///     Gets or sets the length of the backtick run that opened the Markdown code span the text is in, or 0 outside
+        ///     a code span. Text inside a code span is written as it is; text outside it is escaped.
+        /// </summary>
+        public int CodeFence { get; set; }
+
+        /// <summary>Gets or sets the index in <see cref="Builder"/> of the backtick run that opened the current code span.</summary>
+        public int CodeSpanStart { get; set; }
+
+        /// <summary>
+        ///     Gets a value indicating whether the text is inside a code span: a Markdown one opened by backticks, or an
+        ///     open <c>&lt;tt&gt;</c> or <c>&lt;code&gt;</c> tag, whose content becomes a code span when the tag closes.
+        /// </summary>
+        public bool InCode => CodeFence > 0 || OpenSpans.Exists(s => s.Name != "a");
+
+        /// <summary>
+        ///     Escapes a code span that is still open at the end of the text: CommonMark shows its backticks literally,
+        ///     so the text from the opening backticks on is escaped line by line like any other text.
+        /// </summary>
+        public void EscapeUnterminatedCodeSpan()
+        {
+            if (CodeFence == 0)
+            {
+                return;
+            }
+
+            var raw = Builder.ToString(CodeSpanStart, Builder.Length - CodeSpanStart);
+            Builder.Length = CodeSpanStart;
+            Builder.AppendJoin('\n', raw.Split('\n').Select(line => GetIndentText(line) + MarkdownEscaper.Escape(line.TrimStart())));
+            CodeFence = 0;
+        }
+
+        /// <summary>Returns the leading whitespace of a line.</summary>
+        /// <param name="line">The line.</param>
+        /// <returns>The whitespace the line starts with.</returns>
+        private static string GetIndentText(string line) => line[..(line.Length - line.TrimStart().Length)];
 
         /// <summary>
         ///     Gets the stack of currently open HTML emphasis tag instances. Tags nested inside an open tag of the
@@ -6996,9 +7135,18 @@ internal sealed partial class ClangAstParser
         var (core, trailing) = SplitTrailingPunctuation(word);
         var builder = state.Builder;
         state.LastWasText = false;
+
+        // Inside a code span the command is code, written as it is
+        if (state.InCode)
+        {
+            builder.Append('@').Append(name);
+            builder.Append(word.Length > 0 ? " " + word : string.Empty);
+            return null;
+        }
+
         if (core.Length == 0)
         {
-            builder.Append(word);
+            builder.Append(MarkdownEscaper.Escape(word));
             return null;
         }
 
@@ -7018,7 +7166,7 @@ internal sealed partial class ClangAstParser
         // Keep trailing punctuation outside the markers; code goes through the shared code-span rule
         if (marker == null)
         {
-            builder.Append(word);
+            builder.Append(MarkdownEscaper.Escape(word));
         }
         else if (marker == "`")
         {
@@ -7026,7 +7174,7 @@ internal sealed partial class ClangAstParser
         }
         else
         {
-            builder.Append(marker).Append(core).Append(marker).Append(trailing);
+            builder.Append(marker).Append(MarkdownEscaper.Escape(core)).Append(marker).Append(MarkdownEscaper.Escape(trailing));
         }
 
         return null;
@@ -7051,7 +7199,7 @@ internal sealed partial class ClangAstParser
             RefLabelRegex().Match(nextText) is { Success: true } match &&
             match.Groups[1].Value.Trim().Length > 0)
         {
-            builder.Append(match.Groups[1].Value.Trim()).Append(" (").Append(code).Append(')').Append(trailing);
+            builder.Append(MarkdownEscaper.Escape(match.Groups[1].Value.Trim())).Append(" (").Append(code).Append(')').Append(trailing);
             return nextText[match.Length..];
         }
 
@@ -7280,13 +7428,24 @@ internal sealed partial class ClangAstParser
                 case "HTMLEndTagComment":
                     var tagName = GetName(child)?.ToLowerInvariant();
                     var isStart = kind == "HTMLStartTagComment";
-                    if (GetHtmlEmphasisMarker(tagName) is { } marker)
+                    if (state.CodeFence > 0)
+                    {
+                        // Inside a Markdown code span a tag is code, written as it is
+                        builder.Append(isStart ? "<" : "</").Append(GetName(child)).Append('>');
+                    }
+                    else if (GetHtmlEmphasisMarker(tagName) is { } marker)
                     {
                         HandleHtmlEmphasisTag(marker, isStart, state);
                     }
                     else if (tagName is "tt" or "code" or "a")
                     {
                         HandleHtmlSpanTag(tagName, child, isStart, state);
+                    }
+                    else if (tagName is "h1" or "h2" or "h3" or "h4" or "h5" or "h6")
+                    {
+                        // A heading tag is shown as written, so a comment cannot add a heading to the page
+                        var tagText = isStart ? $"<{GetName(child)}>" : $"</{GetName(child)}>";
+                        builder.Append(state.InCode ? tagText : MarkdownEscaper.Escape(tagText));
                     }
 
                     // A tag is not a line break: keep adjacent text concatenated as-is
@@ -7339,7 +7498,8 @@ internal sealed partial class ClangAstParser
             // A line not indented past the first item is prose that ends the list: it starts
             // its own paragraph, and a later list starts a new list block
             state.InList = false;
-            builder.Append("\n\n").Append(text.TrimStart());
+            builder.Append("\n\n");
+            AppendCommentText(text.TrimStart(), state);
         }
         else
         {
@@ -7349,7 +7509,7 @@ internal sealed partial class ClangAstParser
                 builder.Append(' ');
             }
 
-            builder.Append(text);
+            AppendCommentText(text, state);
         }
 
         state.LastWasText = true;
@@ -7380,8 +7540,229 @@ internal sealed partial class ClangAstParser
             builder.Append(separator);
         }
 
-        builder.Append(' ', Math.Max(0, indent - state.ListBaseIndent)).Append(item);
+        // The list marker stays as written; the item text is escaped like other text
+        var markerEnd = item.IndexOfAny([' ', '\t']);
+        builder.Append(' ', Math.Max(0, indent - state.ListBaseIndent));
+        if (markerEnd < 0)
+        {
+            builder.Append(item);
+            return;
+        }
+
+        builder.Append(item, 0, markerEnd);
+        AppendCommentText(item[markerEnd..], state);
     }
+
+    /// <summary>
+    ///     Appends comment text, escaped so it renders as written (see <see cref="MarkdownEscaper.Escape"/>), except
+    ///     inside a code span, whose content is written as it is.
+    /// </summary>
+    /// <remarks>
+    ///     Doc-comment prose is shown as written: <c>A angle &lt;T&gt; and a &lt; b &amp;&amp; c &gt; d</c> must not
+    ///     lose <c>&lt;T&gt;</c> to an HTML tag, and <c>*</c> or <c>_</c> must not start emphasis. Doxygen's own markup
+    ///     (<c>@b</c>, <c>@c</c>, HTML tags) is converted to Markdown separately. A Markdown code span (backticks) is
+    ///     kept, because Doxygen renders it as code too: a run of backticks opens a span and the next run of the same
+    ///     length closes it, also when clang splits the span over several text nodes (it splits text at <c>&lt;</c> and
+    ///     <c>&amp;</c>), so the state is kept in <paramref name="state"/>. The content of an open <c>&lt;tt&gt;</c> or
+    ///     <c>&lt;code&gt;</c> tag is not escaped either, because it becomes a code span. A span still open at the end of
+    ///     the text is escaped then (see <see cref="CommentTextState.EscapeUnterminatedCodeSpan"/>).
+    /// </remarks>
+    /// <param name="text">The comment text, without line breaks.</param>
+    /// <param name="state">The rendering state to append to.</param>
+    private static void AppendCommentText(string text, CommentTextState state)
+    {
+        var builder = state.Builder;
+        var index = 0;
+        while (index < text.Length)
+        {
+            // Write the text up to the next backtick run, escaped outside a code span
+            var tick = text.IndexOf('`', index);
+            var end = tick < 0 ? text.Length : tick;
+            if (end > index)
+            {
+                var segment = text[index..end];
+                builder.Append(state.InCode ? segment : MarkdownEscaper.Escape(segment));
+            }
+
+            if (tick < 0)
+            {
+                return;
+            }
+
+            // A backtick run opens a code span, or closes the open one when it has the same length
+            var run = 1;
+            while (tick + run < text.Length && text[tick + run] == '`')
+            {
+                run++;
+            }
+
+            if (state.CodeFence == 0)
+            {
+                state.CodeFence = run;
+                state.CodeSpanStart = builder.Length;
+            }
+            else if (state.CodeFence == run)
+            {
+                state.CodeFence = 0;
+            }
+
+            builder.Append('`', run);
+            index = tick + run;
+        }
+    }
+
+    /// <summary>
+    ///     Removes the backslash escapes that <see cref="MarkdownEscaper.Escape"/> adds: a backslash before ASCII
+    ///     punctuation.
+    /// </summary>
+    /// <remarks>
+    ///     Doc text is escaped when it is collected; a part of it that is later shown as code (the exception type of a
+    ///     <c>@throws</c> on clang 18, a see-also name) is unescaped first, so it is not escaped twice. Pure.
+    /// </remarks>
+    /// <param name="text">The escaped text.</param>
+    /// <returns>The text without the escapes.</returns>
+    internal static string UnescapeMarkdown(string text)
+    {
+        if (!text.Contains('\\', StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var escapes = text[i] == '\\' && i + 1 < text.Length && char.IsAscii(text[i + 1]) &&
+                (char.IsPunctuation(text[i + 1]) || char.IsSymbol(text[i + 1]));
+            if (!escapes)
+            {
+                builder.Append(text[i]);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Escapes the Markdown heading syntax in doc-comment prose so a comment cannot add a heading to the page: a
+    ///     <c>#</c> that starts a line (after at most three spaces) and a raw HTML heading tag (<c>&lt;h1&gt;</c> to
+    ///     <c>&lt;h6&gt;</c>, also an end tag) get a backslash, but never inside a code span or a fenced code block.
+    /// </summary>
+    /// <remarks>
+    ///     A heading in a comment would add a heading the page outline and anchors do not expect, so two declarations
+    ///     whose comments hold the same heading would get colliding anchors. Code spans are tracked by their backtick
+    ///     runs across the lines of a paragraph (a blank line ends one), and a fenced block runs from a line that starts
+    ///     with three or more backticks or tildes to the next such line of the same character and at least that length.
+    ///     A <c>&lt;</c> that is already escaped is left alone, so the step is idempotent. Pure. This local helper
+    ///     follows the rule of <c>MarkdownEscaper.EscapeHeadingSyntax</c>, which ApiMark.Core gains in the .NET
+    ///     pull request this branch is not yet rebased onto.
+    /// </remarks>
+    /// <param name="markdown">The collected Markdown of a doc-comment text.</param>
+    /// <returns>The Markdown with heading syntax outside code escaped.</returns>
+    internal static string EscapeHeadingSyntax(string markdown)
+    {
+#pragma warning disable S1135 // The TODO marks the planned switch to the shared Core helper
+        // TODO: Switch to MarkdownEscaper.EscapeHeadingSyntax after rebasing onto the .NET PR that adds it to ApiMark.Core.
+#pragma warning restore S1135
+        var lines = markdown.Split('\n');
+        var builder = new StringBuilder(markdown.Length + 8);
+        string? fence = null;
+        var codeTicks = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (i > 0)
+            {
+                builder.Append('\n');
+            }
+
+            // A fence line opens or closes a fenced block, which is code and written as it is
+            var content = line.TrimStart(' ');
+            var indent = line.Length - content.Length;
+            if (indent <= 3 && CodeFenceRegex().Match(content) is { Success: true } match &&
+                (fence == null || (match.Value[0] == fence[0] && match.Value.Length >= fence.Length)))
+            {
+                fence = fence == null ? match.Value : null;
+                codeTicks = 0;
+                builder.Append(line);
+                continue;
+            }
+
+            if (fence != null)
+            {
+                builder.Append(line);
+                continue;
+            }
+
+            // A blank line ends the paragraph, and any code span left open in it
+            codeTicks = content.Length == 0 ? 0 : codeTicks;
+            var start = codeTicks == 0 && indent <= 3 && content.StartsWith('#') ? indent : -1;
+            codeTicks = AppendEscapingHeadingTags(line, start, codeTicks, builder);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Appends a line of prose, with a backslash before the <c>#</c> at <paramref name="hashIndex"/> and before the
+    ///     <c>&lt;</c> of each raw HTML heading tag outside code spans.
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <param name="hashIndex">The index of a leading <c>#</c> to escape, or -1.</param>
+    /// <param name="codeTicks">The backtick run length of the code span open at the start of the line, or 0.</param>
+    /// <param name="builder">The builder to append to.</param>
+    /// <returns>The backtick run length of the code span open at the end of the line, or 0.</returns>
+    private static int AppendEscapingHeadingTags(string line, int hashIndex, int codeTicks, StringBuilder builder)
+    {
+        var i = 0;
+        while (i < line.Length)
+        {
+            var c = line[i];
+            if (c == '`')
+            {
+                // A backtick run opens a code span, or closes the open one when it has the same length
+                var run = 1;
+                while (i + run < line.Length && line[i + run] == '`')
+                {
+                    run++;
+                }
+
+                if (codeTicks == 0)
+                {
+                    codeTicks = run;
+                }
+                else if (codeTicks == run)
+                {
+                    codeTicks = 0;
+                }
+
+                builder.Append(line, i, run);
+                i += run;
+                continue;
+            }
+
+            var escapes = i == hashIndex ||
+                (codeTicks == 0 && c == '<' && (i == 0 || line[i - 1] != '\\') && HtmlHeadingTagRegex().IsMatch(line.AsSpan(i)));
+            if (escapes)
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+            i++;
+        }
+
+        return codeTicks;
+    }
+
+    /// <summary>Matches the start of a Markdown code fence line: three or more backticks or tildes.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^(?:`{3,}|~{3,})")]
+    private static partial Regex CodeFenceRegex();
+
+    /// <summary>Matches a raw HTML heading start or end tag at the start of the text, such as <c>&lt;h2&gt;</c> or <c>&lt;/H3 class="x"&gt;</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^</?[hH][1-6](?=[\s/>])")]
+    private static partial Regex HtmlHeadingTagRegex();
 
     /// <summary>
     ///     Gets the number of leading whitespace characters of a text node value; a whitespace-only value (the

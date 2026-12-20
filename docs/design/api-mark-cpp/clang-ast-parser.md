@@ -879,9 +879,19 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   string, `offset` and `tokLen` numbers), so a node of any other shape has no title rather than throwing. A titled
   block is a section labeled with
   its title (the title text node skipped); an untitled one is a details paragraph.
-- **HandleParamCommandComment** — extracts `@param` entries and, for `TParamCommandComment`
+- **HandleParamCommandComment / ReadParamDirection** — extracts `@param` entries and, for `TParamCommandComment`
   nodes, `@tparam` entries into `CppDocComment.TemplateParams`; an entry without text is dropped when the
-  comment is built.
+  comment is built. clang reports a direction on every `ParamCommandComment` (`in` for a plain `@param`), with
+  `explicit` true only when it is written (`@param[in]`, `@param[out]`, `@param[in,out]`), so only an explicit
+  direction is kept (`FullCommentState.ParamDirections`, applied to `CppParamDoc.Direction` by `Build`).
+- **HandleLinkCommand / AppendLinkRestLines** — clang 18 and 22 register `\link` as a verbatim block whose end
+  command they never recognize (`closeName` empty), so every later line of the comment, including later commands,
+  is a `VerbatimBlockLineComment`. The lines are joined; the link ends at `\endlink`/`@endlink` (`EndLinkRegex`),
+  else at the end of its line. Its first word is the target and the rest the text, appended to the current text as
+  `text (`target`)` (the code span alone without text), like `@ref target "text"`. The rest of the line and the
+  following lines continue the current text until a blank line or a line that starts with a command, after which
+  lines become details paragraphs split at blank lines (`FullCommentState.StartText`); all of it is escaped. Nothing
+  is dropped, but commands after a `\link` are shown as text.
 - **CollectTextPiece / CollectTextNodes / AppendTextNode** — flatten text-comment content; render
   `InlineCommandComment` through `AppendInlineCommand` (`b` → `**`, `em`/`e`/`a` → `*`, `c`/`p` →
   `MarkdownEscaper.CodeSpan`, other commands by clang's `renderKind`; the argument word is never dropped and
@@ -902,8 +912,28 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   (`StartsNewSourceLine`) directly after another text node is joined to it with a space when neither side has
   whitespace; a text node clang split from the text before it on the same line (at `<` or `&`) is joined as written,
   so `std::vector<int>`, `operator<<`, and `const Widget&` keep their spelling. Inserted code spans and links are
-  Markdown; the doc text around them is written as it is (escaping raw doc text is a separate concern, so a later
-  escaping step must not escape them again).
+  Markdown and written as they are.
+- **Escaping (AppendCommentText, CommentTextState.CodeFence / InCode / EscapeUnterminatedCodeSpan)** — comment
+  prose is not Markdown-safe (`A angle <T> and a < b && c > d` loses `<T>` to an HTML tag, `*` starts emphasis),
+  so every piece of raw comment text is escaped with `MarkdownEscaper.Escape` as it is appended: the text of
+  `TextComment` nodes (a list item keeps its marker, `AppendListItem`), the words of `@b`/`@em` and unknown inline
+  commands, `@ref` labels, `@par` titles, and `\link` text. A Markdown code span is kept, because Doxygen renders it
+  as code too: a backtick run opens a span and the next run of the same length closes it, tracked in
+  `CommentTextState.CodeFence` across the text nodes clang splits at `<` and `&`; inside it text is written as it
+  is, an HTML tag is written as the tag, and an inline command as `@name args`. The content of an open `<tt>` or
+  `<code>` tag is not escaped either (`InCode`), because the end tag makes it a code span. A span still open at
+  the end of the piece is escaped from its backticks on, line by line (CommonMark shows the backticks literally).
+  A raw HTML heading tag (`<h1>` to `<h6>`) is written escaped, as text. A part that is later shown as code (the
+  exception type clang 18 gives as the first word of a `@throws` text, a see-also name) is unescaped first
+  (`UnescapeMarkdown`, which removes a backslash before ASCII punctuation, the inverse of `Escape` on one line).
+  **Design decision**: Markdown written in a comment (`**bold**`, `[t](u)`) is shown literally; Doxygen's own
+  markup is the way to format a comment.
+- **EscapeHeadingSyntax** — applied to every collected text (`DocText.Text`): a `#` that starts a line (after at
+  most three spaces) and the `<` of a raw HTML heading tag (`<h1>` to `<h6>`, start or end, not already escaped)
+  get a backslash, so a comment cannot add a heading whose anchor collides with the page's own; never inside a
+  code span (tracked across lines, reset by a blank line) or a fenced code block (three or more backticks or
+  tildes). A local helper until the branch is rebased onto the .NET pull request that adds
+  `MarkdownEscaper.EscapeHeadingSyntax` to ApiMark.Core (marked with a TODO), following the same rule.
 - **List-preserving mode** (`CollectTextPiece(node, preserveLists: true)`, `CommentTextState.PreserveLists`,
   `InList`, `ListBaseIndent`, `AppendListItem`, `NormalizeListText`) — clang emits one `TextComment` per
   source line of a paragraph and also splits a line's text at `<` and `&` (`std::vector<int>` is
@@ -922,11 +952,10 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   later list starts a new list block with its own base indentation. Other text is joined as in the default mode.
   `NormalizeListText` then collapses whitespace runs per line, keeping each line's leading
   indentation. Text without list items gives the same result as the default mode.
-- **CollectVerbatimBlockText / CollectVerbatimLines** — capture `@code` blocks as multi-line examples. clang exposes
-  `@code{.py}` as a first verbatim line `{.py}`; it is removed from the code and its language,
-  sanitized to letters, digits, and `+#-_`, is stored in the `CppDocComment.ExampleLanguage` init
-  property (default
-  `cpp`). Emitters pass it to `WriteCodeBlock`.
+- **CollectVerbatimBlockText / CollectVerbatimLines** — capture `@code` blocks as multi-line examples, each added to
+  `CppDocComment.Examples` in source order as a `CppCodeExample`. clang exposes `@code{.py}` as a first verbatim
+  line `{.py}`; it is removed from the code and its language, sanitized to letters, digits, and `+#-_`, is the
+  example's `Language` (default `cpp`). Emitters pass it to `WriteCodeBlock`.
 - **NormalizeSingleLine** — collapses multi-line text to a single paragraph line.
 
 #### Type and location helpers

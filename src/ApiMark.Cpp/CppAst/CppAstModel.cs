@@ -29,7 +29,21 @@ public record CppSourceLocation(string File, int Line);
 /// <summary>Holds a parameter name and its documentation text extracted from a Doxygen comment.</summary>
 /// <param name="Name">The exact parameter name as it appears in the function signature.</param>
 /// <param name="Description">The trimmed, normalized description text from the corresponding <c>@param</c> tag.</param>
-public record CppParamDoc(string Name, string Description);
+public record CppParamDoc(string Name, string Description)
+{
+    /// <summary>
+    ///     Gets the direction of a parameter written with <c>@param[in]</c>, <c>@param[out]</c>, or
+    ///     <c>@param[in,out]</c>: <c>in</c>, <c>out</c>, or <c>in,out</c>; <see langword="null"/> when none is written.
+    /// </summary>
+    public string? Direction { get; init; }
+}
+
+/// <summary>An example code block of a Doxygen comment, from a <c>@code</c>/<c>@endcode</c> block.</summary>
+/// <param name="Code">The code, with the comment decoration removed and its indentation kept.</param>
+/// <param name="Language">
+///     The sanitized fenced-code language (from <c>@code{.lang}</c>), or <c>cpp</c> when no valid hint was given.
+/// </param>
+public record CppCodeExample(string Code, string Language);
 
 /// <summary>
 ///     A labeled block of a Doxygen comment, such as a <c>@note</c>, <c>@warning</c>, <c>@pre</c>, or titled
@@ -51,7 +65,8 @@ public record CppDocSection(string Label, string Text);
 ///     and embedded newlines have been collapsed to single spaces where appropriate.
 ///     <see langword="null"/> means no documentation was found for that slot, and an empty
 ///     list means no entry of that kind was found. Text is Markdown: inline markup of the
-///     comment (emphasis, code, links, references, formulas) is already converted.
+///     comment (emphasis, code, links, references, formulas) is already converted, and the prose is escaped
+///     outside code spans so it renders as written, without heading syntax.
 /// </remarks>
 /// <param name="Summary">
 ///     The brief description from <c>@brief</c>, or the first plain paragraph when
@@ -64,19 +79,14 @@ public record CppDocSection(string Label, string Text);
 /// </param>
 /// <param name="Params">One entry for each <c>@param</c> tag found on the declaration.</param>
 /// <param name="Returns">Return description from a <c>@return</c>, <c>@returns</c>, or <c>@result</c> tag.</param>
-/// <param name="Example">Example code from a <c>@code</c>/<c>@endcode</c> block, or <see langword="null"/> when absent.</param>
 public record CppDocComment(
     string? Summary,
     string? Details,
     IReadOnlyList<CppParamDoc> Params,
-    string? Returns,
-    string? Example = null)
+    string? Returns)
 {
-    /// <summary>
-    ///     Gets the sanitized fenced-code language of the example (from <c>@code{.lang}</c>),
-    ///     or <c>cpp</c> when no valid hint was given.
-    /// </summary>
-    public string ExampleLanguage { get; init; } = "cpp";
+    /// <summary>Gets the example code of each <c>@code</c>/<c>@endcode</c> block, in source order; empty when there is none.</summary>
+    public IReadOnlyList<CppCodeExample> Examples { get; init; } = [];
 
     /// <summary>Gets one entry for each <c>@tparam</c> tag found on the declaration.</summary>
     public IReadOnlyList<CppParamDoc> TemplateParams { get; init; } = [];

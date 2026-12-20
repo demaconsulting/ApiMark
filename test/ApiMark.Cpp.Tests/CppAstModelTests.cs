@@ -61,7 +61,7 @@ public class CppAstModelTests
 
     /// <summary>
     ///     Validates that the optional slots of a <see cref="CppDocComment"/> default to empty when not provided:
-    ///     no example (language <c>cpp</c>) and no template parameters, exceptions, return values, see-also
+    ///     no examples and no template parameters, exceptions, return values, see-also
     ///     references, or labeled sections.
     /// </summary>
     [Fact]
@@ -71,8 +71,7 @@ public class CppAstModelTests
         var doc = new CppDocComment("Summary.", null, [], null);
 
         // Assert
-        Assert.Null(doc.Example);
-        Assert.Equal("cpp", doc.ExampleLanguage);
+        Assert.Empty(doc.Examples);
         Assert.Empty(doc.TemplateParams);
         Assert.Empty(doc.Exceptions);
         Assert.Empty(doc.ReturnValues);
@@ -81,15 +80,16 @@ public class CppAstModelTests
     }
 
     /// <summary>
-    ///     Validates that the exceptions, return values, see-also references, and labeled sections of a
+    ///     Validates that the examples, exceptions, return values, see-also references, and labeled sections of a
     ///     <see cref="CppDocComment"/> are stored as given, in order.
     /// </summary>
     [Fact]
     public void CppDocComment_Construction_SetsStructuredSlots()
     {
         // Arrange / Act
-        var doc = new CppDocComment("Summary.", null, [], null, "f();")
+        var doc = new CppDocComment("Summary.", null, [], null)
         {
+            Examples = [new CppCodeExample("f();", "cpp"), new CppCodeExample("g()", "py")],
             Exceptions = [new CppParamDoc("std::out_of_range", "When out of range.")],
             ReturnValues = [new CppParamDoc("0", "Success."), new CppParamDoc("-1", "Failure.")],
             SeeAlso = ["other"],
@@ -97,7 +97,8 @@ public class CppAstModelTests
         };
 
         // Assert
-        Assert.Equal("f();", doc.Example);
+        Assert.Equal(["f();", "g()"], doc.Examples.Select(e => e.Code));
+        Assert.Equal("py", doc.Examples[1].Language);
         Assert.Equal(new CppParamDoc("std::out_of_range", "When out of range."), Assert.Single(doc.Exceptions));
         Assert.Equal(["0", "-1"], doc.ReturnValues.Select(v => v.Name));
         Assert.Equal("other", Assert.Single(doc.SeeAlso));

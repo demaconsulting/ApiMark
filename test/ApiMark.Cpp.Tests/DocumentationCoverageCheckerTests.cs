@@ -57,6 +57,25 @@ public class DocumentationCoverageCheckerTests
         Assert.Empty(result.UndocumentedItems);
     }
 
+    /// <summary>
+    ///     Validates that a using-declaration of a documented member of a class template base
+    ///     (<c>using DocTagBase&lt;DocTagDerived&gt;::impl;</c>) is not reported, because the member's own comment applies.
+    /// </summary>
+    /// <remarks>Regression test: <c>--enforce-docs All</c> reported such members as undocumented.</remarks>
+    [Fact]
+    public void Check_UsingDeclarationOfTemplateBase_NotReported()
+    {
+        // Arrange
+        var generator = new CppGenerator(BuildOptions("DocTagFixtures.h"));
+        generator.Parse(new InMemoryContext());
+
+        // Act
+        var result = generator.CheckDocumentationCoverage("All");
+
+        // Assert
+        Assert.DoesNotContain(result.UndocumentedItems, i => i.DisplayName.StartsWith("fixtures::doc_tags::DocTagDerived::", StringComparison.Ordinal));
+    }
+
     /// <summary>Validates that the real fixture header's intentionally undocumented method is reported.</summary>
     [Fact]
     public void Check_RealFixtureHeader_ReportsUndocumentedFunction()

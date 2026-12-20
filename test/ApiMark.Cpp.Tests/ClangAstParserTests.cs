@@ -338,8 +338,8 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that text clang splits into several text nodes within one source line (at <c>&lt;</c> and
-    ///     <c>&amp;</c>) is joined as written: in the summary, in a details list item (which does not end the list),
-    ///     and in see-also references naming templates and operators.
+    ///     <c>&amp;</c>) is joined as written (and escaped for Markdown): in the summary, in a details list item (which
+    ///     does not end the list), and in see-also references naming templates and operators.
     /// </summary>
     /// <remarks>
     ///     Regression test: a space was inserted between the split nodes (<c>std::vector &lt;int &gt;</c>,
@@ -376,10 +376,10 @@ public partial class ClangAstParserTests
         // Assert
         var doc = docs["convert"];
         Assert.NotNull(doc);
-        Assert.Equal("Converts x<int&y values.", doc.Summary);
-        Assert.Equal("Items:\n\n- returns std::vector<int> items\n- second item\n\nAfter the list.", doc.Details);
+        Assert.Equal("Converts x\\<int\\&y values.", doc.Summary);
+        Assert.Equal("Items:\n\n- returns std::vector\\<int\\> items\n- second item\n\nAfter the list.", doc.Details);
         Assert.Equal(
-            ["std::vector<int>", "operator<<, operator()", "ns::Widget::operator==(const Widget&) const"],
+            ["std::vector\\<int\\>", "operator\\<\\<, operator()", "ns::Widget::operator==(const Widget&) const"],
             doc.SeeAlso);
     }
 
@@ -933,7 +933,7 @@ public partial class ClangAstParserTests
         Assert.Equal("A *result*.", doc.Returns);
         var plain = docs["Plain"];
         Assert.NotNull(plain);
-        Assert.Equal("Plain **raw** text.", plain.Summary);
+        Assert.Equal("Plain \\*\\*raw\\*\\* text.", plain.Summary);
         Assert.Equal("Details with unclosed bold", plain.Details);
     }
 
@@ -999,12 +999,214 @@ public partial class ClangAstParserTests
         var docs = ParseEmphasisHeader(header);
 
         // Assert
-        Assert.Equal("py", docs["WithHint"]!.ExampleLanguage);
-        Assert.Equal("print(1)", docs["WithHint"]!.Example);
-        Assert.Equal("cpp", docs["WithBadHint"]!.ExampleLanguage);
-        Assert.Equal("x", docs["WithBadHint"]!.Example);
-        Assert.Equal("cpp", docs["NoHint"]!.ExampleLanguage);
-        Assert.Equal("int a = 1;", docs["NoHint"]!.Example);
+        Assert.Equal(new CppCodeExample("print(1)", "py"), Assert.Single(docs["WithHint"]!.Examples));
+        Assert.Equal(new CppCodeExample("x", "cpp"), Assert.Single(docs["WithBadHint"]!.Examples));
+        Assert.Equal(new CppCodeExample("int a = 1;", "cpp"), Assert.Single(docs["NoHint"]!.Examples));
+    }
+
+    /// <summary>Validates that every <c>@code</c> block of a comment is returned, in source order, each with its language.</summary>
+    [Fact]
+    public void ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Two examples.
+            /// @code
+            /// int a = 1;
+            /// @endcode
+            /// Then in Python:
+            /// @code{.py}
+            /// a = 1
+            /// @endcode
+            void Two();
+            """;
+
+        // Act
+        var doc = ParseEmphasisHeader(header)["Two"]!;
+
+        // Assert
+        Assert.Equal([new CppCodeExample("int a = 1;", "cpp"), new CppCodeExample("a = 1", "py")], doc.Examples);
+        Assert.Equal("Then in Python:", doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that the direction written on <c>@param[in]</c>, <c>@param[out]</c>, and <c>@param[in,out]</c> is
+    ///     returned, and that a plain <c>@param</c> has none.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_ParamDirections_Returned()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Copies.
+            /// @param[in] source The source.
+            /// @param[out] target The target.
+            /// @param[in,out] state The state.
+            /// @param count The count.
+            void Copy(const int *source, int *target, int *state, int count);
+            """;
+
+        // Act
+        var parameters = ParseEmphasisHeader(header)["Copy"]!.Params;
+
+        // Assert
+        Assert.Equal(["in", "out", "in,out", null], parameters.Select(p => p.Direction));
+    }
+
+    /// <summary>
+    ///     Validates that a <c>\link</c> command is shown as <c>text (`target`)</c> in the text it is written in, and
+    ///     that the comment after it, which clang reads as part of the command, is kept as text.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_LinkCommand_RendersTextAndTarget()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Uses \link Widget the widget\endlink for drawing.
+            /// More text here.
+            /// @param x The value.
+            void Draw(int x);
+
+            /** Summary.
+             *  See \link Paint \endlink and more.
+             *
+             *  Second <paragraph>.
+             */
+            void Paint();
+
+            /// @brief Unclosed \link Other the other
+            /// Next line.
+            void Unclosed();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("Uses the widget (`Widget`) for drawing. More text here.", docs["Draw"]!.Summary);
+        Assert.Equal("@param x The value.", docs["Draw"]!.Details);
+        Assert.Equal("Summary. See `Paint` and more.", docs["Paint"]!.Summary);
+        Assert.Equal("Second \\<paragraph\\>.", docs["Paint"]!.Details);
+        Assert.Equal("Unclosed the other (`Other`) Next line.", docs["Unclosed"]!.Summary);
+        Assert.Null(docs["Unclosed"]!.Details);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ClangAstParser.EscapeHeadingSyntax"/> escapes a leading <c>#</c> and raw HTML
+    ///     heading tags in prose, but not inside a code span (also one that spans lines) or a fenced code block, and
+    ///     leaves already escaped text alone.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_EscapeHeadingSyntax_ProseOnly_EscapesHeadings()
+    {
+        // Act / Assert
+        Assert.Equal("\\# Title", ClangAstParser.EscapeHeadingSyntax("# Title"));
+        Assert.Equal("a\n  \\## Sub", ClangAstParser.EscapeHeadingSyntax("a\n  ## Sub"));
+        Assert.Equal("Text \\<h2>x\\</H3 class=\"y\">", ClangAstParser.EscapeHeadingSyntax("Text <h2>x</H3 class=\"y\">"));
+        Assert.Equal("`<h2>` and `a\n# b`", ClangAstParser.EscapeHeadingSyntax("`<h2>` and `a\n# b`"));
+        Assert.Equal("```\n# code\n<h1>\n```\n\\# after", ClangAstParser.EscapeHeadingSyntax("```\n# code\n<h1>\n```\n# after"));
+        Assert.Equal("\\<h2\\> and a#b and <hr>", ClangAstParser.EscapeHeadingSyntax("\\<h2\\> and a#b and <hr>"));
+    }
+
+    /// <summary>
+    ///     Validates that a doc comment cannot add a heading to the page: a paragraph that starts with <c>#</c> and a raw
+    ///     HTML heading tag are escaped, while a heading tag inside a code span is kept.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DocText_HeadingSyntaxEscaped()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Summary.
+            ///
+            /// # Not a heading
+            ///
+            /// <h2>Raw</h2> tag and `<h3>` code.
+            void Headings();
+            """;
+
+        // Act
+        var doc = ParseEmphasisHeader(header)["Headings"]!;
+
+        // Assert
+        Assert.Equal("\\# Not a heading\n\n\\<h2\\>Raw\\</h2\\> tag and `<h3>` code.", doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that doc-comment prose is escaped so it renders as written, while backtick code spans (also one
+    ///     clang splits at <c>&lt;</c> and <c>&amp;</c>) are kept as written, an unterminated span is escaped, inline
+    ///     markup is still converted, and Markdown list markers are kept.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief A angle <T> and a < b && c > d.
+            void Angles();
+
+            /// @brief Use `std::vector<int> &v` or `a && b` with *care* and @b bold.
+            void Spans();
+
+            /// @brief An `unterminated <span>.
+            void Unterminated();
+
+            /// @brief Summary.
+            ///
+            /// Details:
+            /// - item_one <x>
+            /// * item [two]
+            void Lists();
+
+            /// @brief Throws.
+            /// @throws std::out_of_range When out of range.
+            /// @par Title [x]
+            /// Body.
+            /// @see std::vector<int>
+            void Throws();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("A angle \\<T\\> and a \\< b && c \\> d.", docs["Angles"]!.Summary);
+        Assert.Equal("Use `std::vector<int> &v` or `a && b` with \\*care\\* and **bold**.", docs["Spans"]!.Summary);
+        Assert.Equal("An \\`unterminated \\<span\\>.", docs["Unterminated"]!.Summary);
+        Assert.Equal("Details:\n\n- item_one \\<x\\>\n* item \\[two\\]", docs["Lists"]!.Details);
+        Assert.Equal("std::out_of_range", Assert.Single(docs["Throws"]!.Exceptions).Name);
+        Assert.Equal("Title \\[x\\]", Assert.Single(docs["Throws"]!.Sections).Label);
+        Assert.Equal("std::vector\\<int\\>", Assert.Single(docs["Throws"]!.SeeAlso));
     }
 
     /// <summary>Validates that null headers are rejected before any clang discovery occurs.</summary>

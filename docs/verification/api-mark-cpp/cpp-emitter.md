@@ -186,6 +186,14 @@ g;`. Tested by `CppEmitter_BuildVariableDeclaration_ConstinitAndAttributes_Write
 `> **Deprecated**` without a message, and no note when the comment has a `@deprecated` section. Tested by
 `CppEmitter_WriteDocumentation_Deprecated_WritesDeprecationNote`.
 
+**Parameter directions**: Verifies a `Direction` column with `in, out` and an empty cell when an entry has a
+direction, and no column otherwise. Tested by `CppEmitter_WriteDocumentation_ParameterDirections_AddsDirectionColumn`.
+
+**Escaped see-also names**: Verifies that `std::vector\<int\>` is written as the code span `` `std::vector<int>` ``
+and other escaped text as it is. Tested by `CppEmitter_WriteDocumentation_SeeAlsoEscapedName_WritesCodeSpan`.
+
+The heading and inline layout tests also verify that two examples are written in order.
+
 **WriteCombinedMemberPage for overloads**: Verifies that overloads of one member name are written
 onto a single shared page. Tested by
 `CppEmitter_WriteCombinedMemberPage_Overloads_ProducesSingleCombinedPage`.

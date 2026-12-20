@@ -4308,6 +4308,81 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.False(_fixture.PublicFactory.Writers.ContainsKey($"{Specifiers}/legacy"));
     }
 
+    /// <summary>
+    ///     Validates that doc-comment prose is escaped in both formats (<c>\&lt;T\&gt;</c>, <c>\*many\*</c>), that a
+    ///     backtick code span is kept as written, and that a leading <c>#</c> and a raw HTML heading tag do not make a
+    ///     heading.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DocText_EscapedInBothFormats()
+    {
+        // Arrange
+        string[] expected =
+        [
+            "Copies values; a angle \\<T\\> and a \\< b && c \\> d.",
+            "Use `std::vector<int> &v` for \\*many\\* values.\n\n\\# Not a heading\n\n\\<h2\\>Raw\\</h2\\> heading tag.\n\nOr in Python:",
+        ];
+
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.declarations/copy_values");
+        var single = GetPageTexts(_fixture.PublicSingleFileFactory, "api");
+
+        // Assert
+        Assert.All(expected, text => Assert.Contains(text, gradual));
+        Assert.All(expected, text => Assert.Contains(text, single));
+        Assert.DoesNotContain(_fixture.PublicFactory.Writers["fixtures.declarations/copy_values"].Operations.OfType<HeadingOperation>(), h => h.Text.Contains("heading", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that every <c>@code</c> block of a comment is shown, in source order, in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_SeveralCodeBlocks_AllShown()
+    {
+        // Arrange
+        string[] expected = ["cpp: copy_values(a, b, c);", "py: copy_values(a, b, c)"];
+
+        // Act
+        static List<string> Blocks(IEnumerable<MarkdownOperation> operations) =>
+            operations.OfType<CodeBlockOperation>().Select(c => $"{c.Language}: {c.Code}").ToList();
+        var gradual = Blocks(_fixture.PublicFactory.Writers["fixtures.declarations/copy_values"].Operations);
+        var single = Blocks(_fixture.PublicSingleFileFactory.Writers["api"].Operations);
+
+        // Assert
+        Assert.Equal(expected, gradual);
+        Assert.Equal(expected, single.Where(block => block.Contains("copy_values", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Validates that <c>@param[in]</c>, <c>@param[out]</c>, and <c>@param[in,out]</c> fill a Direction column in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_ParameterDirections_Shown()
+    {
+        // Arrange
+        string[] expectedDirections = ["in", "out", "in, out"];
+
+        // Act
+        static TableOperation ParameterTable(IEnumerable<MarkdownOperation> operations) =>
+            operations.OfType<TableOperation>().First(t => t.Rows.Any(r => r[0] == "source"));
+        var gradual = ParameterTable(_fixture.PublicFactory.Writers["fixtures.declarations/copy_values"].Operations);
+        var single = ParameterTable(_fixture.PublicSingleFileFactory.Writers["api"].Operations);
+
+        // Assert
+        Assert.Equal(["Parameter", "Type", "Direction", "Description"], gradual.Headers);
+        Assert.Equal(expectedDirections, gradual.Rows.Select(r => r[2]));
+        Assert.Equal(gradual.Headers, single.Headers);
+        Assert.Equal(expectedDirections, single.Rows.Select(r => r[2]));
+    }
+
+    /// <summary>Validates that a <c>\link</c> command is shown as its text with the target as code, in both formats.</summary>
+    [Fact]
+    public void CppGenerator_Generate_LinkCommand_Shown()
+    {
+        // Arrange
+        const string summary = "Draws with the specifiers (`Specifiers`).";
+
+        // Act / Assert
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicFactory, "fixtures.declarations/draw"));
+        Assert.Contains(summary, GetPageTexts(_fixture.PublicSingleFileFactory, "api"));
+    }
+
     /// <summary>Validates that floating-point and hexadecimal literals are shown as written in both formats.</summary>
     [Fact]
     public void CppGenerator_Generate_LiteralValues_ShownAsWritten()

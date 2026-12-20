@@ -110,6 +110,7 @@ sections:
           - ApiMarkCpp-CppEmitterGradualDisclosure-RenderNamesLiterally
           - ApiMarkCpp-CppEmitterSingleFile-RenderNamesLiterally
           - ApiMarkCpp-CppTypeLinkResolver-EscapeTypeText
+          - ApiMarkCpp-CppGenerator-EscapeDocCommentText
         tests:
           - CppGenerator_Generate_MarkdownSignificantSignatures_RenderLiterally
       - id: ApiMarkCpp-EmitExternalTypesSection

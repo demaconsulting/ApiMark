@@ -114,6 +114,11 @@ users to control the exact compiler version used for parsing.
   printing (`3.1415899999999999` for `3.14159`, `16` for `0x10`). All of these were verified identical in clang 18 and
   22. On a Windows (MSVC) target clang ignores `[[no_unique_address]]` (it expects `[[msvc::no_unique_address]]`), so
   no node is reported there.
+- **Doc comment details** — a `ParamCommandComment` reports `"direction"` (`in`, `out`, `in,out`) with `"explicit":
+  true` only when written; each `@code` block is its own `VerbatimBlockComment`; `\link` is a `VerbatimBlockComment`
+  named `link` with an empty `"closeName"`, whose `VerbatimBlockLineComment` children are every later line of the
+  comment (clang never recognizes `\endlink`). `TextComment` nodes are split at `<` and `&`, also inside backtick code
+  spans. All of these were verified identical in clang 18 and 22.
 - **Unnamed-entity and member-pointer spellings** — clang names a lambda's closure type and an unnamed type after
   its source location, with the absolute path of the header: `ns::(lambda at C:\src\p.hpp:18:19)`; clang 18 writes
   `(unnamed struct at ...)` where clang 22 writes `(unnamed at ...)`. clang 18 also writes the class of a member

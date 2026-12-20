@@ -888,6 +888,31 @@ function, and the attributes of a class, a data member, an enumeration, and a va
 **Literal values as written**: Verifies that `3.14159`, `0x10`, `2.71828`, and `-0x1` are returned as written and a
 computed `2 * 21` is not returned. Tested by `ClangAstParser_Parse_LiteralValues_ReadAsWritten`.
 
+**Several code examples**: Verifies that two `@code` blocks are returned in order with their languages (`cpp`, `py`)
+and the text between them is a details paragraph. Tested by
+`ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder`.
+
+**Parameter directions**: Verifies `in`, `out`, and `in,out` for `@param[in]`, `@param[out]`, and `@param[in,out]`, and
+no direction for a plain `@param`. Tested by `ClangAstParser_Parse_ParamDirections_Returned`.
+
+**Link commands**: Verifies that `\link Widget the widget\endlink` inside `@brief` gives `the widget (`Widget`)` with
+the rest of the line and the next line in the summary and a later `@param` line as a details paragraph, that
+`\link Paint \endlink` in a block comment gives the code span alone with the paragraph after a blank line kept (and
+escaped), and that an unclosed `\link` ends at its line. Tested by
+`ClangAstParser_Parse_LinkCommand_RendersTextAndTarget`.
+
+**Escaped doc text**: Verifies `A angle \<T\> and a \< b && c \> d.`, that backtick code spans (also ones clang splits
+at `<` and `&`) are kept while `*care*` is escaped and `@b bold` still converts, that an unterminated span is escaped,
+that list markers are kept with escaped item text, that the clang 18 `@throws` name is not escaped, that a `@par`
+title is escaped, and that a see-also text is escaped. Tested by `ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans`,
+`ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis` (`Plain \*\*raw\*\* text.`), and
+`ClangAstParser_Parse_SeeAlsoTemplateAndOperatorNames_KeepsTextAsWritten`.
+
+**Heading syntax escaped**: Verifies that a paragraph starting with `#` and a raw `<h2>` tag are escaped while `<h3>`
+in a code span is kept, and that `EscapeHeadingSyntax` escapes a leading `#` (also indented) and raw heading tags but
+not inside code spans (also across lines) or fenced blocks, and leaves escaped text alone. Tested by
+`ClangAstParser_Parse_DocText_HeadingSyntaxEscaped` and `ClangAstParser_EscapeHeadingSyntax_ProseOnly_EscapesHeadings`.
+
 **Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
 specialization `inner<T*>` (parameter `T`). Tested by

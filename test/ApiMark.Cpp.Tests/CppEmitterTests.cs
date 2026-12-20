@@ -1557,8 +1557,9 @@ public class CppEmitterTests
         false, false, false, false, false, false, null, null);
 
     /// <summary>A doc comment that fills every slot <see cref="CppEmitter.WriteDocumentation"/> writes.</summary>
-    private static readonly CppDocComment FullDoc = new("Parses text.", "More detail.", [new CppParamDoc("text", "The text.")], "The value.", "parse(\"1\");")
+    private static readonly CppDocComment FullDoc = new("Parses text.", "More detail.", [new CppParamDoc("text", "The text.")], "The value.")
     {
+        Examples = [new CppCodeExample("parse(\"1\");", "cpp"), new CppCodeExample("parse(\"2\")", "py")],
         TemplateParams = [new CppParamDoc("T", "The type.")],
         Exceptions = [new CppParamDoc("std::invalid_argument", "When the text is empty.")],
         ReturnValues = [new CppParamDoc("-1", "Failure.")],
@@ -1604,6 +1605,7 @@ public class CppEmitterTests
                 "P > **Warning:** Not thread-safe.",
                 "P > **Deprecated**",
                 "C cpp: parse(\"1\");",
+                "C py: parse(\"2\")",
                 "H2 Template Parameters",
                 "T Parameter|Description: T|The type.",
                 "H2 Parameters",
@@ -1647,6 +1649,7 @@ public class CppEmitterTests
                 "P > **Warning:** Not thread-safe.",
                 "P > **Deprecated**",
                 "C cpp: parse(\"1\");",
+                "C py: parse(\"2\")",
                 "T Template Parameter|Description: T|The type.",
                 "T Parameter|Type|Description: text|const char \\*|The text.",
                 "P **Returns:** The value.",
@@ -1804,6 +1807,46 @@ public class CppEmitterTests
         var tables = writer.Operations.OfType<TableOperation>().ToList();
         Assert.Equal(["\\*ptr", "Set."], tables[0].Rows[0]);
         Assert.Equal(["[lib::Error](Error.md)", "*No description provided.*"], tables[1].Rows[0]);
+    }
+
+    /// <summary>
+    ///     Validates that the parameters table gets a Direction column only when a <c>@param</c> entry has a direction,
+    ///     with <c>in, out</c> for <c>in,out</c> and an empty cell for a parameter without one.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_ParameterDirections_AddsDirectionColumn()
+    {
+        // Arrange
+        var withDirections = new InMemoryMarkdownWriter();
+        var without = new InMemoryMarkdownWriter();
+        var function = DocumentedFunction with { Parameters = [new CppParameter("a", "int *"), new CppParameter("b", "int")] };
+        var doc = new CppDocComment("S.", null, [new CppParamDoc("a", "The a.") { Direction = "in,out" }, new CppParamDoc("b", "The b.")], "R.");
+
+        // Act
+        CppEmitter.WriteDocumentation(withDirections, doc, new CppDocLayout(0, type => type) { Function = function });
+        CppEmitter.WriteDocumentation(without, doc with { Params = [new CppParamDoc("a", "The a.")] }, new CppDocLayout(0, type => type) { Function = function });
+
+        // Assert
+        Assert.Contains("T Parameter|Type|Direction|Description: a|int *|in, out|The a.; b|int||The b.", withDirections.Operations.Select(Describe));
+        Assert.Contains("T Parameter|Type|Description: a|int *|The a.; b|int|*No description provided.*", without.Operations.Select(Describe));
+    }
+
+    /// <summary>
+    ///     Validates that a see-also name whose doc text was escaped (<c>std::vector\&lt;int\&gt;</c>) is still written as
+    ///     a code span of the name as written.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_WriteDocumentation_SeeAlsoEscapedName_WritesCodeSpan()
+    {
+        // Arrange
+        var writer = new InMemoryMarkdownWriter();
+        var doc = new CppDocComment("S.", null, [], null) { SeeAlso = ["std::vector\\<int\\>", "a \\< b"] };
+
+        // Act
+        CppEmitter.WriteDocumentation(writer, doc, new CppDocLayout(0, type => type));
+
+        // Assert
+        Assert.Contains("P **See also:** `std::vector<int>`, a \\< b", writer.Operations.Select(Describe));
     }
 
     /// <summary>

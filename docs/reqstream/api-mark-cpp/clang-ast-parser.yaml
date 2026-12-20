@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput, ApiMarkCpp-ClangAstParser-ParseDocCommentSections, ApiMarkCpp-ClangAstParser-ParseDetailedDescription, ApiMarkCpp-ClangAstParser-RenderInlineMarkup, ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments, ApiMarkCpp-ClangAstParser-OmitSourceLocationsFromTypes, ApiMarkCpp-ClangAstParser-NormalizeMemberPointerScopes, ApiMarkCpp-ClangAstParser-JoinSplitLineText, ApiMarkCpp-ClangAstParser-KeepClangFilesInScratchFolder, ApiMarkCpp-ClangAstParser-ParseClassKeysAndBaseSpecifiers, ApiMarkCpp-ClangAstParser-ParseEnumDeclarationsAndInitializers, ApiMarkCpp-ClangAstParser-ParseInlineNamespaces, ApiMarkCpp-ClangAstParser-ParseExplicitObjectParameters, ApiMarkCpp-ClangAstParser-ParseRequiresClauses, ApiMarkCpp-ClangAstParser-OmitImplicitTemplateParameters, ApiMarkCpp-ClangAstParser-ParseFunctionTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseDefaultedFunctions, ApiMarkCpp-ClangAstParser-ReadDeclaredReturnTypes, ApiMarkCpp-ClangAstParser-ParseFunctionSpecifiers, ApiMarkCpp-ClangAstParser-ParseDeclarationSpecifiers, ApiMarkCpp-ClangAstParser-ParseAttributes, ApiMarkCpp-ClangAstParser-ReadLiteralsAsWritten]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput, ApiMarkCpp-ClangAstParser-ParseDocCommentSections, ApiMarkCpp-ClangAstParser-ParseDetailedDescription, ApiMarkCpp-ClangAstParser-RenderInlineMarkup, ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments, ApiMarkCpp-ClangAstParser-OmitSourceLocationsFromTypes, ApiMarkCpp-ClangAstParser-NormalizeMemberPointerScopes, ApiMarkCpp-ClangAstParser-JoinSplitLineText, ApiMarkCpp-ClangAstParser-KeepClangFilesInScratchFolder, ApiMarkCpp-ClangAstParser-ParseClassKeysAndBaseSpecifiers, ApiMarkCpp-ClangAstParser-ParseEnumDeclarationsAndInitializers, ApiMarkCpp-ClangAstParser-ParseInlineNamespaces, ApiMarkCpp-ClangAstParser-ParseExplicitObjectParameters, ApiMarkCpp-ClangAstParser-ParseRequiresClauses, ApiMarkCpp-ClangAstParser-OmitImplicitTemplateParameters, ApiMarkCpp-ClangAstParser-ParseFunctionTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseDefaultedFunctions, ApiMarkCpp-ClangAstParser-ReadDeclaredReturnTypes, ApiMarkCpp-ClangAstParser-ParseFunctionSpecifiers, ApiMarkCpp-ClangAstParser-ParseDeclarationSpecifiers, ApiMarkCpp-ClangAstParser-ParseAttributes, ApiMarkCpp-ClangAstParser-ReadLiteralsAsWritten, ApiMarkCpp-ClangAstParser-ParseParameterDirections, ApiMarkCpp-ClangAstParser-ParseLinkCommands, ApiMarkCpp-ClangAstParser-EscapeDocCommentText]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -224,11 +224,54 @@ sections:
               - ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc
               - ClangAstParser_Parse_NestedNamespaceDefinitionDoc_AppliesToInnermostOnly
           - id: ApiMarkCpp-ClangAstParser-CodeBlockLanguage
-            title: ClangAstParser shall use the sanitized language from a Doxygen code{.lang} hint for example code blocks, defaulting to cpp, and exclude the hint from the code.
+            title: >-
+              ClangAstParser shall return every @code/@endcode block of a doc comment as an example, in source order,
+              each with the sanitized language from its Doxygen code{.lang} hint, defaulting to cpp, and exclude the
+              hint from the code.
             justification: |
-              A language tag enables correct syntax highlighting of non-C++ examples.
+              A language tag enables correct syntax highlighting of non-C++ examples, and a comment may show several
+              examples.
             tests:
               - ClangAstParser_Parse_CodeBlockLanguage_HonorsHintAndDefaults
+              - ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder
+          - id: ApiMarkCpp-ClangAstParser-ParseParameterDirections
+            title: >-
+              ClangAstParser shall return the direction written on @param[in], @param[out], and @param[in,out] (in,
+              out, or in,out) with the parameter's documentation, and none for a plain @param.
+            justification: |
+              clang reports the direction of every @param, implicitly in for a plain one, so only an explicit
+              direction is returned.
+            children:
+              - Clang-AstDump-ExposesDocComments
+            tests:
+              - ClangAstParser_Parse_ParamDirections_Returned
+          - id: ApiMarkCpp-ClangAstParser-ParseLinkCommands
+            title: >-
+              ClangAstParser shall render a \link target text \endlink command as text (`target`) in the text it is
+              written in, and keep the comment text that clang reads as part of the command as text.
+            justification: |
+              clang 18 and 22 read \link as a verbatim block whose end command they never recognize, so the link
+              and the rest of the comment were dropped.
+            children:
+              - Clang-AstDump-ExposesDocComments
+            tests:
+              - ClangAstParser_Parse_LinkCommand_RendersTextAndTarget
+          - id: ApiMarkCpp-ClangAstParser-EscapeDocCommentText
+            title: >-
+              ClangAstParser shall escape doc-comment prose with MarkdownEscaper so it renders as written, except
+              inside a backtick code span (also one clang splits into several text nodes) and an HTML tt or code tag,
+              while converting Doxygen inline markup, keep Markdown list markers, and escape the heading syntax of
+              prose (a # that starts a line and raw HTML h1 to h6 tags) but never inside code.
+            justification: |
+              Comment text such as A angle <T> and a < b && c > d is not Markdown; written raw, <T> is swallowed as
+              an HTML tag and * or _ starts emphasis. Code spans are code in Doxygen too, so they are kept. A heading
+              in a comment would add a heading the page does not expect, whose anchor can collide with another.
+            tests:
+              - ClangAstParser_Parse_DocText_EscapedOutsideCodeSpans
+              - ClangAstParser_Parse_DocText_HeadingSyntaxEscaped
+              - ClangAstParser_EscapeHeadingSyntax_ProseOnly_EscapesHeadings
+              - ClangAstParser_Parse_SeeAlsoTemplateAndOperatorNames_KeepsTextAsWritten
+              - ClangAstParser_Parse_InlineEmphasis_RendersMarkdownEmphasis
           - id: ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey
             title: >-
               ClangAstParser shall give members declared before any access specifier public

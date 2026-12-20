@@ -105,6 +105,9 @@ stored. Tested by `CppFunction_HeadDetails_DefaultToUndeclared`.
 `constexpr`, `inline`, `mutable`, `constinit`, and `thread_local` and no bit-field width, a variable to neither
 `constinit` nor `thread_local`, and a function, field, variable, class, and enumeration to no attributes and no
 deprecation message, and that supplied values are stored. Tested by `CppField_DeclarationDetails_DefaultToUndeclared`.
+A doc comment defaults to no examples and stores several in order
+(`CppDocComment_OptionalSlots_WhenNotProvided_AreEmpty`,
+`CppDocComment_Construction_SetsStructuredSlots`).
 
 **CppField.IsDeprecated flag**: Verifies that a `CppField` constructed with `IsDeprecated = false`
 reports that value correctly from the `IsDeprecated` property. Tested by

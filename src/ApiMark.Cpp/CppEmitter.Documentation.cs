@@ -38,7 +38,7 @@ internal sealed partial class CppEmitter
     /// <summary>
     ///     Writes the documentation of a declaration in the fixed order of both formats: the summary (or the
     ///     no-description placeholder), the details, the labeled sections (<c>&gt; **Label:** text</c>, in source
-    ///     order), the code example, the template parameters, the parameters and returns of a function, the
+    ///     order), the deprecation note, each code example in source order, the template parameters, the parameters and returns of a function, the
     ///     return values, the exceptions, and the see-also references.
     /// </summary>
     /// <remarks>
@@ -51,11 +51,12 @@ internal sealed partial class CppEmitter
     ///         <c>**See also:**</c> line.
     ///     </para>
     ///     <para>
-    ///         Doc text is Markdown and is written as it is. Code-derived text goes through
-    ///         <see cref="MarkdownEscaper"/>: parameter names and return values are escaped, types (parameter,
-    ///         return, and exception types) go through <see cref="CppDocLayout.RenderType"/>, and see-also
-    ///         references that are C++ names are written as code spans. A function that returns a value and is not
-    ///         a constructor always gets a returns entry: its <c>@return</c> text, else its rendered return type.
+    ///         Doc text is Markdown, already escaped by the parser outside code spans, and is written as it is; a
+    ///         parameters table gets a Direction column when a <c>@param</c> entry has a direction. Code-derived
+    ///         text goes through <see cref="MarkdownEscaper"/>: parameter names and return values are escaped,
+    ///         types (parameter, return, and exception types) go through <see cref="CppDocLayout.RenderType"/>, and
+    ///         see-also references that are C++ names are written as code spans. A function that returns a value and
+    ///         is not a constructor always gets a returns entry: its <c>@return</c> text, else its rendered return type.
     ///         Stateless and thread-safe as long as the writer and the type renderer are.
     ///     </para>
     /// </remarks>
@@ -92,9 +93,9 @@ internal sealed partial class CppEmitter
             writer.WriteParagraph(note);
         }
 
-        if (!string.IsNullOrEmpty(doc?.Example))
+        foreach (var example in doc?.Examples ?? [])
         {
-            writer.WriteCodeBlock(doc.ExampleLanguage, doc.Example);
+            writer.WriteCodeBlock(example.Language, example.Code);
         }
 
         // The tables and references of the declaration
@@ -153,15 +154,39 @@ internal sealed partial class CppEmitter
             writer.WriteHeading(layout.SectionHeadingLevel, "Parameters");
         }
 
-        var rows = function.Parameters.Select(p => new[]
-        {
-            MarkdownEscaper.Escape(p.Name),
-            layout.RenderType(p.TypeName),
-            doc?.Params.FirstOrDefault(d => string.Equals(d.Name, p.Name, StringComparison.Ordinal))?.Description
-                ?? NoDescriptionPlaceholder,
-        }).ToList();
-        writer.WriteTable(["Parameter", "Type", DescriptionColumnHeader], rows);
+        // The Direction column appears only when the comment gives a parameter a direction (@param[in])
+        var paramDocs = function.Parameters
+            .Select(p => doc?.Params.FirstOrDefault(d => string.Equals(d.Name, p.Name, StringComparison.Ordinal)))
+            .ToList();
+        var hasDirection = paramDocs.Exists(d => d?.Direction != null);
+        var rows = function.Parameters
+            .Select((p, index) => BuildParameterRow(p, paramDocs[index], hasDirection, layout))
+            .ToList();
+        string[] headers = hasDirection
+            ? ["Parameter", "Type", "Direction", DescriptionColumnHeader]
+            : ["Parameter", "Type", DescriptionColumnHeader];
+        writer.WriteTable(headers, rows);
     }
+
+    /// <summary>Builds the row of a parameter in the parameters table.</summary>
+    /// <param name="parameter">The parameter.</param>
+    /// <param name="paramDoc">The parameter's <c>@param</c> entry, or <see langword="null"/>.</param>
+    /// <param name="hasDirection">Whether the table has a Direction column.</param>
+    /// <param name="layout">The layout, whose type renderer renders the type.</param>
+    /// <returns>The cells: name, type, the direction when the table has the column, and description.</returns>
+    private static string[] BuildParameterRow(CppParameter parameter, CppParamDoc? paramDoc, bool hasDirection, CppDocLayout layout)
+    {
+        var name = MarkdownEscaper.Escape(parameter.Name);
+        var type = layout.RenderType(parameter.TypeName);
+        var description = paramDoc?.Description ?? NoDescriptionPlaceholder;
+        return hasDirection ? [name, type, FormatDirection(paramDoc?.Direction), description] : [name, type, description];
+    }
+
+    /// <summary>Formats a parameter direction for the Direction column: <c>in</c>, <c>out</c>, <c>in, out</c>, or empty.</summary>
+    /// <param name="direction">The direction as clang reports it (<c>in,out</c>), or <see langword="null"/> when none is written.</param>
+    /// <returns>The cell text.</returns>
+    private static string FormatDirection(string? direction) =>
+        direction?.Replace(",", ", ", StringComparison.Ordinal) ?? string.Empty;
 
     /// <summary>
     ///     Writes the returns entry of a function that returns a value and is not a constructor: the
@@ -274,7 +299,8 @@ internal sealed partial class CppEmitter
     /// <returns>The Markdown of the reference.</returns>
     private static string FormatSeeAlso(string text)
     {
-        var names = ReadCppNameList(text);
+        // The doc text is escaped; a name is read from the text as written and shown as code
+        var names = ReadCppNameList(CppAst.ClangAstParser.UnescapeMarkdown(text));
         return names != null
             ? string.Join(", ", names.Select(MarkdownEscaper.CodeSpan))
             : text;

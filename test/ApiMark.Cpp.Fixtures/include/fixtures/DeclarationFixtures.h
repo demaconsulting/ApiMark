@@ -273,4 +273,27 @@ static inline int internal_answer() { return 42; }
 /// @return The answer.
 __attribute__((warn_unused_result)) int gnu_answer();
 
+/// @brief Copies values; a angle <T> and a < b && c > d.
+///
+/// Use `std::vector<int> &v` for *many* values.
+///
+/// # Not a heading
+///
+/// <h2>Raw</h2> heading tag.
+///
+/// @param[in] source The source.
+/// @param[out] target The target.
+/// @param[in,out] state The state.
+/// @code
+/// copy_values(a, b, c);
+/// @endcode
+/// Or in Python:
+/// @code{.py}
+/// copy_values(a, b, c)
+/// @endcode
+void copy_values(const int *source, int *target, int *state);
+
+/// @brief Draws with \link Specifiers the specifiers\endlink.
+void draw();
+
 } // namespace fixtures::declarations

@@ -137,11 +137,13 @@ supplies non-null values).
   the summary (or `NoDescriptionPlaceholder` when `layout.WritePlaceholder`), the details, each `Sections` entry as
   `> **Label:** text` (`> **Label**` when the text is empty) in source order, the deprecation note of a `deprecated`
   attribute (`BuildDeprecationNote`: `> **Deprecated:** message`, the message escaped, or `> **Deprecated**` without
-  one, from `layout.Deprecation`; left out when the comment has a `@deprecated` section, which says more), the `@code`
-  example
+  one, from `layout.Deprecation`; left out when the comment has a `@deprecated` section, which says more), each
+  `@code` example in source order
   (`WriteCodeBlock` with `ExampleLanguage`), the template parameters (`WriteTemplateParametersSection` with
   `layout.TemplateParams`), and for a `layout.Function` its parameters table (`Parameter`, `Type`, `Description`;
-  name escaped, type through `layout.RenderType`, `@param` text or the placeholder) and its returns (only when it
+  name escaped, type through `layout.RenderType`, `@param` text or the placeholder; with a `Direction` column
+  before the description, `in`, `out`, or `in, out`, only when a `@param` entry has a direction,
+  `BuildParameterRow`) and its returns (only when it
   is not a constructor and its simplified return type is not `void`: the `@return` text, else the rendered return
   type, which is rendered either way so a linking renderer tracks it), then the return values (value escaped),
   the exceptions (type through `layout.RenderType`), with the placeholder for an empty description, and the
@@ -163,7 +165,9 @@ supplies non-null values).
     and `operator,` therefore stay in their name. When the whole text reads as such names, each trimmed name is
     written through `MarkdownEscaper.CodeSpan`, joined by `, `; otherwise the text is the doc Markdown it is
     (`a < b`, `see f()`, `operator bool is used`). The reader is linear in the text length.
-  - Doc text is Markdown and written as it is; only code-derived text goes through `MarkdownEscaper`.
+  - Doc text is already escaped by the parser (outside code spans) and written as it is; code-derived text goes
+    through `MarkdownEscaper`. A see-also text is read as names after `ClangAstParser.UnescapeMarkdown`, so an
+    escaped `std::vector\<int\>` is still the name `std::vector<int>`.
 - **CppDocLayout** (internal record): `SectionHeadingLevel` and `RenderType` (positional), and the init
   properties `TemplateParams`, `Function`, `WritePlaceholder` (default `true`; `false` for a namespace), and
   `Deprecation` (the `DeprecationMessage` of the declaration, passed by every class, function, member, field, enum,
