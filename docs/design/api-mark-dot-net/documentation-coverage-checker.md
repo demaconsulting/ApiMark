@@ -68,6 +68,14 @@ shows the no-description placeholder there.
 `DotNetEmitter.IsDelegate` is `true`; the delegate type itself is still
 checked by `CheckType`.
 
+**Static constructors**: a static constructor written in source is a candidate
+member (`DotNetEmitter.IsSpecialNameNonConstructor` is `false` for it, see
+`DotNetEmitter.IsDeclaredStaticConstructor`), so it is checked like any other
+method and reported as `Type.static Type()`. It is always private, so only the
+`All` tier checks it, exactly the tier at which the emitters list it. The static
+constructor the compiler synthesizes for static field initializers (its type is
+`beforefieldinit`) has no source to document and is never checked.
+
 ### Key Methods
 
 **Check** (internal static): Scans `assembly` for types and members at or

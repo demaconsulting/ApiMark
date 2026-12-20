@@ -95,6 +95,11 @@ network dependency, or privileged configuration is needed.
   entry point are omitted at every visibility tier without an exclude pattern; when the entry point
   was the only global-namespace type, the global namespace section is omitted too, while user types
   are still documented.
+- A bare `<inheritdoc/>` on an override resolves to the nearest base class declaring the method, property, or event,
+  however far up the chain, and on an implementation of a member of a constructed generic base class or interface to
+  the open member.
+- A base member declared in an assembly loaded from a reference path's folder, but not configured itself, resolves
+  from the XML documentation beside the loaded file.
 
 ### Test Scenarios
 
@@ -584,3 +589,53 @@ internal ones, and the cref in the implementer's remarks links to `Implementer/I
 `SortedMembers`, `Zulu`, `alphaShape`; and every namespace in ordinal order, where a culture-aware comparison puts
 `alpha` first. Tested by `DotNetGenerator_ComputeRootNamespaces_MixedCaseUnderSwedishCulture_UsesOrdinalOrder` and
 `DotNetGenerator_Parse_MixedCaseNamesUnderSwedishCulture_ListsNamespacesAndTypesInOrdinalOrder`.
+
+**Override of a grand-base method inherits its documentation**: Arrange `DocChainLeaf : DocChainMiddle : DocChainRoot`,
+where only the root declares `Describe` and the leaf overrides it with a bare `<inheritdoc/>`. Expected: the leaf's
+`Describe` page shows the root's summary and returns text. Tested by
+`DotNetGenerator_Generate_OverrideOfGrandBaseMethod_InheritsDocumentation`.
+
+**Overrides of grand-base properties and events inherit their documentation**: Arrange the leaf's `Name` property and
+`Changed` event overrides, and the existing `InheritedAbstractLeaf.Name` override of an abstract property two levels
+up. Expected: each page shows the base member's summary. Tested by
+`DotNetGenerator_Generate_OverrideOfGrandBaseProperty_InheritsDocumentation`.
+
+**Override of a generic base method**: Arrange `DocStringAcceptor : DocGenericBase<string>` overriding
+`Accept(string)`. Expected: the summary of `DocGenericBase<T>.Accept(T)`. Tested by
+`DotNetGenerator_Generate_OverrideOfGenericBaseMethod_InheritsDocumentation`.
+
+**Implicit implementation of a generic interface**: Arrange `DocStringComparer : IDocComparer<string>` implementing
+`CompareItems(string, string)`. Expected: the summary of `IDocComparer<T>.CompareItems(T, T)`. Tested by
+`DotNetGenerator_Generate_ImplicitGenericInterfaceImplementation_InheritsDocumentation`.
+
+**Implementation of an interface inherited through another interface**: Arrange
+`DocHierarchyImplementation : IDocHierarchyDerived<string>`, where `IDocHierarchyDerived<T> : IDocHierarchyBase<T>`
+declares no members and the root declares the documented `HandleValue(T)`, `LatestValue`, and `ValueReceived`.
+Expected: each implementation's page shows the root interface member's summary. Tested by
+`DotNetGenerator_Generate_ImplementationOfInheritedGenericInterface_InheritsDocumentation`.
+
+**Interface search on unflattened metadata**: Arrange a synthetic type whose metadata lists only
+`IDocHierarchyDerived<string>`. Expected: `ResolveInterfaces` yields `IDocHierarchyDerived` and then
+`IDocHierarchyBase`, each with its parameter mapped to `System.String`. Tested by
+`DotNetGenerator_ResolveInterfaces_UnflattenedInterfaceHierarchy_ComposesSubstitutions`.
+
+**Interface search on flattened metadata**: Arrange the compiled `DocHierarchyImplementation`, whose metadata lists
+the root interface both directly and through the derived one. Expected: `ResolveInterfaces` yields each interface
+once. Tested by `DotNetGenerator_ResolveInterfaces_FlattenedInterfaceHierarchy_VisitsEachInterfaceOnce`.
+
+**Implicit implementation of an external generic interface**: Arrange `DocStringComparer`'s implementation of
+`IExternalGenericInterface<int>.Transform` with the external fixture as a reference path. Expected: the summary from
+the external fixture's XML documentation. Tested by
+`DotNetGenerator_Parse_ExternalGenericInterfaceImplementation_ResolvesWithReferencePaths`.
+
+**Declaring assembly loaded from a reference path's folder**: Arrange the global-namespace fixture DLL as the only
+reference path; the external fixture lies in the same folder but is not configured. Expected:
+`ExternalInheritDocClass.ExternalInterfaceMethod` shows the external interface member's summary, read from the XML
+beside the loaded external fixture. Tested by
+`DotNetGenerator_Parse_DeclaringAssemblyInReferencePathFolder_ResolvesFromLoadedAssemblyXml`.
+
+**Framework inheritdoc from the targeting pack** (environment check, not linked to a requirement): Arrange the
+targeting pack's `System.Runtime.dll` (with its XML beside it) of the running major version as the reference path;
+the test is skipped when no such pack exists. Expected: `DocChainLeaf.ToString` shows the summary of
+`Object.ToString` (reached through two base classes) and `DocStringComparer.Compare` that of
+`IComparer<T>.Compare`. Tested by `DotNetGenerator_Parse_FrameworkInheritDoc_ResolvesFromTargetingPackXml`.

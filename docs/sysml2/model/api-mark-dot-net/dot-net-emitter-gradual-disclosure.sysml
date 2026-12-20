@@ -15,4 +15,7 @@ package ApiMarkDotNet_DotNetEmitterGradualDisclosure {
 
     // Reads the Mono.Cecil definitions it renders into the gradual-disclosure pages
     dependency DotNetEmitterGradualDisclosure to OtsDependencies::MonoCecil;
+
+    // Allocates the overload, combined-member, and operator anchor ids of the pages it links to
+    dependency DotNetEmitterGradualDisclosure to ApiMarkCore_PageAnchorAllocator::PageAnchorAllocator;
 }

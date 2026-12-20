@@ -132,19 +132,6 @@ reviews:
       - docs/verification/api-mark-core/compact-heading-markdown-writer.md
       - src/ApiMark.Core/CompactHeadingMarkdownWriter.cs
       - test/ApiMark.Core.Tests/CompactHeadingMarkdownWriterTests.cs
-  - id: ApiMark-Core-MarkdownText
-    title: Review that ApiMark Core MarkdownText Implementation is Correct
-    context:
-      - docs/design/api-mark-core.md
-      - docs/reqstream/api-mark-core.yaml
-    paths:
-      - docs/reqstream/api-mark-core/markdown-text.yaml
-      - docs/design/api-mark-core/markdown-text.md
-      - docs/verification/api-mark-core/markdown-text.md
-      - src/ApiMark.Core/MarkdownText.cs
-      - src/ApiMark.Core/HeadingAnchorTable.cs
-      - test/ApiMark.Core.Tests/MarkdownTextTests.cs
-      - test/ApiMark.Core.Tests/HeadingAnchorTableTests.cs
   - id: ApiMark-Core-PageAnchorAllocator
     title: Review that ApiMark Core PageAnchorAllocator Implementation is Correct
     context:
@@ -358,6 +345,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetEmitterModifierAndConstraintTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterDeclarationFidelityTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterMemberListingTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterDocElementsTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
   - id: ApiMark-DotNet-DotNetEmitterGradualDisclosure
     title: Review that ApiMark DotNet DotNetEmitterGradualDisclosure Implementation is Correct
@@ -384,6 +372,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterExtensionBlockTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterMemberListingTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterDocElementsTests.cs
       - '!test/**/obj/**'
       - '!test/**/bin/**'
   - id: ApiMark-DotNet-DotNetEmitterSingleFile
@@ -400,6 +389,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetEmitterSingleFileTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterDeclarationFidelityTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterMemberListingTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterDocElementsTests.cs
       - test/ApiMark.DotNet.Tests/CultureScope.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterOverloadIndexTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs

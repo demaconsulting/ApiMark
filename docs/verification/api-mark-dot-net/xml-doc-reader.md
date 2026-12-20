@@ -156,6 +156,26 @@ checked operator methods those tests reference.
 - A `<see cref>` carrying an explicit display label that targets a constructor is never linked, even when the
   constructor's declaring type is a resolvable, emitted intra-assembly type — constructors are never linked regardless
   of whether the reference has an explicit label.
+- A heading line or a `---`/`===` underline under text in remarks, a summary, a parameter description, or example
+  prose gets a backslash and keeps its words; heading lines and angle brackets inside code are unchanged.
+- XML-escaped angle brackets in text and explicit `<see>` labels, and an ampersand that would start a character
+  reference, render literally (backslash-escaped); an ampersand that cannot start a reference is unchanged.
+- Several `<summary>` or `<remarks>` elements of one entry are all rendered in document order, empty ones left out:
+  as separate paragraphs in multi-line text and joined by a space in the single-line summary.
+- Several `<returns>`, `<value>`, or `<example>` elements of one entry are all rendered in document order, empty ones
+  left out: returns and value text as separate paragraphs, the raw example text joined by a blank line, and the
+  structured example parts of each element one after another; none when every element is empty.
+- A `<see>`/`<seealso>` with an `href` and no `cref`, and an `<a href>`, render as a Markdown link labeled with their
+  text (brackets escaped) or, without text, the escaped URL; spaces, parentheses, angle brackets, backslashes, and
+  pipes of the URL are percent-encoded.
+- A backslash in a link label (an `href` label or a linked explicit `<see cref>` label) cannot escape the link's
+  closing bracket or unescape a bracket: a trailing odd run of backslashes gets one more, a bracket after an even run
+  gets one, and the author's escapes and the angle-bracket escapes are not doubled; an unlinked label is unchanged.
+- `GetSeeAlso` returns the top-level `<seealso>` references in document order, rendered like inline references,
+  without empty ones, and resolved through `<inheritdoc/>`; `GetValue` returns the `<value>` text the same way.
+- The whitespace between two inline elements (code, references, emphasis) is kept as one space, or as a line break in
+  multi-line text when it holds one, also in documentation inherited from a referenced assembly; the indentation
+  between paragraphs, lists, and code blocks adds no blank line.
 
 ### Test Scenarios
 
@@ -987,3 +1007,141 @@ type-argument list. Tested by
 `XmlDocReader_GetSummary_ExtensionMemberCrefs_LabelsByStaticClassAndReceiver`,
 `XmlDocReader_GetSummary_UnresolvedExtensionMemberCref_DropsGroupingSegment`, and
 `XmlDocReader_GetSummary_UnresolvedGenericExtensionMemberCref_DeclaresBlockTypeParameters`.
+
+**Heading lines in remarks render as text**: Arrange remarks with `# Usage` and `## Process` lines between text
+lines. Expected: `Intro.\n\# Usage\nCall it.\n\## Process\nThen wait.`. Tested by
+`XmlDocReader_GetRemarks_HeadingLines_RenderAsText`.
+
+**Setext underlines in remarks render as text**: Arrange remarks with `Title` over `---` and `Other title` over
+`===`. Expected: both underlines get a backslash (`\---`, `\===`). Tested by
+`XmlDocReader_GetRemarks_SetextUnderline_RendersAsText`.
+
+**Single-line text that opens a heading**: Arrange a summary `# Starts like a heading.`, a parameter description
+`## Also like a heading.`, and an example whose prose `# Steps` precedes a code block. Expected: `\#` and `\##`
+openings, and the code part unchanged. Tested by `XmlDocReader_GetSummary_HeadingOpening_RendersAsText`.
+
+**XML-escaped angle brackets render literally**: Arrange the summary `Returns a List&lt;T&gt; when a &gt; b.`.
+Expected: `Returns a List\<T\> when a \> b.`. Tested by
+`XmlDocReader_GetSummary_XmlEscapedAngleBrackets_RenderLiterally`.
+
+**XML-escaped HTML heading renders as text**: Arrange remarks with `&lt;h2&gt;Raw&lt;/h2&gt;` and an XML
+`<h3>Element</h3>` element. Expected: `\<h2\>Raw\</h2\> and Element.`. Tested by
+`XmlDocReader_GetRemarks_EscapedHtmlHeading_RendersAsText`.
+
+**Character references render literally**: Arrange a summary with the texts `&amp;`, `&#35;`, `&#x23;`, `A & B`,
+`&&`, and `&nope`. Expected: the first three get a backslash before the ampersand; the others are unchanged.
+Tested by `XmlDocReader_GetSummary_EscapedCharacterReference_RendersLiterally`.
+
+**Explicit see labels render literally**: Arrange `<see cref="T:Foo.Baz">the List&lt;T&gt; wrapper</see>`.
+Expected: `the List\<T\> wrapper`. Tested by `XmlDocReader_GetSummary_SeeLabelWithAngleBrackets_RendersLiterally`.
+
+**Code is never escaped**: Arrange remarks with `<c>List&lt;T&gt; &amp;amp;</c>` and a multi-line `<code>` block
+holding `# comment`, `List&lt;int&gt;`, and `---`. Expected: `` `List<T> &amp;` `` and the fenced block with its
+lines unchanged. Tested by `XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged`.
+
+**Repeated summaries join on one line**: Arrange an entry with two `<summary>` elements (the second holding a
+`<c>` span) around a `<remarks>`. Expected: `GetSummary` returns ``First part. Second `part`.``. Tested by
+`XmlDocReader_GetSummary_RepeatedSummaries_JoinedInDocumentOrder`.
+
+**Repeated summaries are separate paragraphs**: Arrange an entry with two `<summary>` elements. Expected:
+`GetSummaryMarkdown` returns `First part.\n\nSecond part.`. Tested by
+`XmlDocReader_GetSummaryMarkdown_RepeatedSummaries_SeparateParagraphs`.
+
+**Repeated remarks are separate paragraphs**: Arrange an entry with a two-line `<remarks>`, a whitespace-only one,
+and a third. Expected: `First block.\nMore of the first block.\n\nThird block.`. Tested by
+`XmlDocReader_GetRemarks_RepeatedRemarks_SeparateParagraphs`.
+
+**An empty first summary does not hide a later one**: Arrange an entry with `<summary/>` then
+`<summary>Later.</summary>`, and an entry whose two summaries are empty. Expected: both summary accessors return
+`Later.` for the first entry and `null` for the second. Tested by
+`XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary`.
+
+**Repeated returns are separate paragraphs**: Arrange an entry with `<returns>First.</returns>`, a whitespace-only
+`<returns>`, and `<returns>Second <c>x</c>.</returns>`. Expected: ``First.\n\nSecond `x`.``. Tested by
+`XmlDocReader_GetReturns_RepeatedReturns_SeparateParagraphs`.
+
+**Repeated values are separate paragraphs**: Arrange a property with an empty `<value/>`, then `The count.` and
+`Never negative.`. Expected: `The count.\n\nNever negative.`. Tested by
+`XmlDocReader_GetValue_RepeatedValues_SeparateParagraphs`.
+
+**Repeated examples keep every part**: Arrange an entry with `<example>Call it once.</example>`, an empty
+`<example/>`, and `<example>Or twice: <code>Run(); Run();</code></example>`. Expected: the parts `Call it once.`
+(prose), `Or twice:` (prose), and `Run(); Run();` (code), and the raw example text
+`Call it once.\n\nOr twice: Run(); Run();`. Tested by
+`XmlDocReader_GetExampleParts_RepeatedExamples_AllPartsInDocumentOrder`.
+
+**All repeated elements empty**: Arrange an entry whose two `<returns>`, two `<value>`, and two `<example>` elements
+are empty or whitespace-only. Expected: `null` returns, value, and example text, and no example parts. Tested by
+`XmlDocReader_GetReturns_AllRepeatedElementsEmpty_ReturnsNull`.
+
+**A see href becomes a Markdown link**: Arrange a summary with `<see href="https://example.com/guide">the guide</see>`
+and a `<see>` holding both a `cref` and an `href` with the text `Baz`. Expected:
+`Read [the guide](https://example.com/guide) or Baz.` (the `cref` wins). Tested by
+`XmlDocReader_GetSummary_SeeHref_RendersMarkdownLink`.
+
+**A see href without text is labeled with its URL**: Arrange `<see href="https://example.com/a(b) c"/>` and
+`<see href="https://example.com/x|y\z?q=&lt;1&gt;"/>`. Expected: the URL as the label, escaped as a name
+(`\\`, `\<`, `\>`), and a destination with the space, parentheses, pipe, backslash, and angle brackets
+percent-encoded (`a%28b%29%20c`, `x%7Cy%5Cz?q=%3C1%3E`). Tested by
+`XmlDocReader_GetSummary_SeeHrefWithoutText_UsesUrlAsLabel`.
+
+**Brackets in a link label are escaped**: Arrange `<see href="https://example.com">[docs]</see>`. Expected:
+`[\[docs\]](https://example.com)`. Tested by `XmlDocReader_GetSummary_SeeHrefTextWithBrackets_EscapesBrackets`.
+
+**An HTML anchor becomes a Markdown link**: Arrange `<a href="https://example.com/run">the run guide</a>` and
+`<a name="x">plain</a>`. Expected: `[the run guide](https://example.com/run)` and `plain`. Tested by
+`XmlDocReader_GetSummary_HtmlAnchor_RendersMarkdownLink`.
+
+**See-also references in document order**: Arrange an entry whose summary holds an inline `<seealso>` and which has
+the top-level elements `<seealso cref="T:Foo.Baz"/>`, `<seealso href="https://example.com/docs">Online docs</seealso>`,
+an empty `<seealso/>`, and `<seealso href="https://example.com/raw"/>`. Expected: `` `Baz` ``,
+`[Online docs](https://example.com/docs)`, and `[https://example.com/raw](https://example.com/raw)`, without the
+inline or the empty one. Tested by `XmlDocReader_GetSeeAlso_CrefAndHref_ReturnsReferencesInOrder`.
+
+**No see-also references**: Arrange an entry without `<seealso>`. Expected: an empty list for it and for an unknown
+member. Tested by `XmlDocReader_GetSeeAlso_NoSeeAlso_ReturnsEmpty`.
+
+**See-also references through inheritdoc**: Arrange a member with a bare `<inheritdoc/>` whose chain names a base
+member with `<seealso href="https://example.com/run">Run guide</seealso>`. Expected:
+`[Run guide](https://example.com/run)`. Tested by `XmlDocReader_GetSeeAlso_InheritDoc_ReturnsInherited`.
+
+**Value text**: Arrange a property with `<value>The number of <c>items</c>.</value>` and one without `<value>`.
+Expected: ``The number of `items`.`` and `null`. Tested by `XmlDocReader_GetValue_MemberWithValue_ReturnsText`.
+
+**Value text through inheritdoc**: Arrange a property with a bare `<inheritdoc/>` whose chain names a base property
+with `<value>The base count.</value>`. Expected: `The base count.`. Tested by
+`XmlDocReader_GetValue_InheritDoc_ReturnsInherited`.
+
+**Space between inline elements**: Arrange a summary with `<c>a</c> <c>b</c>`, two adjacent `<see>` references
+(`langword` and `cref`) separated by a space, and a `<paramref>` and `<b>` separated by three spaces. Expected:
+`` `a` `b` and `null` `Baz` or `x` **y**. `` with one space between each pair. Tested by
+`XmlDocReader_GetSummary_SpaceBetweenInlineElements_KeepsSpace`.
+
+**Line break between inline elements**: Arrange remarks and a parameter description holding `<c>a</c>` and `<c>b</c>`
+on separate lines. Expected: remarks `` `a`\n`b` `` and the description `` `a` `b` ``. Tested by
+`XmlDocReader_GetRemarks_LineBreakBetweenInlineElements_KeepsLineBreak`.
+
+**Indentation between blocks adds no blank line**: Arrange indented remarks with two `<para>` elements, a bullet
+list, a multi-line `<code>` block, and a final `<para>`. Expected:
+``First.\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.``. Tested by
+`XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine`.
+
+**Space kept in inherited external documentation**: Arrange a member with a bare `<inheritdoc/>` whose base member is
+documented in a referenced assembly's XML file as `Runs <c>a</c> <c>b</c>.`, read through an
+`ExternalXmlDocResolver`. Expected: ``Runs `a` `b`.``. Tested by
+`XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace`.
+
+**Link label ending in a backslash**: Arrange `<see href="https://example.com/u">a\</see>`,
+`<a href="https://example.com/d">C:\dir\</a>`, and a top-level `<seealso href="https://example.com/p">path\</seealso>`.
+Expected: `[a\\](https://example.com/u)`, `[C:\dir\\](https://example.com/d)`, and the see-also reference
+`[path\\](https://example.com/p)`. Tested by `XmlDocReader_GetSummary_HrefLabelEndingInBackslash_KeepsLinkValid`.
+
+**Backslash before a bracket in a link label**: Arrange the labels `x\\]y` and `\[a\] &lt;b&gt; c\\`. Expected:
+`[x\\\]y](https://example.com/a)` (the even run gets one more backslash before the bracket) and
+`[\[a\] \<b\> c\\](https://example.com/b)` (escaped brackets, angle-bracket escapes, and the even trailing run kept as
+they are). Tested by `XmlDocReader_GetSummary_HrefLabelBackslashBeforeBracket_EscapesBracketOnce`.
+
+**Linked cref label ending in a backslash**: Arrange `<see cref="T:ApiMark.DotNet.Fixtures.SampleClass">the [sample]
+class\</see>` read with a link context that emits the type, and without one. Expected:
+`[the \[sample\] class\\](SampleClass.md)` when linked and `the [sample] class\` when not. Tested by
+`XmlDocReader_GetSummary_LinkedCrefLabelEndingInBackslash_KeepsLinkValid`.

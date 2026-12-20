@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ApiMark.Core;
@@ -16,6 +17,25 @@ namespace ApiMark.DotNet;
 /// </remarks>
 public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapable
 {
+    /// <summary>
+    ///     Deepest base-type chain walked when looking for the base member an override replaces; real
+    ///     hierarchies are far shallower, so the limit only guards against malformed metadata.
+    /// </summary>
+    private const int MaxBaseTypeDepth = 256;
+
+    /// <summary>
+    ///     A substitution that leaves every generic parameter unchanged, used for the member whose base
+    ///     member is being looked for (its types are already in its own type's frame).
+    /// </summary>
+    private static readonly Func<GenericParameter, string?> NoSubstitution = _ => null;
+
+    /// <summary>
+    ///     The assembly that declares an inheritance target: its simple name, and the file Mono.Cecil
+    ///     loaded it from when the target was resolved (<see langword="null"/> otherwise).
+    /// </summary>
+    /// <param name="Name">The declaring assembly's simple name, or <see langword="null"/> when unknown.</param>
+    /// <param name="FilePath">The full path of the loaded assembly file, or <see langword="null"/> when unknown.</param>
+    private readonly record struct DeclaringAssembly(string? Name, string? FilePath);
     /// <summary>Configuration controlling which assembly, XML doc, and visibility filter to use.</summary>
     private readonly DotNetGeneratorOptions _options;
 
@@ -181,12 +201,16 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                 // Wrap TryGetMember in a closure (rather than using the method group directly)
                 // so each lookup can pass the target's precomputed declaring-assembly hint —
                 // when present, the resolver tries that one reference path first instead of
-                // scanning every configured reference assembly's XML documentation.
+                // scanning every configured reference assembly's XML documentation — and the file
+                // Mono.Cecil actually loaded the declaring assembly from, whose sibling XML is
+                // probed next (a framework assembly found beside a configured reference path)
                 Func<string, XElement?>? externalMemberLookup = externalXmlDocResolver != null
-                    ? memberId => externalXmlDocResolver.TryGetMember(
-                        memberId,
-                        assemblyHints.GetValueOrDefault(memberId))
-                    : null;
+                    ? memberId =>
+                    {
+                        var declaring = assemblyHints.GetValueOrDefault(memberId);
+                        return externalXmlDocResolver.TryGetMember(memberId, declaring.Name, declaring.FilePath);
+                    }
+                : null;
 
                 // Index the assembly's types and members by XML-doc ID once, and share the index
                 // with both the XML doc reader (so every cref label to a method of this assembly
@@ -599,8 +623,8 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
 
     /// <summary>
     ///     Builds a <see cref="NamespaceDescription"/> for a namespace from its NamespaceDoc
-    ///     carrier types, selecting the first non-empty summary, remarks, and example parts
-    ///     across the carriers.
+    ///     carrier types, selecting the first non-empty summary, remarks, example parts, and
+    ///     <c>&lt;seealso&gt;</c> references across the carriers.
     /// </summary>
     /// <remarks>
     ///     Preserves the historical "first non-empty summary wins" behavior and extends the
@@ -629,7 +653,10 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
         var exampleMemberId = memberIds
             .FirstOrDefault(id => xmlDocs.GetExampleParts(id).Count > 0);
 
-        return new NamespaceDescription(summaryMemberId, remarksMemberId, exampleMemberId);
+        var seeAlsoMemberId = memberIds
+            .FirstOrDefault(id => xmlDocs.GetSeeAlso(id).Count > 0);
+
+        return new NamespaceDescription(summaryMemberId, remarksMemberId, exampleMemberId, seeAlsoMemberId);
     }
 
     /// <summary>
@@ -668,10 +695,10 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     only the specific configured reference path expected to contain a given target, instead
     ///     of scanning every configured reference assembly's XML documentation on a miss.
     /// </returns>
-    private static (IReadOnlyDictionary<string, IReadOnlyList<string>> Chain, IReadOnlyDictionary<string, string> AssemblyHints) BuildInheritanceChain(AssemblyDefinition assembly)
+    private static (IReadOnlyDictionary<string, IReadOnlyList<string>> Chain, IReadOnlyDictionary<string, DeclaringAssembly> AssemblyHints) BuildInheritanceChain(AssemblyDefinition assembly)
     {
         var chain = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        var assemblyHints = new Dictionary<string, string>(StringComparer.Ordinal);
+        var assemblyHints = new Dictionary<string, DeclaringAssembly>(StringComparer.Ordinal);
         var visitedTypes = new HashSet<TypeDefinition>();
 
         // Phase 1: populate every primary-assembly type's own member entries authoritatively
@@ -726,7 +753,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     private static void AddTypeMemberEntries(
         TypeDefinition type,
         Dictionary<string, List<string>> chain,
-        Dictionary<string, string> assemblyHints,
+        Dictionary<string, DeclaringAssembly> assemblyHints,
         bool authoritative)
     {
         // Methods (excluding constructors, static members, and compiler-generated accessors)
@@ -804,7 +831,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     private static void RecurseBaseTypeInheritanceEntries(
         TypeDefinition type,
         Dictionary<string, List<string>> chain,
-        Dictionary<string, string> assemblyHints,
+        Dictionary<string, DeclaringAssembly> assemblyHints,
         HashSet<TypeDefinition> visitedTypes)
     {
         // Recurse into the resolved base type and interfaces, even when they are defined in an
@@ -876,9 +903,9 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     /// </summary>
     /// <param name="method">The method to inspect.</param>
     /// <param name="type">The declaring type.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
     /// <returns>Ordered list of base member IDs; empty when the method does not override anything.</returns>
-    private static List<string> CollectMethodInheritanceTargets(MethodDefinition method, TypeDefinition type, Dictionary<string, string> assemblyHints)
+    private static List<string> CollectMethodInheritanceTargets(MethodDefinition method, TypeDefinition type, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
         var targets = new List<string>();
 
@@ -892,7 +919,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
             }
 
             targets.Add(targetId);
-            TryAddAssemblyHint(assemblyHints, targetId, GetAssemblyNameFromScope(overrideRef.DeclaringType.Scope));
+            TryAddAssemblyHint(assemblyHints, targetId, DescribeDeclaringAssembly(overrideRef.DeclaringType));
         }
 
         AddBaseClassVirtualOverride(method, type, targets, assemblyHints);
@@ -902,8 +929,8 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     }
 
     /// <summary>
-    ///     Records <paramref name="assemblyName"/> as the declaring-assembly hint for
-    ///     <paramref name="targetId"/> when both are non-null/non-empty and no hint has been
+    ///     Records <paramref name="declaring"/> as the declaring-assembly hint for
+    ///     <paramref name="targetId"/> when it names an assembly or a file and no hint has been
     ///     recorded for <paramref name="targetId"/> yet.
     /// </summary>
     /// <remarks>
@@ -911,58 +938,96 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     assembly identity, so in the extremely rare case where two distinct external assemblies
     ///     both declare a member whose ID is byte-identical to <paramref name="targetId"/> (e.g.
     ///     two unrelated NuGet packages that happen to define the same namespace, type name, and
-    ///     member signature), only the first-seen assembly's name is retained as the hint here —
+    ///     member signature), only the first-seen assembly is retained as the hint here —
     ///     a later call site whose real target is actually declared in the other assembly would be
     ///     given the wrong hint. This is deliberately tolerated rather than tracked per call site
-    ///     because <see cref="ExternalXmlDocResolver.TryGetMember(string, string?)"/> treats the
+    ///     because <see cref="ExternalXmlDocResolver.TryGetMember(string, string?, string?)"/> treats the
     ///     hint purely as a fast-path probe with a full-scan fallback, so a wrong hint only
     ///     produces a wrong result if the wrongly-hinted assembly's XML documentation coincidentally
     ///     also defines a member with the identical ID — a second, independent collision on top of
     ///     the first.
     /// </remarks>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to update.</param>
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to update.</param>
     /// <param name="targetId">The candidate target member ID.</param>
-    /// <param name="assemblyName">The declaring assembly's simple name, or <c>null</c> when unknown.</param>
-    private static void TryAddAssemblyHint(Dictionary<string, string> assemblyHints, string targetId, string? assemblyName)
+    /// <param name="declaring">The declaring assembly's simple name and loaded file, either possibly unknown.</param>
+    private static void TryAddAssemblyHint(Dictionary<string, DeclaringAssembly> assemblyHints, string targetId, DeclaringAssembly declaring)
     {
-        if (!string.IsNullOrEmpty(assemblyName))
+        if (!string.IsNullOrEmpty(declaring.Name) || !string.IsNullOrEmpty(declaring.FilePath))
         {
-            assemblyHints.TryAdd(targetId, assemblyName);
+            assemblyHints.TryAdd(targetId, declaring);
         }
     }
 
     /// <summary>
-    ///     Inserts the base-class virtual method ID at the front of <paramref name="targets"/> when
-    ///     <paramref name="method"/> occupies a slot from a base-class virtual member.
+    ///     Describes the assembly that declares a resolved member: its simple name and the file its
+    ///     module was read from.
     /// </summary>
+    /// <param name="member">The resolved member definition.</param>
+    /// <returns>The declaring assembly; a part is <see langword="null"/> when unknown.</returns>
+    private static DeclaringAssembly DescribeDeclaringAssembly(IMemberDefinition member)
+    {
+        var module = member.DeclaringType?.Module;
+        var fileName = module?.FileName;
+        return new DeclaringAssembly(module?.Assembly?.Name?.Name, string.IsNullOrEmpty(fileName) ? null : fileName);
+    }
+
+    /// <summary>
+    ///     Describes the assembly that declares the type an override reference names: the simple name
+    ///     from the reference's scope, and the loaded file when the type resolves.
+    /// </summary>
+    /// <param name="declaringType">The declaring type of an override reference.</param>
+    /// <returns>The declaring assembly; a part is <see langword="null"/> when unknown.</returns>
+    private static DeclaringAssembly DescribeDeclaringAssembly(TypeReference declaringType)
+    {
+        string? filePath = null;
+        try
+        {
+            var fileName = declaringType.Resolve()?.Module?.FileName;
+            filePath = string.IsNullOrEmpty(fileName) ? null : fileName;
+        }
+        catch (AssemblyResolutionException)
+        {
+            // The declaring assembly could not be loaded — only its name from the scope is known
+        }
+
+        return new DeclaringAssembly(GetAssemblyNameFromScope(declaringType.Scope), filePath);
+    }
+
+    /// <summary>
+    ///     Inserts the base-class virtual method ID at the front of <paramref name="targets"/> when
+    ///     <paramref name="method"/> overrides a virtual method of a base class.
+    /// </summary>
+    /// <remarks>
+    ///     The whole resolvable base-class chain is searched, nearest first (see
+    ///     <see cref="FindInBaseChain{T}"/>), so an override of a member that the immediate base class
+    ///     only inherits (<c>Derived.ToString</c> when <c>Base</c> does not override <c>Object.ToString</c>)
+    ///     still names its target. A base class reached through a constructed generic type
+    ///     (<c>Base&lt;string&gt;</c>) is compared with its type arguments substituted.
+    /// </remarks>
     /// <param name="method">The method to inspect.</param>
     /// <param name="type">The declaring type.</param>
     /// <param name="targets">The target list to update.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
-    private static void AddBaseClassVirtualOverride(MethodDefinition method, TypeDefinition type, List<string> targets, Dictionary<string, string> assemblyHints)
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddBaseClassVirtualOverride(MethodDefinition method, TypeDefinition type, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
-        if (!method.IsVirtual || method.IsNewSlot || type.BaseType == null)
+        if (!method.IsVirtual || method.IsNewSlot)
         {
             return;
         }
 
-        try
+        var baseMethod = FindInBaseChain(type, (baseType, substitution) =>
+            FindMatchingMethodDefinition(baseType, method, substitution, requireVirtual: true));
+        if (baseMethod == null)
         {
-            var baseTypeDef = type.BaseType.Resolve();
-            var baseMethod = baseTypeDef != null ? FindMatchingMethodDefinition(baseTypeDef, method) : null;
-            if (baseMethod != null)
-            {
-                // Base class override takes priority — insert at front
-                var targetId = DotNetEmitter.BuildMethodId(baseMethod);
-                targets.Insert(0, targetId);
-                TryAddAssemblyHint(assemblyHints, targetId, baseMethod.Module.Assembly?.Name?.Name);
-            }
+            return;
         }
-        catch (AssemblyResolutionException)
+
+        // Base class override takes priority — insert at front
+        var targetId = DotNetEmitter.BuildMethodId(baseMethod);
+        if (!targets.Contains(targetId, StringComparer.Ordinal))
         {
-            // Base type could not be resolved even with configured reference-path search
-            // directories (e.g., an unrestored or genuinely missing dependency) — skip
-            // base-class override mapping defensively
+            targets.Insert(0, targetId);
+            TryAddAssemblyHint(assemblyHints, targetId, DescribeDeclaringAssembly(baseMethod));
         }
     }
 
@@ -970,57 +1035,52 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     Appends implicit interface method implementation IDs to <paramref name="targets"/> where
     ///     <paramref name="method"/>'s name and signature match an interface member.
     /// </summary>
+    /// <remarks>
+    ///     The interface member's parameter types are compared with the type arguments of the
+    ///     implemented interface substituted, so <c>Compare(string, string)</c> implements
+    ///     <c>IComparer&lt;string&gt;.Compare(T, T)</c>; the target is the open member's ID
+    ///     (<c>M:System.Collections.Generic.IComparer`1.Compare(`0,`0)</c>).
+    /// </remarks>
     /// <param name="method">The method to inspect.</param>
     /// <param name="type">The declaring type.</param>
     /// <param name="targets">The target list to update.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
-    private static void AddInterfaceMethodImplementations(MethodDefinition method, TypeDefinition type, List<string> targets, Dictionary<string, string> assemblyHints)
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddInterfaceMethodImplementations(MethodDefinition method, TypeDefinition type, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
-        foreach (var iface in type.Interfaces)
+        foreach (var (ifaceType, substitution) in ResolveInterfaces(type))
         {
-            try
+            var ifaceMethod = FindMatchingMethodDefinition(ifaceType, method, substitution, requireVirtual: false);
+            if (ifaceMethod == null)
             {
-                var ifaceType = iface.InterfaceType.Resolve();
-                if (ifaceType == null)
-                {
-                    continue;
-                }
-
-                var ifaceMethod = FindMatchingMethodDefinition(ifaceType, method);
-                if (ifaceMethod != null)
-                {
-                    var ifaceId = DotNetEmitter.BuildMethodId(ifaceMethod);
-                    if (!targets.Contains(ifaceId, StringComparer.Ordinal))
-                    {
-                        targets.Add(ifaceId);
-                        TryAddAssemblyHint(assemblyHints, ifaceId, ifaceMethod.Module.Assembly?.Name?.Name);
-                    }
-                }
+                continue;
             }
-            catch (AssemblyResolutionException)
+
+            var ifaceId = DotNetEmitter.BuildMethodId(ifaceMethod);
+            if (!targets.Contains(ifaceId, StringComparer.Ordinal))
             {
-                // Interface could not be resolved even with configured reference-path search
-                // directories (e.g., an unrestored or genuinely missing dependency) — skip
-                // defensively
+                targets.Add(ifaceId);
+                TryAddAssemblyHint(assemblyHints, ifaceId, DescribeDeclaringAssembly(ifaceMethod));
             }
         }
     }
 
     /// <summary>
-    ///     Collects base property IDs for <paramref name="property"/>, including explicit
-    ///     accessor overrides and implicit interface property implementations.
+    ///     Collects base property IDs for <paramref name="property"/>, including an overridden
+    ///     base-class property, explicit accessor overrides, and implicit interface property
+    ///     implementations.
     /// </summary>
     /// <param name="property">The property to inspect.</param>
     /// <param name="type">The declaring type.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
     /// <returns>Ordered list of base property IDs; empty when the property does not override anything.</returns>
-    private static List<string> CollectPropertyInheritanceTargets(PropertyDefinition property, TypeDefinition type, Dictionary<string, string> assemblyHints)
+    private static List<string> CollectPropertyInheritanceTargets(PropertyDefinition property, TypeDefinition type, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
         var targets = new List<string>();
 
         // Explicit accessor overrides map back to the owning interface property
         AddPropertyAccessorOverrides(property.GetMethod, "get_", targets, assemblyHints);
         AddPropertyAccessorOverrides(property.SetMethod, "set_", targets, assemblyHints);
+        AddBaseClassPropertyOverride(property, type, targets, assemblyHints);
         AddInterfacePropertyImplementation(property, type, targets, assemblyHints);
 
         return targets;
@@ -1033,8 +1093,8 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     /// <param name="accessor">The property accessor method, or <c>null</c> when absent.</param>
     /// <param name="prefix">The accessor prefix ("get_" or "set_") used to map back to a property ID.</param>
     /// <param name="targets">The target list to update.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
-    private static void AddPropertyAccessorOverrides(MethodDefinition? accessor, string prefix, List<string> targets, Dictionary<string, string> assemblyHints)
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddPropertyAccessorOverrides(MethodDefinition? accessor, string prefix, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
         if (accessor == null)
         {
@@ -1050,7 +1110,45 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
             }
 
             targets.Add(propId);
-            TryAddAssemblyHint(assemblyHints, propId, GetAssemblyNameFromScope(overrideRef.DeclaringType.Scope));
+            TryAddAssemblyHint(assemblyHints, propId, DescribeDeclaringAssembly(overrideRef.DeclaringType));
+        }
+    }
+
+    /// <summary>
+    ///     Inserts the ID of the base-class property that <paramref name="property"/> overrides at the
+    ///     front of <paramref name="targets"/>.
+    /// </summary>
+    /// <remarks>
+    ///     A property overrides when an accessor is virtual without a new slot; the nearest base class
+    ///     (see <see cref="FindInBaseChain{T}"/>) declaring a virtual property of the same name and index
+    ///     parameter types is its target. The property type is not compared, because a get-only
+    ///     override may return a more derived type (C# 9 covariant returns).
+    /// </remarks>
+    /// <param name="property">The property to inspect.</param>
+    /// <param name="type">The declaring type.</param>
+    /// <param name="targets">The target list to update.</param>
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddBaseClassPropertyOverride(PropertyDefinition property, TypeDefinition type, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
+    {
+        if (!IsOverridingAccessor(property.GetMethod ?? property.SetMethod))
+        {
+            return;
+        }
+
+        var baseProperty = FindInBaseChain(type, (baseType, substitution) => baseType.Properties.FirstOrDefault(p =>
+            string.Equals(p.Name, property.Name, StringComparison.Ordinal) &&
+            (p.GetMethod ?? p.SetMethod) is { IsVirtual: true } &&
+            ParameterTypesMatch(p.Parameters, property.Parameters, substitution)));
+        if (baseProperty == null)
+        {
+            return;
+        }
+
+        var basePropertyId = DotNetEmitter.BuildMemberId(baseProperty);
+        if (!targets.Contains(basePropertyId, StringComparer.Ordinal))
+        {
+            targets.Insert(0, basePropertyId);
+            TryAddAssemblyHint(assemblyHints, basePropertyId, DescribeDeclaringAssembly(baseProperty));
         }
     }
 
@@ -1058,66 +1156,56 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     Appends the implicit interface property implementation ID to <paramref name="targets"/> where
     ///     <paramref name="property"/>'s name, type, and index parameter types match an interface property.
     /// </summary>
+    /// <remarks>
+    ///     The interface property's types are compared with the implemented interface's type arguments
+    ///     substituted, as for methods (see <see cref="AddInterfaceMethodImplementations"/>).
+    /// </remarks>
     /// <param name="property">The property to inspect.</param>
     /// <param name="type">The declaring type.</param>
     /// <param name="targets">The target list to update.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
-    private static void AddInterfacePropertyImplementation(PropertyDefinition property, TypeDefinition type, List<string> targets, Dictionary<string, string> assemblyHints)
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddInterfacePropertyImplementation(PropertyDefinition property, TypeDefinition type, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
-        foreach (var iface in type.Interfaces)
+        foreach (var (ifaceType, substitution) in ResolveInterfaces(type))
         {
-            try
+            var ifaceProp = ifaceType.Properties.FirstOrDefault(p =>
+                string.Equals(p.Name, property.Name, StringComparison.Ordinal) &&
+                string.Equals(
+                    GetComparableTypeName(p.PropertyType, substitution),
+                    GetComparableTypeName(property.PropertyType, NoSubstitution),
+                    StringComparison.Ordinal) &&
+                ParameterTypesMatch(p.Parameters, property.Parameters, substitution));
+            if (ifaceProp == null)
             {
-                var ifaceType = iface.InterfaceType.Resolve();
-                if (ifaceType == null)
-                {
-                    continue;
-                }
-
-                var ifaceProp = ifaceType.Properties.FirstOrDefault(p =>
-                    string.Equals(p.Name, property.Name, StringComparison.Ordinal) &&
-                    string.Equals(
-                        p.PropertyType.FullName,
-                        property.PropertyType.FullName,
-                        StringComparison.Ordinal) &&
-                    p.Parameters.Select(q => q.ParameterType.FullName)
-                        .SequenceEqual(property.Parameters.Select(q => q.ParameterType.FullName), StringComparer.Ordinal));
-
-                if (ifaceProp != null)
-                {
-                    // The shared ID builder keeps an indexer's parameter list (P:Iface.Item(System.Int32))
-                    var ifacePropId = DotNetEmitter.BuildMemberId(ifaceProp);
-                    if (!targets.Contains(ifacePropId, StringComparer.Ordinal))
-                    {
-                        targets.Add(ifacePropId);
-                        TryAddAssemblyHint(assemblyHints, ifacePropId, ifaceProp.Module.Assembly?.Name?.Name);
-                    }
-                }
+                continue;
             }
-            catch (AssemblyResolutionException)
+
+            // The shared ID builder keeps an indexer's parameter list (P:Iface.Item(System.Int32))
+            var ifacePropId = DotNetEmitter.BuildMemberId(ifaceProp);
+            if (!targets.Contains(ifacePropId, StringComparer.Ordinal))
             {
-                // Interface could not be resolved even with configured reference-path search
-                // directories (e.g., an unrestored or genuinely missing dependency) — skip
-                // defensively
+                targets.Add(ifacePropId);
+                TryAddAssemblyHint(assemblyHints, ifacePropId, DescribeDeclaringAssembly(ifaceProp));
             }
         }
     }
 
     /// <summary>
-    ///     Collects base event IDs for <paramref name="ev"/>, including explicit accessor overrides
-    ///     and implicit interface event implementations.
+    ///     Collects base event IDs for <paramref name="ev"/>, including an overridden base-class event,
+    ///     explicit accessor overrides, and implicit interface event implementations.
     /// </summary>
     /// <param name="ev">The event to inspect.</param>
     /// <param name="type">The declaring type.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
     /// <returns>Ordered list of base event IDs; empty when the event does not override anything.</returns>
-    private static List<string> CollectEventInheritanceTargets(EventDefinition ev, TypeDefinition type, Dictionary<string, string> assemblyHints)
+    private static List<string> CollectEventInheritanceTargets(EventDefinition ev, TypeDefinition type, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
         var targets = new List<string>();
 
         // Explicit accessor overrides map back to the owning interface event
         AddEventAccessorOverrides(ev.AddMethod, "add_", targets, assemblyHints);
         AddEventAccessorOverrides(ev.RemoveMethod, "remove_", targets, assemblyHints);
+        AddBaseClassEventOverride(ev, type, targets, assemblyHints);
         AddInterfaceEventImplementation(ev, type, targets, assemblyHints);
 
         return targets;
@@ -1130,8 +1218,8 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     /// <param name="accessor">The event accessor method, or <c>null</c> when absent.</param>
     /// <param name="prefix">The accessor prefix ("add_" or "remove_") used to map back to an event ID.</param>
     /// <param name="targets">The target list to update.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
-    private static void AddEventAccessorOverrides(MethodDefinition? accessor, string prefix, List<string> targets, Dictionary<string, string> assemblyHints)
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddEventAccessorOverrides(MethodDefinition? accessor, string prefix, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
         if (accessor == null)
         {
@@ -1147,7 +1235,39 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
             }
 
             targets.Add(evId);
-            TryAddAssemblyHint(assemblyHints, evId, GetAssemblyNameFromScope(overrideRef.DeclaringType.Scope));
+            TryAddAssemblyHint(assemblyHints, evId, DescribeDeclaringAssembly(overrideRef.DeclaringType));
+        }
+    }
+
+    /// <summary>
+    ///     Inserts the ID of the base-class event that <paramref name="ev"/> overrides at the front of
+    ///     <paramref name="targets"/>: the nearest base class (see <see cref="FindInBaseChain{T}"/>)
+    ///     declaring a virtual event of the same name.
+    /// </summary>
+    /// <param name="ev">The event to inspect.</param>
+    /// <param name="type">The declaring type.</param>
+    /// <param name="targets">The target list to update.</param>
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddBaseClassEventOverride(EventDefinition ev, TypeDefinition type, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
+    {
+        if (!IsOverridingAccessor(ev.AddMethod ?? ev.RemoveMethod))
+        {
+            return;
+        }
+
+        var baseEvent = FindInBaseChain(type, (baseType, _) => baseType.Events.FirstOrDefault(e =>
+            string.Equals(e.Name, ev.Name, StringComparison.Ordinal) &&
+            (e.AddMethod ?? e.RemoveMethod) is { IsVirtual: true }));
+        if (baseEvent == null)
+        {
+            return;
+        }
+
+        var baseEventId = DotNetEmitter.BuildMemberId(baseEvent);
+        if (!targets.Contains(baseEventId, StringComparer.Ordinal))
+        {
+            targets.Insert(0, baseEventId);
+            TryAddAssemblyHint(assemblyHints, baseEventId, DescribeDeclaringAssembly(baseEvent));
         }
     }
 
@@ -1155,71 +1275,276 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     Appends the implicit interface event implementation ID to <paramref name="targets"/> where
     ///     <paramref name="ev"/>'s name and type match an interface event.
     /// </summary>
+    /// <remarks>
+    ///     The interface event's type is compared with the implemented interface's type arguments
+    ///     substituted, as for methods (see <see cref="AddInterfaceMethodImplementations"/>).
+    /// </remarks>
     /// <param name="ev">The event to inspect.</param>
     /// <param name="type">The declaring type.</param>
     /// <param name="targets">The target list to update.</param>
-    /// <param name="assemblyHints">The declaring-assembly-name hint dictionary to populate.</param>
-    private static void AddInterfaceEventImplementation(EventDefinition ev, TypeDefinition type, List<string> targets, Dictionary<string, string> assemblyHints)
+    /// <param name="assemblyHints">The declaring-assembly hint dictionary to populate.</param>
+    private static void AddInterfaceEventImplementation(EventDefinition ev, TypeDefinition type, List<string> targets, Dictionary<string, DeclaringAssembly> assemblyHints)
     {
-        foreach (var iface in type.Interfaces)
+        foreach (var (ifaceType, substitution) in ResolveInterfaces(type))
         {
-            try
+            var ifaceEvent = ifaceType.Events.FirstOrDefault(e =>
+                string.Equals(e.Name, ev.Name, StringComparison.Ordinal) &&
+                string.Equals(
+                    GetComparableTypeName(e.EventType, substitution),
+                    GetComparableTypeName(ev.EventType, NoSubstitution),
+                    StringComparison.Ordinal));
+            if (ifaceEvent == null)
             {
-                var ifaceType = iface.InterfaceType.Resolve();
-                if (ifaceType == null)
-                {
-                    continue;
-                }
-
-                var ifaceEvent = ifaceType.Events.FirstOrDefault(e =>
-                    string.Equals(e.Name, ev.Name, StringComparison.Ordinal) &&
-                    string.Equals(
-                        e.EventType.FullName,
-                        ev.EventType.FullName,
-                        StringComparison.Ordinal));
-
-                if (ifaceEvent != null)
-                {
-                    var ifaceEventId = DotNetEmitter.BuildMemberId(ifaceEvent);
-                    if (!targets.Contains(ifaceEventId, StringComparer.Ordinal))
-                    {
-                        targets.Add(ifaceEventId);
-                        TryAddAssemblyHint(assemblyHints, ifaceEventId, ifaceEvent.Module.Assembly?.Name?.Name);
-                    }
-                }
+                continue;
             }
-            catch (AssemblyResolutionException)
+
+            var ifaceEventId = DotNetEmitter.BuildMemberId(ifaceEvent);
+            if (!targets.Contains(ifaceEventId, StringComparer.Ordinal))
             {
-                // Interface could not be resolved even with configured reference-path search
-                // directories (e.g., an unrestored or genuinely missing dependency) — skip
-                // defensively
+                targets.Add(ifaceEventId);
+                TryAddAssemblyHint(assemblyHints, ifaceEventId, DescribeDeclaringAssembly(ifaceEvent));
             }
         }
     }
 
     /// <summary>
-    ///     Finds a method in <paramref name="searchType"/> that matches <paramref name="method"/>
-    ///     by name and parameter count and types. Returns <c>null</c> when no match is found.
+    ///     Returns <see langword="true"/> when <paramref name="accessor"/> overrides a base-class
+    ///     accessor: it is virtual and reuses its base slot (C# <c>override</c>).
+    /// </summary>
+    /// <param name="accessor">A property or event accessor, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> for an overriding accessor.</returns>
+    private static bool IsOverridingAccessor(MethodDefinition? accessor) =>
+        accessor is { IsVirtual: true, IsNewSlot: false };
+
+    /// <summary>
+    ///     Walks the resolvable base-class chain of <paramref name="type"/>, nearest base first, and
+    ///     returns the first member <paramref name="find"/> reports.
     /// </summary>
     /// <remarks>
-    ///     Parameter matching compares <see cref="TypeReference.FullName"/> with custom modifiers removed
-    ///     (see <see cref="DotNetEmitter.GetSignatureTypeName"/>), so an <c>in</c> parameter matches whether or
-    ///     not the compiler wrapped it in <c>modreq(InAttribute)</c>.
-    ///     Generic parameter representations may differ in some edge cases; this is a known
-    ///     limitation for complex generic signatures.
+    ///     Each base class is passed with the substitution that maps its generic parameters to the
+    ///     type arguments it is reached through, expressed in <paramref name="type"/>'s own frame (see
+    ///     <see cref="CreateSubstitution"/>): for <c>C : B&lt;string&gt;</c> and
+    ///     <c>B&lt;T&gt; : A&lt;List&lt;T&gt;&gt;</c>, <c>A</c>'s parameter maps to
+    ///     <c>List&lt;string&gt;</c>. The walk stops at the first base type that cannot be resolved
+    ///     (its assembly was not supplied), and after <see cref="MaxBaseTypeDepth"/> levels.
+    /// </remarks>
+    /// <typeparam name="T">The kind of member looked for.</typeparam>
+    /// <param name="type">The type whose base classes to search.</param>
+    /// <param name="find">Returns the matching member of one base class, or <see langword="null"/>.</param>
+    /// <returns>The nearest matching member, or <see langword="null"/>.</returns>
+    private static T? FindInBaseChain<T>(TypeDefinition type, Func<TypeDefinition, Func<GenericParameter, string?>, T?> find)
+        where T : class
+    {
+        var substitution = NoSubstitution;
+        var baseRef = type.BaseType;
+        for (var depth = 0; baseRef != null && depth < MaxBaseTypeDepth; depth++)
+        {
+            TypeDefinition? baseType;
+            try
+            {
+                baseType = baseRef.Resolve();
+            }
+            catch (AssemblyResolutionException)
+            {
+                // Base type could not be resolved even with configured reference-path search
+                // directories (e.g., an unrestored or genuinely missing dependency) — stop the walk
+                return null;
+            }
+
+            if (baseType == null)
+            {
+                return null;
+            }
+
+            substitution = CreateSubstitution(baseRef, substitution);
+            if (find(baseType, substitution) is { } match)
+            {
+                return match;
+            }
+
+            baseRef = baseType.BaseType;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Resolves every interface <paramref name="type"/> implements — the interfaces it declares and,
+    ///     transitively, the interfaces those interfaces inherit — each with the substitution that maps
+    ///     the interface's generic parameters to the type arguments it is implemented with.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The interface graph is walked breadth first, so the declared interfaces come first, in
+    ///         declaration order. An inherited interface's substitution is composed through the interfaces
+    ///         it is reached by (see <see cref="CreateSubstitution"/>): for <c>C : IDerived&lt;string&gt;</c>
+    ///         and <c>IDerived&lt;T&gt; : IBase&lt;T&gt;</c>, <c>IBase</c>'s parameter maps to
+    ///         <c>System.String</c>. The C# compiler usually lists the inherited interfaces of a type
+    ///         flattened in its own metadata as well; each constructed interface is visited once,
+    ///         identified by its comparable name in <paramref name="type"/>'s frame (see
+    ///         <see cref="GetComparableTypeName"/>), so the flattened and the inherited entry coincide.
+    ///     </para>
+    ///     <para>
+    ///         An interface whose assembly cannot be loaded (even with the configured reference-path
+    ///         search directories) is skipped together with the interfaces only it inherits.
+    ///     </para>
+    ///     <para>
+    ///         Widened from <see langword="private"/> to <see langword="internal"/> so that unit tests can
+    ///         verify the traversal on metadata that does not list the inherited interfaces flattened.
+    ///     </para>
+    /// </remarks>
+    /// <param name="type">The implementing type.</param>
+    /// <returns>The resolved interfaces with their substitutions, nearest first.</returns>
+    internal static IEnumerable<(TypeDefinition Interface, Func<GenericParameter, string?> Substitution)> ResolveInterfaces(TypeDefinition type)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<(TypeReference Reference, Func<GenericParameter, string?> Outer)>();
+        EnqueueInterfaces(pending, type, NoSubstitution);
+        while (pending.TryDequeue(out var entry))
+        {
+            // The constructed interface named in the implementing type's frame identifies it, so an
+            // interface listed both directly and through a derived interface is visited once
+            if (!visited.Add(GetComparableTypeName(entry.Reference, entry.Outer)))
+            {
+                continue;
+            }
+
+            TypeDefinition? ifaceType;
+            try
+            {
+                ifaceType = entry.Reference.Resolve();
+            }
+            catch (AssemblyResolutionException)
+            {
+                // Interface could not be resolved — skip it defensively
+                continue;
+            }
+
+            if (ifaceType == null)
+            {
+                continue;
+            }
+
+            var substitution = CreateSubstitution(entry.Reference, entry.Outer);
+            yield return (ifaceType, substitution);
+            EnqueueInterfaces(pending, ifaceType, substitution);
+        }
+    }
+
+    /// <summary>
+    ///     Queues the interfaces <paramref name="type"/> declares, each paired with the substitution of
+    ///     the frame its reference is written in.
+    /// </summary>
+    /// <param name="pending">The queue of interface references still to visit.</param>
+    /// <param name="type">The type or interface whose declared interfaces to queue.</param>
+    /// <param name="outer">The substitution of <paramref name="type"/>'s generic parameters.</param>
+    private static void EnqueueInterfaces(
+        Queue<(TypeReference Reference, Func<GenericParameter, string?> Outer)> pending,
+        TypeDefinition type,
+        Func<GenericParameter, string?> outer)
+    {
+        foreach (var iface in type.Interfaces)
+        {
+            pending.Enqueue((iface.InterfaceType, outer));
+        }
+    }
+
+    /// <summary>
+    ///     Creates the substitution for the generic parameters of the type <paramref name="reference"/>
+    ///     names: each parameter maps to the comparable name (see <see cref="GetComparableTypeName"/>)
+    ///     of the matching type argument, itself rendered with <paramref name="outer"/>.
+    /// </summary>
+    /// <param name="reference">A base type or interface reference, constructed or not.</param>
+    /// <param name="outer">The substitution of the frame the reference is written in.</param>
+    /// <returns>The substitution; <see cref="NoSubstitution"/> for a non-generic reference.</returns>
+    private static Func<GenericParameter, string?> CreateSubstitution(TypeReference reference, Func<GenericParameter, string?> outer)
+    {
+        if (reference is not GenericInstanceType instance)
+        {
+            return NoSubstitution;
+        }
+
+        var names = instance.GenericArguments.Select(argument => GetComparableTypeName(argument, outer)).ToList();
+        return parameter => parameter.Type == GenericParameterType.Type && parameter.Position < names.Count
+            ? names[parameter.Position]
+            : null;
+    }
+
+    /// <summary>
+    ///     Returns a name for <paramref name="type"/> that two member signatures share exactly when C#
+    ///     treats the types as the same, after substituting the declaring type's generic parameters.
+    /// </summary>
+    /// <remarks>
+    ///     Custom modifiers are dropped (an <c>in</c> parameter matches whether or not it carries
+    ///     <c>modreq(InAttribute)</c>, as in <see cref="DotNetEmitter.GetSignatureTypeName"/>), a method's
+    ///     own generic parameter is named by its position (<c>!!0</c>, so <c>M&lt;T&gt;(T)</c> matches
+    ///     <c>M&lt;U&gt;(U)</c>), and a type's generic parameter is replaced by
+    ///     <paramref name="substitution"/>'s name when it has one. Arrays, pointers, by-reference types,
+    ///     and constructed generic types are rendered recursively; every other type is its
+    ///     <see cref="TypeReference.FullName"/>. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="type">The type to name.</param>
+    /// <param name="substitution">The generic parameter substitution of the type's frame.</param>
+    /// <returns>The comparable name.</returns>
+    private static string GetComparableTypeName(TypeReference type, Func<GenericParameter, string?> substitution) => type switch
+    {
+        RequiredModifierType modifier => GetComparableTypeName(modifier.ElementType, substitution),
+        OptionalModifierType modifier => GetComparableTypeName(modifier.ElementType, substitution),
+        GenericParameter { Type: GenericParameterType.Method } parameter => "!!" + parameter.Position.ToString(CultureInfo.InvariantCulture),
+        GenericParameter parameter => substitution(parameter) ?? parameter.Name,
+        ByReferenceType reference => GetComparableTypeName(reference.ElementType, substitution) + "&",
+        PointerType pointer => GetComparableTypeName(pointer.ElementType, substitution) + "*",
+        ArrayType array => GetComparableTypeName(array.ElementType, substitution) + (array.Rank <= 1 ? "[]" : $"[{new string(',', array.Rank - 1)}]"),
+        GenericInstanceType generic =>
+            $"{generic.ElementType.FullName}<{string.Join(",", generic.GenericArguments.Select(argument => GetComparableTypeName(argument, substitution)))}>",
+        _ => type.FullName,
+    };
+
+    /// <summary>
+    ///     Determines whether two parameter lists have the same types, the first one's after
+    ///     <paramref name="substitution"/> (see <see cref="GetComparableTypeName"/>).
+    /// </summary>
+    /// <param name="baseParameters">The parameters of the base or interface member.</param>
+    /// <param name="parameters">The parameters of the overriding or implementing member.</param>
+    /// <param name="substitution">The substitution of the base or interface member's frame.</param>
+    /// <returns><see langword="true"/> when the counts and every type match.</returns>
+    private static bool ParameterTypesMatch(
+        IList<ParameterDefinition> baseParameters,
+        IList<ParameterDefinition> parameters,
+        Func<GenericParameter, string?> substitution) =>
+        baseParameters.Count == parameters.Count &&
+        baseParameters.Zip(parameters).All(pair => string.Equals(
+            GetComparableTypeName(pair.First.ParameterType, substitution),
+            GetComparableTypeName(pair.Second.ParameterType, NoSubstitution),
+            StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Finds a method in <paramref name="searchType"/> that matches <paramref name="method"/>
+    ///     by name, generic arity, and parameter types. Returns <c>null</c> when no match is found.
+    /// </summary>
+    /// <remarks>
+    ///     Parameter types are compared by <see cref="GetComparableTypeName"/>, with
+    ///     <paramref name="substitution"/> applied to <paramref name="searchType"/>'s generic parameters,
+    ///     so a member of a constructed base type or interface (<c>IComparer&lt;string&gt;.Compare(T, T)</c>)
+    ///     matches its implementation (<c>Compare(string, string)</c>).
     /// </remarks>
     /// <param name="searchType">The type to search.</param>
     /// <param name="method">The method whose signature to match.</param>
+    /// <param name="substitution">The substitution of <paramref name="searchType"/>'s generic parameters.</param>
+    /// <param name="requireVirtual">When <see langword="true"/>, only a virtual method matches (an override target).</param>
     /// <returns>The matching <see cref="MethodDefinition"/>, or <c>null</c>.</returns>
-    private static MethodDefinition? FindMatchingMethodDefinition(TypeDefinition searchType, MethodDefinition method)
+    private static MethodDefinition? FindMatchingMethodDefinition(
+        TypeDefinition searchType,
+        MethodDefinition method,
+        Func<GenericParameter, string?> substitution,
+        bool requireVirtual)
     {
         return searchType.Methods.FirstOrDefault(m =>
             !m.IsSpecialName &&
+            (!requireVirtual || m.IsVirtual) &&
             string.Equals(m.Name, method.Name, StringComparison.Ordinal) &&
-            m.Parameters.Count == method.Parameters.Count &&
-            m.Parameters.Zip(method.Parameters, (a, b) =>
-                    string.Equals(DotNetEmitter.GetSignatureTypeName(a.ParameterType), DotNetEmitter.GetSignatureTypeName(b.ParameterType), StringComparison.Ordinal))
-                .All(match => match));
+            m.GenericParameters.Count == method.GenericParameters.Count &&
+            ParameterTypesMatch(m.Parameters, method.Parameters, substitution));
     }
 
     /// <summary>

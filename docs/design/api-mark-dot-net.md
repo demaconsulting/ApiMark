@@ -284,8 +284,8 @@ N/A - not a safety-classified software item.
 
 - Platform: targets .NET 10 as a class library; no platform-specific code.
 - Dependency on ApiMarkCore: depends on IApiGenerator, IApiEmitter, EmitConfig,
-  IMarkdownWriterFactory, IMarkdownWriter, and the MarkdownText escaping rule from
-  ApiMarkCore; must not duplicate their logic.
+  IMarkdownWriterFactory, IMarkdownWriter, the MarkdownEscaper escaping rule, and the
+  PageAnchorAllocator id rule from ApiMarkCore; must not duplicate their logic.
 - No AppDomain loading: assemblies must be read via Mono.Cecil only — the standard
   System.Reflection API must not be used for assembly reflection.
 - Visibility filter: the Visibility option (Public, PublicAndProtected, All) must be

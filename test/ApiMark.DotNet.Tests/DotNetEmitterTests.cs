@@ -3322,8 +3322,26 @@ public class DotNetEmitterTests
         // Assert: the text changed, but its anchor did not
         Assert.NotEqual(raw, escaped);
         Assert.Equal(
-            MarkdownText.BuildHeadingAnchor(raw),
-            MarkdownText.BuildHeadingAnchor(escaped));
+            PageAnchorAllocator.Slug(raw),
+            PageAnchorAllocator.Slug(escaped));
+    }
+
+    /// <summary>
+    ///     Validates that a dollar sign (GitHub math) and a trailing number sign that a heading would
+    ///     strip as its closing sequence are escaped in a name or default value, while balanced array
+    ///     brackets stay compact and the slug is unchanged.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitter_EscapeMarkdownHeading_DollarAndClosingHash_AreEscaped()
+    {
+        // Arrange / Act: a default value with a dollar sign, and text ending in a closing hash run
+        var dollar = DotNetEmitter.EscapeMarkdownHeading("Price(int[] values, string unit = \"$\")");
+        var hash = DotNetEmitter.EscapeMarkdownHeading("Tag(string s) #");
+
+        // Assert: only the dollar sign and the first closing hash get a backslash
+        Assert.Equal("Price(int[] values, string unit = \"\\$\")", dollar);
+        Assert.Equal(@"Tag(string s) \#", hash);
+        Assert.Equal(PageAnchorAllocator.Slug("Tag(string s) #"), PageAnchorAllocator.Slug(hash));
     }
 
     /// <summary>Finds the member of a fixture type whose metadata name ends with <paramref name="nameSuffix"/>.</summary>

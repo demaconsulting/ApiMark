@@ -18,8 +18,6 @@ package ApiMarkCore_CompactHeadingMarkdownWriter {
     // Implements the writer contract and forwards every write to the wrapped writer
     dependency CompactHeadingMarkdownWriter to ApiMarkCore_IMarkdownWriter::IMarkdownWriter;
 
-    // Strips heading content with the shared Markdown text helpers
-    dependency CompactHeadingMarkdownWriter to ApiMarkCore_MarkdownText::MarkdownText;
-    // Allocates every heading id and entry anchor id of the page
+    // Allocates every heading id and entry anchor id of the page, and strips heading content as the slug does
     dependency CompactHeadingMarkdownWriter to ApiMarkCore_PageAnchorAllocator::PageAnchorAllocator;
 }

@@ -22,6 +22,71 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <summary>Placeholder emitted in description cells and paragraphs when no XML doc summary is available.</summary>
     internal const string NoDescriptionPlaceholder = "*No description provided.*";
 
+    /// <summary>
+    ///     Builds the <c>**See also:**</c> paragraph that closes a documented type, member, extension
+    ///     block, or namespace: the rendered <c>&lt;seealso&gt;</c> references (see
+    ///     <see cref="XmlDocReader.GetSeeAlso(string)"/>) separated by commas.
+    /// </summary>
+    /// <remarks>
+    ///     A paragraph rather than a heading, so it adds no heading id and leaves every computed page
+    ///     anchor unchanged.
+    /// </remarks>
+    /// <param name="references">The rendered references, in document order.</param>
+    /// <returns>The paragraph, or <see langword="null"/> when there are no references.</returns>
+    internal static string? FormatSeeAlso(IReadOnlyList<string> references) =>
+        references.Count == 0 ? null : "**See also:** " + string.Join(", ", references);
+
+    /// <summary>
+    ///     Builds the <c>**Value:**</c> paragraph of a property or indexer from its <c>&lt;value&gt;</c>
+    ///     text (see <see cref="XmlDocReader.GetValue(string)"/>), written where a method writes
+    ///     <c>**Returns:**</c>.
+    /// </summary>
+    /// <param name="member">The member being documented.</param>
+    /// <param name="value">The rendered <c>&lt;value&gt;</c> text, or <see langword="null"/>.</param>
+    /// <returns>The paragraph, or <see langword="null"/> when the member is not a property or has no value text.</returns>
+    internal static string? FormatValue(IMemberDefinition member, string? value) =>
+        member is PropertyDefinition && !string.IsNullOrEmpty(value) ? "**Value:** " + value : null;
+
+    /// <summary>
+    ///     Builds the <c>**Returns:**</c> paragraph of a method or delegate from its <c>&lt;returns&gt;</c> text.
+    /// </summary>
+    /// <param name="returns">The rendered <c>&lt;returns&gt;</c> text, or <see langword="null"/>.</param>
+    /// <returns>The paragraph, or <see langword="null"/> when there is no text.</returns>
+    internal static string? FormatReturns(string? returns) =>
+        string.IsNullOrEmpty(returns) ? null : "**Returns:** " + returns;
+
+    /// <summary>
+    ///     Writes <paramref name="text"/> as a paragraph, or nothing when it is <see langword="null"/>
+    ///     or empty (for example the <c>**See also:**</c> line of a member without <c>&lt;seealso&gt;</c>).
+    /// </summary>
+    /// <remarks>Shared by the gradual-disclosure and single-file emitters.</remarks>
+    /// <param name="writer">The Markdown writer to emit into.</param>
+    /// <param name="text">The paragraph text, or <see langword="null"/>.</param>
+    internal static void WriteOptionalParagraph(IMarkdownWriter writer, string? text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            writer.WriteParagraph(text);
+        }
+    }
+
+    /// <summary>
+    ///     Writes the table of the exceptions a member or delegate documents with
+    ///     <c>&lt;exception&gt;</c>, or nothing when it documents none.
+    /// </summary>
+    /// <remarks>Shared by the gradual-disclosure and single-file emitters.</remarks>
+    /// <param name="writer">The Markdown writer to emit into.</param>
+    /// <param name="exceptions">The documented exceptions (see <see cref="XmlDocReader.GetExceptionDetails"/>).</param>
+    internal static void WriteExceptionTable(IMarkdownWriter writer, IReadOnlyList<(string Type, string? Description)> exceptions)
+    {
+        if (exceptions.Count > 0)
+        {
+            writer.WriteTable(
+                ["Exception", DescriptionColumnHeader],
+                exceptions.Select(e => new[] { e.Type, e.Description ?? string.Empty }));
+        }
+    }
+
     /// <summary>The .NET metadata method name used for all instance constructors.</summary>
     internal const string ConstructorMethodName = ".ctor";
 
@@ -1273,22 +1338,60 @@ internal sealed class DotNetEmitter : IApiEmitter
     }
 
     /// <summary>
-    ///     Returns <c>true</c> when <paramref name="method"/> is a special-name method that is neither an
-    ///     instance constructor nor an operator. This includes the static constructor
-    ///     (<see cref="StaticConstructorMethodName"/>), so every caller that filters on it also hides
-    ///     static constructors.
+    ///     Returns <c>true</c> when <paramref name="method"/> is a special-name method that is neither a
+    ///     constructor written in source nor an operator: a property or event accessor, or a static
+    ///     constructor the compiler synthesized for static field initializers.
     /// </summary>
     /// <remarks>
-    ///     A C# static constructor is always private and cannot be called, and the compiler never
-    ///     requires its documentation, so it is deliberately never listed or coverage-checked.
+    ///     A static constructor declared in source (see <see cref="IsDeclaredStaticConstructor"/>) is a
+    ///     candidate member like an instance constructor, so it is listed with the constructors and
+    ///     coverage-checked. It is always private, so only the <see cref="ApiVisibility.All"/> tier
+    ///     shows it. The synthesized one has no source to document and is never listed.
     /// </remarks>
     /// <param name="method">The method to test.</param>
     /// <returns>
-    ///     <c>true</c> for property getters/setters, event add/remove methods, and the static
+    ///     <c>true</c> for property getters/setters, event add/remove methods, and a synthesized static
     ///     constructor; otherwise <c>false</c>.
     /// </returns>
     internal static bool IsSpecialNameNonConstructor(MethodDefinition method) =>
-        method.IsSpecialName && method.Name != ConstructorMethodName && !IsOperator(method);
+        method.IsSpecialName && method.Name != ConstructorMethodName && !IsOperator(method) && !IsDeclaredStaticConstructor(method);
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="method"/> is a static constructor
+    ///     (<see cref="StaticConstructorMethodName"/>) written in source.
+    /// </summary>
+    /// <remarks>
+    ///     The C# compiler marks a type <c>beforefieldinit</c> exactly when it declares no static
+    ///     constructor, so a static constructor in a type without that flag was written in source; in a
+    ///     type with it, the static constructor only runs the static field initializers and was
+    ///     synthesized by the compiler.
+    /// </remarks>
+    /// <param name="method">The method to test.</param>
+    /// <returns><see langword="true"/> for a static constructor declared in source.</returns>
+    internal static bool IsDeclaredStaticConstructor(MethodDefinition method) =>
+        method.Name == StaticConstructorMethodName && method.IsStatic && !method.DeclaringType.IsBeforeFieldInit;
+
+    /// <summary>
+    ///     Returns <see langword="true"/> when <paramref name="member"/> is an instance or static
+    ///     constructor, the members listed in a type's Constructors table.
+    /// </summary>
+    /// <param name="member">The member to test.</param>
+    /// <returns><see langword="true"/> for a constructor.</returns>
+    internal static bool IsConstructorMember(IMemberDefinition member) =>
+        member is MethodDefinition { Name: ConstructorMethodName or StaticConstructorMethodName };
+
+    /// <summary>
+    ///     Returns the sort key that lists instance constructors first, then the static constructor,
+    ///     then every other member.
+    /// </summary>
+    /// <param name="member">The member to order.</param>
+    /// <returns><c>0</c> for an instance constructor, <c>1</c> for a static constructor, otherwise <c>2</c>.</returns>
+    internal static int GetConstructorOrder(IMemberDefinition member) => member switch
+    {
+        MethodDefinition { Name: ConstructorMethodName } => 0,
+        MethodDefinition { Name: StaticConstructorMethodName } => 1,
+        _ => 2,
+    };
 
     /// <summary>Returns <c>true</c> when <paramref name="field"/> is a compiler-generated backing field.</summary>
     /// <remarks>
@@ -1373,7 +1476,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </returns>
     internal static TypeReference? GetMemberTypeRef(IMemberDefinition member) => member switch
     {
-        MethodDefinition m when m.Name == ConstructorMethodName => null,
+        MethodDefinition m when IsConstructorMember(m) => null,
         MethodDefinition m => m.ReturnType,
         PropertyDefinition p => p.PropertyType,
         FieldDefinition f when TryGetFixedBuffer(f, out var elementType, out _) => elementType,
@@ -1401,7 +1504,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns>The literal <c>"ref "</c> or <c>"ref readonly "</c>, or <see cref="string.Empty"/>.</returns>
     internal static string GetMemberTypeRefKeyword(IMemberDefinition member) => member switch
     {
-        MethodDefinition m when m.Name != ConstructorMethodName => GetReturnRefKeyword(m.MethodReturnType),
+        MethodDefinition m when !IsConstructorMember(m) => GetReturnRefKeyword(m.MethodReturnType),
         PropertyDefinition { GetMethod: { } getter } => GetReturnRefKeyword(getter.MethodReturnType),
         FieldDefinition f when TryGetFixedBuffer(f, out _, out _) => "fixed ",
         FieldDefinition f => GetFieldRefKeyword(f),
@@ -1842,7 +1945,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <returns>A string of the form <c>public delegate void ServiceEvent(DateTime timestamp, ...)</c>.</returns>
     internal static string BuildDelegateSignature(TypeDefinition type, string contextNamespace)
     {
-        var invoke = type.Methods.FirstOrDefault(m => m.Name == "Invoke");
+        var invoke = GetDelegateInvoke(type);
         if (invoke == null)
         {
             // Malformed delegate — fall back to a void declaration without parameters
@@ -1885,9 +1988,24 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns <see langword="true"/> when <paramref name="method"/> is the positional (primary)
-    ///     constructor of a record: a parameterized instance constructor whose parameters all map
-    ///     to same-named properties, excluding the synthesized copy constructor.
+    ///     constructor of a record: a parameterized instance constructor of a record that itself
+    ///     declares a compiler-generated <c>Deconstruct</c> matching the constructor's parameters.
     /// </summary>
+    /// <remarks>
+    ///     For every positional record (record class or record struct, derived or not) the compiler
+    ///     synthesizes an instance <c>Deconstruct</c> carrying <c>CompilerGeneratedAttribute</c>, with
+    ///     one <c>out</c> parameter per positional parameter, in order, with the same name and type.
+    ///     That method is the signal: the constructor qualifies only when the record declares (not
+    ///     inherits) such a <c>Deconstruct</c> whose parameters match the constructor's by name and
+    ///     type. A hand-written constructor of a non-positional record derived from a positional one
+    ///     (<c>record Derived : Base { public Derived(int X) : base(X) { } }</c>) does not qualify, even
+    ///     though its parameter names match inherited properties, because <c>Derived</c> declares no
+    ///     <c>Deconstruct</c> of its own; neither does a hand-written <c>Deconstruct</c>, which carries
+    ///     no <c>CompilerGeneratedAttribute</c>, nor the synthesized copy constructor. A positional
+    ///     record whose author declares the <c>Deconstruct</c> the compiler would synthesize gets none
+    ///     synthesized, so its primary constructor is not recognized and keeps its copied summary.
+    ///     Reads only metadata; thread-safe.
+    /// </remarks>
     /// <param name="method">The method to test.</param>
     /// <returns><see langword="true"/> for a record primary constructor.</returns>
     internal static bool IsRecordPrimaryConstructor(MethodDefinition method)
@@ -1898,15 +2016,39 @@ internal sealed class DotNetEmitter : IApiEmitter
             return false;
         }
 
-        // The compiler-synthesized copy constructor takes the record itself
-        if (method.Parameters.Count == 1 && method.Parameters[0].ParameterType.GetElementType().FullName == type.FullName)
-        {
-            return false;
-        }
-
-        return method.Parameters.All(p => type.Properties.Any(prop =>
-            string.Equals(prop.Name, p.Name, StringComparison.OrdinalIgnoreCase)));
+        return type.Methods.Any(deconstruct => IsPositionalDeconstructOf(deconstruct, method));
     }
+
+    /// <summary>
+    ///     Determines whether <paramref name="deconstruct"/> is the compiler-synthesized positional
+    ///     <c>Deconstruct</c> of a record whose positional parameters are those of
+    ///     <paramref name="constructor"/>.
+    /// </summary>
+    /// <param name="deconstruct">The candidate method, declared by the record itself.</param>
+    /// <param name="constructor">The constructor whose parameters must match, in order.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the candidate is a compiler-generated instance <c>Deconstruct</c> whose
+    ///     parameters are all <c>out</c> and match the constructor's parameters in count, order, name, and type.
+    /// </returns>
+    private static bool IsPositionalDeconstructOf(MethodDefinition deconstruct, MethodDefinition constructor) =>
+        deconstruct.Name == "Deconstruct" &&
+        !deconstruct.IsStatic &&
+        IsCompilerGenerated(deconstruct) &&
+        deconstruct.Parameters.Count == constructor.Parameters.Count &&
+        deconstruct.Parameters.Zip(constructor.Parameters).All(pair =>
+            pair.First.IsOut &&
+            pair.First.ParameterType is ByReferenceType byRef &&
+            pair.First.Name == pair.Second.Name &&
+            byRef.ElementType.FullName == StripByReference(pair.Second.ParameterType).FullName);
+
+    /// <summary>
+    ///     Returns the element type of a by-reference type (an <c>in</c> positional parameter), or the
+    ///     type itself otherwise.
+    /// </summary>
+    /// <param name="type">The parameter type.</param>
+    /// <returns>The type without its by-reference wrapper.</returns>
+    private static TypeReference StripByReference(TypeReference type) =>
+        type is ByReferenceType byRef ? byRef.ElementType : type;
 
     /// <summary>The record members the C# compiler synthesizes that the documentation lists.</summary>
     private enum ListedRecordMember
@@ -2375,18 +2517,20 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     headings, breadcrumbs, link text, and table cells instead of becoming HTML tags or emphasis.
     /// </summary>
     /// <remarks>
-    ///     Delegates to <see cref="MarkdownText.EscapeInline"/>, the escaping rule shared by every
-    ///     emitter: <c>\</c>, <c>`</c>, <c>*</c>, <c>&lt;</c>, <c>&gt;</c>, and <c>~</c> are always escaped,
-    ///     a run of <c>_</c> unless it is between two letters or digits, <c>&amp;</c> only where it would
-    ///     start a character reference, and <c>[</c> and <c>]</c> where they have no partner or would form
-    ///     a link, so the text stays intact as a link label. Only backslashes are added, so the
+    ///     Delegates to <see cref="MarkdownEscaper.EscapeCompact"/>, the shared Core escaping rule:
+    ///     <c>\</c>, <c>`</c>, <c>*</c>, <c>&lt;</c>, <c>&gt;</c>, <c>~</c>, and <c>$</c> are always
+    ///     escaped, a run of <c>_</c> unless it is between two letters or digits, <c>&amp;</c> before an
+    ///     ASCII letter or <c>#</c>, where it could start a character reference, the first <c>#</c> of a
+    ///     trailing run a heading would strip as its closing sequence, and <c>[</c> and <c>]</c> only where
+    ///     they have no partner or would form a link, so <c>int[]</c> stays compact and the text stays
+    ///     intact as a link label; line breaks become one space. Only backslashes are added, so the
     ///     GitHub heading id of the escaped text equals that of the raw text. Apply it exactly once,
     ///     to raw text; never to text that is already Markdown, and never to text placed in a code
     ///     span, where a backslash is literal.
     /// </remarks>
     /// <param name="text">The raw heading, crumb, link-text, or cell text. Must not be null.</param>
     /// <returns>The text as inline Markdown that renders as <paramref name="text"/>.</returns>
-    internal static string EscapeMarkdownHeading(string text) => MarkdownText.EscapeInline(text);
+    internal static string EscapeMarkdownHeading(string text) => MarkdownEscaper.EscapeCompact(text);
 
     /// <summary>Determines the source-level modifier prefix (<c>static</c>, <c>abstract</c>, <c>sealed</c>, <c>readonly</c>, <c>ref</c>) for a type.</summary>
     /// <param name="type">The type definition to inspect.</param>
@@ -2759,13 +2903,15 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <remarks>
     ///     Used to mark non-public members in overview rows, where no signature block is present. An
     ///     explicit interface implementation has no accessibility in C# (its metadata is
-    ///     <c>private</c>), and neither has a finalizer (its metadata is <c>protected</c>), so neither gets a prefix.
+    ///     <c>private</c>), and neither has a finalizer (its metadata is <c>protected</c>) or a static
+    ///     constructor (its metadata is <c>private</c>), so none of them gets a prefix.
     /// </remarks>
     /// <param name="member">The member to inspect.</param>
-    /// <returns>The accessibility prefix, or <see cref="string.Empty"/> for public members, explicit implementations, and finalizers.</returns>
+    /// <returns>The accessibility prefix, or <see cref="string.Empty"/> for public members, explicit implementations, finalizers, and static constructors.</returns>
     internal static string GetAccessibilityPrefix(IMemberDefinition member)
     {
-        if (GetExplicitInterface(member) != null || (member is MethodDefinition method && IsFinalizer(method)))
+        if (GetExplicitInterface(member) != null ||
+            (member is MethodDefinition method && (IsFinalizer(method) || method.Name == StaticConstructorMethodName)))
         {
             return string.Empty;
         }
@@ -2786,7 +2932,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     An explicit interface implementation is written as declared in C#: no accessibility, no
     ///     inheritance modifiers or constraints, and the interface before the name
     ///     (<c>T IGenericSource&lt;int&gt;.GetItem()</c>). A finalizer is written <c>~Type()</c> (see
-    ///     <see cref="IsFinalizer"/>), and a <c>readonly</c> member of a non-readonly struct keeps its
+    ///     <see cref="IsFinalizer"/>), a static constructor is written <c>static Type()</c>, and a
+    ///     <c>readonly</c> member of a non-readonly struct keeps its
     ///     <c>readonly</c> modifier (see <see cref="IsReadOnlyMember"/>).
     /// </remarks>
     /// <param name="method">The method definition.</param>
@@ -2803,6 +2950,12 @@ internal sealed class DotNetEmitter : IApiEmitter
         if (IsFinalizer(method))
         {
             return $"~{StripArity(method.DeclaringType.Name)}()";
+        }
+
+        // A static constructor is declared static Type(), without accessibility or parameters
+        if (method.Name == StaticConstructorMethodName)
+        {
+            return $"static {StripArity(method.DeclaringType.Name)}()";
         }
 
         var returnType = TypeNameSimplifier.Simplify(
@@ -3466,27 +3619,40 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns the parameters a member's Parameters table documents, together with the member
-    ///     whose nullable context annotates them: a method's own parameters, or an indexer's index
-    ///     parameters with the accessor its signature uses (see <see cref="BuildPropertySignature"/>).
+    ///     whose nullable context annotates them: a method's own parameters, an indexer's index
+    ///     parameters with the accessor its signature uses (see <see cref="BuildPropertySignature"/>),
+    ///     or a delegate type's parameters with its <c>Invoke</c> method (see <see cref="BuildDelegateSignature"/>).
     /// </summary>
     /// <remarks>
-    ///     Exists so the gradual-disclosure and single-file emitters list an indexer's
+    ///     Exists so the gradual-disclosure and single-file emitters list an indexer's and a delegate's
     ///     <c>&lt;param&gt;</c> descriptions exactly as they list a method's; without it an indexer page
-    ///     showed the index parameters in its signature but dropped their descriptions. Pure and
+    ///     showed the index parameters in its signature but dropped their descriptions. A delegate's
+    ///     <c>&lt;param&gt;</c> elements are written on the type's own entry (<c>T:</c>). Pure and
     ///     thread-safe.
     /// </remarks>
-    /// <param name="member">The member being documented.</param>
+    /// <param name="member">The member (or delegate type) being documented.</param>
     /// <returns>
-    ///     The parameters (empty for fields, events, ordinary properties, and parameterless methods)
-    ///     and the nullable-context owner (<paramref name="member"/> itself when the list is empty).
+    ///     The parameters (empty for fields, events, ordinary properties, other types, and parameterless
+    ///     methods and delegates) and the nullable-context owner (<paramref name="member"/> itself when the
+    ///     list is empty).
     /// </returns>
     internal static (IList<ParameterDefinition> Parameters, IMemberDefinition NullableOwner) GetDocumentedParameters(IMemberDefinition member) =>
         member switch
         {
             MethodDefinition { HasParameters: true } method => (method.Parameters, method),
             PropertyDefinition { HasParameters: true } indexer => (indexer.Parameters, MostPermissiveAccessor(indexer.GetMethod, indexer.SetMethod)),
+            TypeDefinition type when GetDelegateInvoke(type) is { HasParameters: true } invoke => (invoke.Parameters, invoke),
             _ => ([], member),
         };
+
+    /// <summary>
+    ///     Returns the <c>Invoke</c> method that carries a delegate type's signature, or
+    ///     <see langword="null"/> when <paramref name="type"/> is not a delegate (or is malformed).
+    /// </summary>
+    /// <param name="type">The type to inspect.</param>
+    /// <returns>The <c>Invoke</c> method, or <see langword="null"/>.</returns>
+    internal static MethodDefinition? GetDelegateInvoke(TypeDefinition type) =>
+        IsDelegate(type) ? type.Methods.FirstOrDefault(m => m.Name == "Invoke") : null;
 
     /// <summary>Builds the accessor portion of a property signature (e.g. <c>get; internal set;</c> or <c>get; init;</c> for init-only setters).</summary>
     /// <remarks>
@@ -4196,7 +4362,8 @@ internal sealed class DotNetEmitter : IApiEmitter
 
     /// <summary>
     ///     Returns the base display name for a method as it appears in documentation headings and
-    ///     type page member rows: the declaring type's simple name for constructors, <c>~Type</c> for a
+    ///     type page member rows: the declaring type's simple name for constructors (<c>static Type</c> for a
+    ///     static constructor), <c>~Type</c> for a
     ///     finalizer (see <see cref="IsFinalizer"/>), the C# operator
     ///     name for operator methods, and the method name for all other methods, written
     ///     <c>IFoo.Bar</c> for an explicit interface implementation.
@@ -4208,6 +4375,11 @@ internal sealed class DotNetEmitter : IApiEmitter
         if (method.Name == ConstructorMethodName)
         {
             return StripArity(method.DeclaringType.Name);
+        }
+
+        if (method.Name == StaticConstructorMethodName)
+        {
+            return "static " + StripArity(method.DeclaringType.Name);
         }
 
         if (IsFinalizer(method))

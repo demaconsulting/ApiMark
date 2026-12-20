@@ -188,13 +188,16 @@ memory and returns a `DotNetEmitter` ready to emit.
 - *External XML doc resolver wiring*: When `ReferencePaths` is non-empty, `Parse`
   constructs an `ExternalXmlDocResolver` from it and `BuildInheritanceChain` also
   produces a per-candidate declaring-assembly-name hint dictionary
-  (`AssemblyHints`). `Parse` wraps `ExternalXmlDocResolver.TryGetMember(string,
-  string?)` in a closure — rather than passing the method group directly — so each
+  (`AssemblyHints`), each hint holding the declaring assembly's simple name and, when the target was
+  resolved, the file Mono.Cecil loaded it from. `Parse` wraps `ExternalXmlDocResolver.TryGetMember(string,
+  string?, string?)` in a closure — rather than passing the method group directly — so each
   lookup can pass the target member's precomputed hint from `AssemblyHints`; the
   closure is passed as the `externalMemberLookup` argument to the `XmlDocReader`
   constructor, enabling `<inheritdoc />` elements that target external base
   types/members to resolve using that reference assembly's own XML documentation
-  file, probing the hinted reference path first and falling back to a full scan of
+  file, probing the hinted reference path first, then the XML documentation beside the loaded
+  declaring assembly file (another assembly of a reference path's folder, such as
+  `System.ObjectModel.dll` beside the targeting pack's `System.Runtime.dll`), and falling back to a full scan of
   every configured reference path when the hint is absent, stale, or does not
   resolve the member. When `ReferencePaths` is empty, no external resolver is
   constructed and `XmlDocReader` behaves exactly as before this feature.
@@ -354,14 +357,15 @@ lookups.
 
 - *Parameters*: `AssemblyDefinition assembly` — the parsed assembly whose types are traversed.
 - *Returns*:
-  `(IReadOnlyDictionary<string, IReadOnlyList<string>> Chain, IReadOnlyDictionary<string, string> AssemblyHints)` —
-  `Chain` maps each member's XML-doc ID to an ordered list of XML-doc IDs of base/interface members that should be
+  `(IReadOnlyDictionary<string, IReadOnlyList<string>> Chain, IReadOnlyDictionary<string, DeclaringAssembly> AssemblyHints)`
+  — `Chain` maps each member's XML-doc ID to an ordered list of XML-doc IDs of base/interface members that should be
   checked (in priority order) when resolving a bare `<inheritdoc />`; `AssemblyHints` maps each candidate target member
-  ID appearing anywhere in `Chain` to the simple name of the assembly that declares it, when known — consumed by
-  `ExternalXmlDocResolver.TryGetMember(string, string?)` as a fast path for the common case where the hinted reference
-  path actually contains the target; when it does not (a stale or otherwise incorrect hint), the resolver still falls
-  back to scanning every remaining configured reference path in order, so a miss does not guarantee avoiding the full
-  scan.
+  ID appearing anywhere in `Chain` to the assembly that declares it (private `DeclaringAssembly`: its simple name and,
+  when the target resolved, the path of the loaded file), when known — consumed by
+  `ExternalXmlDocResolver.TryGetMember(string, string?, string?)` as a fast path for the common case where the hinted
+  reference path actually contains the target; when it does not (a stale or otherwise incorrect hint), the resolver
+  still falls back to scanning every remaining configured reference path in order, so a miss does not guarantee avoiding
+  the full scan.
 - *When it runs*: During `Parse`, before constructing `XmlDocReader`; `Chain` is passed
   directly to the `XmlDocReader` constructor, and `AssemblyHints` is captured by the
   closure passed as `XmlDocReader`'s external member lookup delegate (see *Collaborators*
@@ -385,17 +389,40 @@ lookups.
     prevents infinite recursion and redundant reprocessing of a common ancestor type.
   - `AddTypeMemberEntries` calls `CollectMethodInheritanceTargets`,
     `CollectPropertyInheritanceTargets`, and `CollectEventInheritanceTargets`, which also
-    populate `assemblyHints` for each candidate target via `GetAssemblyNameFromScope`.
-  - Method targets are resolved using `FindMatchingMethodDefinition` (matches by parameter
-    count and type name) and `BuildMethodIdFromReference` (reconstructs the XML-doc ID,
-    including the method's own `` ``N `` generic-arity suffix, mirroring
-    `DotNetEmitter.BuildMethodId`, so a generic method's explicit-override target ID
-    matches its own XML-doc ID exactly). Both builders decide whether to append the
-    conversion operator's `~TargetType` suffix with the shared
-    `DotNetEmitter.IsConversionOperatorName` test, so the checked explicit conversion
-    (`op_CheckedExplicit`) gets the suffix in both, like `op_Implicit` and `op_Explicit`.
-    Both also name an instance constructor `#ctor` and a static constructor `#cctor` through
-    the shared `DotNetEmitter.GetXmlDocConstructorName`, never by the metadata name.
+    populate `assemblyHints` for each candidate target via `DescribeDeclaringAssembly` (a resolved definition's
+    module, or an override reference's scope name plus the file it resolves to).
+  - An override's base-class target is the member of the **nearest** base class that declares it,
+    however far up the chain (`FindInBaseChain`, which resolves each base type in turn and stops at the
+    first one that cannot be resolved or after `MaxBaseTypeDepth` levels): `AddBaseClassVirtualOverride`
+    for a virtual method without a new slot, `AddBaseClassPropertyOverride` and `AddBaseClassEventOverride`
+    for a property or event whose accessor is virtual without a new slot (`IsOverridingAccessor`; a
+    property matches by name and index parameter types, not by type, because of covariant returns; an
+    event by name). So `Derived.ToString` reaches `M:System.Object.ToString` when `Base` does not override
+    it, and an override of an abstract property two levels up is found.
+  - Signatures are compared with `GetComparableTypeName`, which drops custom modifiers, names a method's
+    own generic parameter by position (`!!0`), and replaces a type's generic parameter through a
+    substitution: `CreateSubstitution` maps the parameters of a constructed base type or interface
+    reference to its type arguments, rendered in the implementing type's frame and composed along the
+    base chain (`C : B<string>`, `B<T> : A<List<T>>` maps `A`'s parameter to `List<string>`). So an
+    implicit implementation of `IComparer<string>.Compare(T, T)` matches `Compare(string, string)` and
+    names the open member, ``M:System.Collections.Generic.IComparer`1.Compare(`0,`0)``; `ResolveInterfaces`
+    supplies every implemented interface with its substitution to the interface matchers. It walks the
+    interface graph breadth first — the declared interfaces, then the interfaces each of them inherits — and
+    composes each inherited interface's substitution through the interface it is reached by
+    (`C : IDerived<string>`, `IDerived<T> : IBase<T>` maps `IBase`'s parameter to `System.String`), so an
+    inherited interface is found even in metadata that does not list it flattened on the implementing type
+    (the C# compiler usually does). Each constructed interface is visited once, keyed by its
+    `GetComparableTypeName` in the implementing type's frame, so a flattened entry and the same interface
+    reached through a derived one coincide; an unresolvable interface is skipped with the interfaces only it
+    inherits.
+  - Method targets are resolved using `FindMatchingMethodDefinition` (matches by name, generic arity, and parameter
+    types through `ParameterTypesMatch`; an override target must be virtual) and `BuildMethodIdFromReference`
+    (reconstructs the XML-doc ID, including the method's own `` ``N `` generic-arity suffix, mirroring
+    `DotNetEmitter.BuildMethodId`, so a generic method's explicit-override target ID matches its own XML-doc ID
+    exactly). Both builders decide whether to append the conversion operator's `~TargetType` suffix with the shared
+    `DotNetEmitter.IsConversionOperatorName` test, so the checked explicit conversion (`op_CheckedExplicit`) gets the
+    suffix in both, like `op_Implicit` and `op_Explicit`. Both also name an instance constructor `#ctor` and a static
+    constructor `#cctor` through the shared `DotNetEmitter.GetXmlDocConstructorName`, never by the metadata name.
   - Property accessor→property mapping uses `MapAccessorReferenceToPropertyId` (includes
     an indexer's own index parameter type list, excluding the setter's trailing `value`
     parameter); event accessor→event mapping uses `MapAccessorReferenceToEventId`.
@@ -406,10 +433,10 @@ lookups.
     `IGenericSource`1<System.Int32>`, whose parameters already refer to the type parameters
     positionally, while the interface member's own ID is `M:Ns.IGenericSource`1.GetItem`.
   - `AddInterfacePropertyImplementation` matches an implicit implementation by name, type, and
-    index parameter types, and `AddInterfacePropertyImplementation` and
+    index parameter types (substituted), and `AddInterfacePropertyImplementation` and
     `AddInterfaceEventImplementation` build the target with `DotNetEmitter.BuildMemberId`, so an
     indexer target keeps its parameter list (`P:Ns.IIndexerSource.Item(System.Int32)`).
-  - The ordering rule places the direct base-class override first, followed by each
+  - The ordering rule places the base-class override first, followed by each
     explicit or implicit interface target in declaration order.
 - *Known limitation*: Complex generic signatures may not always map perfectly to XML-doc
   IDs because Mono.Cecil `FullName` uses `/` for nested-type separators whereas XML-doc
@@ -418,8 +445,7 @@ lookups.
   defined in externally referenced assemblies now resolve successfully when their
   containing directory is covered by `DotNetGeneratorOptions.ReferencePaths` (see the
   assembly resolver seeding note in `Parse` above); the `AssemblyResolutionException`
-  catch in `AddBaseClassVirtualOverride`, `AddInterfaceMethodImplementations`,
-  `AddInterfacePropertyImplementation`, and `AddInterfaceEventImplementation` remains
+  catch in `FindInBaseChain`, `ResolveInterfaces`, and `DescribeDeclaringAssembly` remains
   only as a defensive fallback for references that are genuinely unresolvable (e.g. an
   unrestored or missing dependency, or one whose directory was not supplied via
   `ReferencePaths`) — it is no longer the expected common case for external bases.

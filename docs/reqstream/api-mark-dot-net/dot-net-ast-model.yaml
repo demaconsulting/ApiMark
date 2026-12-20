@@ -42,7 +42,7 @@ sections:
               - DotNetAstModel_SetMemberPageIndex_CalledAfterParse_Throws
               - DotNetAstModel_DefaultVisibility_IsPublicAndProtected_AndIndexesProtectedMembers
           - id: ApiMarkDotNet-DotNetAstModel-ExposeNamespaceDescriptions
-            title: DotNetAstModel shall expose per-namespace NamespaceDescription carriers whose summary, remarks and example accessors return null or empty when no documentation IDs are present and otherwise return the carrier text, propagating each example part's language.
+            title: DotNetAstModel shall expose per-namespace NamespaceDescription carriers whose summary, remarks, example, and see-also accessors return null or empty when no documentation IDs are present and otherwise return the carrier text, propagating each example part's language.
             justification: |
               Namespace pages and sections render documentation authored on NamespaceDoc carrier
               types; the accessors must be safe when no carrier exists and must preserve per-block
@@ -51,3 +51,4 @@ sections:
               - NamespaceDescription_NullIds_ReturnNullAndEmpty
               - NamespaceDescription_WithIds_ReturnsCarrierText
               - NamespaceDescription_GetExampleParts_PropagatesLanguage
+              - NamespaceDescription_GetSeeAlso_ReadsCarrierReferences

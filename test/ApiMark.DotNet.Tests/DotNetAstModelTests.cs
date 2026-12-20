@@ -265,4 +265,24 @@ public class DotNetAstModelTests
         Assert.Equal(["xml", "powershell"], parts.Where(p => p.IsCode).Select(p => p.Language).ToArray());
         Assert.All(parts.Where(p => !p.IsCode), p => Assert.Equal(string.Empty, p.Language));
     }
+
+    /// <summary>
+    ///     Validates that <see cref="NamespaceDescription.GetSeeAlso"/> reads the <c>&lt;seealso&gt;</c>
+    ///     references of its carrier and is empty without one.
+    /// </summary>
+    [Fact]
+    public void NamespaceDescription_GetSeeAlso_ReadsCarrierReferences()
+    {
+        // Arrange
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var description = new NamespaceDescription(null, null, null, "T:ApiMark.DotNet.Fixtures.DocElements.DocWidget");
+
+        // Act
+        var references = description.GetSeeAlso(emitter.Model.XmlDocs);
+
+        // Assert
+        Assert.Equal(emitter.Model.XmlDocs.GetSeeAlso("T:ApiMark.DotNet.Fixtures.DocElements.DocWidget"), references);
+        Assert.Equal(3, references.Count);
+        Assert.Empty(new NamespaceDescription(null, null, null).GetSeeAlso(emitter.Model.XmlDocs));
+    }
 }

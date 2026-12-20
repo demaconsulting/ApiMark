@@ -69,7 +69,7 @@ thread-safe.
      one the renderer gives it, in page order) and hold the call to
      `_inner.WriteHeading(level, text)`.
   3. Otherwise strip the leading and trailing spaces and tabs with
-     `MarkdownText.TrimHeadingContent`, as a renderer strips them from heading content and
+     `PageAnchorAllocator.TrimHeadingContent`, as a renderer strips them from heading content and
      because `**` next to a space does not open or close bold text; hold nothing when no text
      remains, because `****` alone would be a thematic break. Hold the entry; its id is decided
      at `Complete`.
@@ -109,7 +109,7 @@ text once: a backslash and the character after it are copied unchanged, so text 
 already escaped (`Get\<T\>`, `\*`) is not escaped twice; a trailing lone backslash is doubled
 so it cannot escape the closing delimiter. The escapes do not change the id, because the slug of
 escaped text equals the slug of the text it renders.
-It is deliberately not `MarkdownText.EscapeInline`: that function escapes raw text once,
+It is deliberately not `MarkdownEscaper.Escape` or `EscapeCompact`: they escape raw text once,
 while this one works on heading text that is already Markdown and adds only the escapes the bold
 delimiters need.
 
@@ -134,8 +134,8 @@ delimiters need.
 ### Dependencies
 
 - **IMarkdownWriter** (ApiMarkCore) — the contract it implements and the writer it wraps.
-- **PageAnchorAllocator** (ApiMarkCore) — the page's heading and anchor id table.
-- **MarkdownText** (ApiMarkCore) — the heading-content strip (`TrimHeadingContent`).
+- **PageAnchorAllocator** (ApiMarkCore) — the page's heading and anchor id table, and the
+  heading-content strip (`TrimHeadingContent`).
 
 ### Callers
 

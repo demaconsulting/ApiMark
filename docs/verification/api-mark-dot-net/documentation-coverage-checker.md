@@ -69,6 +69,8 @@ is needed.
   verified at the predicate in the DotNetEmitter verification, which this check shares.
 - Without debug symbols, a compiler-generated parameterless constructor is checked and reported
   when undocumented.
+- A static constructor written in source is checked only at the `All` tier and reported as `Type.static Type()`; a
+  synthesized static constructor is never checked.
 
 ### Test Scenarios
 
@@ -316,3 +318,12 @@ of different blocks (`extension(string?).Size` and `extension(ref int).Size`) ar
 name contains an accessor or grouping type name. Tested by
 `DocumentationCoverageChecker_Check_ExtensionBlockMembers_ReportsUndocumentedMemberByCompilerName` and
 `DocumentationCoverageChecker_Check_ExtensionBlockMembersAtAllTier_ChecksInternalMembersAndProperties`.
+
+**Undocumented static constructor at the All tier**: Arrange `DocUndocumentedStatic`, whose only undocumented member is
+its static constructor, scoped with exclude patterns. Expected: one item, the method
+`ApiMark.DotNet.Fixtures.DocElements.DocUndocumentedStatic.static DocUndocumentedStatic()`. Tested by
+`DocumentationCoverageChecker_Check_UndocumentedStaticConstructorAtAllTier_IsReported`.
+
+**Static constructors below the All tier or synthesized**: Arrange `DocUndocumentedStatic` and `DocImplicitStatic`.
+Expected: nothing at `PublicAndProtected`, and no `DocImplicitStatic` item at `All`. Tested by
+`DocumentationCoverageChecker_Check_StaticConstructorBelowAllTierOrSynthesized_IsNotChecked`.

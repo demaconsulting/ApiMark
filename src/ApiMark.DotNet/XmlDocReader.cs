@@ -56,6 +56,17 @@ namespace ApiMark.DotNet;
 ///     identifier's <c>~</c> return suffix. Property (including indexer), field, and event crefs
 ///     are labeled <c>Type.Name</c> without parameters, matching their headings.
 ///     </para>
+///     <para>
+///     Doc text is rendered as Markdown with two exceptions, so that it shows what the author wrote
+///     and never adds a heading to the page it is written on (whose heading ids the emitters
+///     number themselves, see <see cref="PageAnchorAllocator"/>): a line that would render as a
+///     heading (<c># Usage</c>, or a <c>---</c> or <c>===</c> line under text) gets a backslash
+///     and shows as text (<see cref="MarkdownEscaper.EscapeHeadingSyntax"/>), and the
+///     <c>&lt;</c>, <c>&gt;</c>, and reference-starting <c>&amp;</c> characters of text nodes and
+///     explicit <c>&lt;see&gt;</c> labels are backslash-escaped (see <see cref="EscapeXmlText"/>),
+///     so <c>List&amp;lt;T&amp;gt;</c> shows as <c>List&lt;T&gt;</c> and an escaped
+///     <c>&amp;lt;h2&amp;gt;</c> cannot become an HTML heading. Code is never escaped.
+///     </para>
 /// </remarks>
 public sealed partial class XmlDocReader
 {
@@ -218,8 +229,10 @@ public sealed partial class XmlDocReader
         // Build an index of member elements keyed by their 'name' attribute so
         // individual lookups are O(1) rather than scanning all descendants each call.
         // GroupBy before ToDictionary provides first-wins duplicate handling so a
-        // malformed XML doc file with repeated name attributes does not throw.
-        var doc = XDocument.Load(xmlDocPath);
+        // malformed XML doc file with repeated name attributes does not throw. Whitespace is
+        // preserved: a whitespace-only text node between two inline elements (<c>a</c> <c>b</c>)
+        // is the space the author wrote, and AppendTextNode decides what it contributes.
+        var doc = XDocument.Load(xmlDocPath, LoadOptions.PreserveWhitespace);
         _members = doc.Descendants("member")
             .Where(m => m.Attribute("name") != null)
             .GroupBy(m => m.Attribute("name")!.Value)
@@ -249,7 +262,9 @@ public sealed partial class XmlDocReader
     ///     numbered markers (e.g. <c>(1) item one (2) item two</c>) rather than a real list — see
     ///     <see cref="GetSummaryMarkdown(string)"/> for the full multi-line rendering used in member-detail
     ///     page bodies. When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the summary
-    ///     is resolved from the referenced or inherited base member recursively.
+    ///     is resolved from the referenced or inherited base member recursively. When the entry holds
+    ///     several <c>&lt;summary&gt;</c> elements (merged C# 14 extension blocks, partial types), their
+    ///     texts are joined in document order, separated by one space.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier (e.g. <c>T:MyNamespace.MyClass</c>).</param>
     /// <returns>Single-line trimmed summary text, or <c>null</c>.</returns>
@@ -282,8 +297,12 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        // Use single-line normalization — summaries must fit on one line by convention
-        return GetSingleLineDocumentationText(member.Element("summary"), linkContext ?? _displayContext);
+        // Use single-line normalization — summaries must fit on one line by convention; repeated
+        // <summary> elements (merged extension blocks, partial types) are joined in order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("summary").Select(e => GetSingleLineDocumentationText(e, context)),
+            SingleLineSeparator);
     }
 
     /// <summary>The summary text rendered for a member whose <c>&lt;inheritdoc /&gt;</c> could not be resolved.</summary>
@@ -338,7 +357,8 @@ public sealed partial class XmlDocReader
     ///     already renders lists. Intended for member-detail-page bodies, where the summary is the
     ///     primary prose rather than a compact table cell. When the member carries an
     ///     <c>&lt;inheritdoc /&gt;</c> element, the summary is resolved from the referenced or
-    ///     inherited base member recursively, matching <see cref="GetSummary(string)"/>.
+    ///     inherited base member recursively, matching <see cref="GetSummary(string)"/>. Several
+    ///     <c>&lt;summary&gt;</c> elements are joined in document order as separate paragraphs.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier (e.g. <c>T:MyNamespace.MyClass</c>).</param>
     /// <returns>Multi-line Markdown summary text, or <c>null</c>.</returns>
@@ -359,13 +379,19 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("summary"), linkContext ?? _displayContext);
+        // Repeated <summary> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("summary").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
     }
 
     /// <summary>Returns the trimmed remarks text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
     /// <remarks>
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the remarks are
-    ///     resolved from the referenced or inherited base member recursively.
+    ///     resolved from the referenced or inherited base member recursively. Several
+    ///     <c>&lt;remarks&gt;</c> elements (merged C# 14 extension blocks, partial types) are joined
+    ///     in document order as separate paragraphs.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier.</param>
     /// <returns>Trimmed remarks text, or <c>null</c>.</returns>
@@ -386,7 +412,43 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("remarks"), linkContext ?? _displayContext);
+        // Repeated <remarks> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("remarks").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
+    }
+
+    /// <summary>The separator between the texts of repeated elements rendered on one line.</summary>
+    private const string SingleLineSeparator = " ";
+
+    /// <summary>
+    ///     The separator between the texts of repeated elements rendered as Markdown blocks: a blank
+    ///     line, so each element's text is its own paragraph.
+    /// </summary>
+    private const string ParagraphSeparator = "\n\n";
+
+    /// <summary>
+    ///     Joins the rendered texts of every occurrence of a repeated documentation element, in
+    ///     document order, leaving out the occurrences that render empty.
+    /// </summary>
+    /// <remarks>
+    ///     A member's XML entry can hold the same element more than once: the compiler merges the
+    ///     doc comments of C# 14 extension blocks with identical declarations (which share one marker
+    ///     type) and of the parts of a partial type, an <c>&lt;inheritdoc path&gt;</c> filter can
+    ///     match several elements, and an author can write an element such as <c>&lt;example&gt;</c>
+    ///     more than once. Each occurrence is part of the author's documentation, so all are
+    ///     shown: as separate paragraphs (<see cref="ParagraphSeparator"/>) where Markdown blocks can
+    ///     be written, and separated by one space (<see cref="SingleLineSeparator"/>) in single-line
+    ///     contexts such as table cells and list entries.
+    /// </remarks>
+    /// <param name="texts">The rendered text of each occurrence, <see langword="null"/> when empty.</param>
+    /// <param name="separator">The separator written between two texts.</param>
+    /// <returns>The joined text, or <see langword="null"/> when every occurrence is empty or there is none.</returns>
+    private static string? JoinRepeatedTexts(IEnumerable<string?> texts, string separator)
+    {
+        var parts = texts.Where(text => !string.IsNullOrEmpty(text)).ToList();
+        return parts.Count == 0 ? null : string.Join(separator, parts);
     }
 
     /// <summary>Returns all <c>cref</c> attribute values from <c>&lt;exception&gt;</c> elements for <paramref name="memberId"/>.</summary>
@@ -510,7 +572,9 @@ public sealed partial class XmlDocReader
     /// <summary>Returns the trimmed returns text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
     /// <remarks>
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the returns text is
-    ///     resolved from the referenced or inherited base member recursively.
+    ///     resolved from the referenced or inherited base member recursively. Several
+    ///     <c>&lt;returns&gt;</c> elements are joined in document order as separate paragraphs,
+    ///     like <see cref="GetRemarks(string)"/>.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier.</param>
     /// <returns>Trimmed returns text, or <c>null</c>.</returns>
@@ -531,14 +595,93 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("returns"), linkContext ?? _displayContext);
+        // Repeated <returns> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("returns").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
+    }
+
+    /// <summary>
+    ///     Returns the trimmed <c>&lt;value&gt;</c> text (the value a property or indexer represents)
+    ///     for <paramref name="memberId"/>, or <c>null</c> if absent.
+    /// </summary>
+    /// <remarks>
+    ///     Rendered like <see cref="GetReturns(string)"/> (multi-line Markdown, several
+    ///     <c>&lt;value&gt;</c> elements joined in document order as separate paragraphs), and
+    ///     resolved through <c>&lt;inheritdoc /&gt;</c> the same way.
+    /// </remarks>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <returns>Trimmed value text, or <c>null</c>.</returns>
+    public string? GetValue(string memberId) => GetValue(memberId, null);
+
+    /// <summary>
+    ///     Overload of <see cref="GetValue(string)"/> accepting an optional
+    ///     <see cref="CrefLinkContext"/>. See <see cref="GetSummary(string, CrefLinkContext?)"/>.
+    /// </summary>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <param name="linkContext">See <see cref="GetSummary(string, CrefLinkContext?)"/>.</param>
+    /// <returns>Trimmed value text, or <c>null</c>.</returns>
+    internal string? GetValue(string memberId, CrefLinkContext? linkContext)
+    {
+        var member = ResolveMemberElement(memberId, new HashSet<string>(StringComparer.Ordinal));
+        if (member == null)
+        {
+            return null;
+        }
+
+        // Repeated <value> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("value").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
+    }
+
+    /// <summary>
+    ///     Returns the rendered references of the top-level <c>&lt;seealso&gt;</c> elements of
+    ///     <paramref name="memberId"/>, in document order.
+    /// </summary>
+    /// <remarks>
+    ///     A <c>&lt;seealso&gt;</c> written beside <c>&lt;summary&gt;</c> (not inside it) names related
+    ///     documentation. Each one renders exactly as an inline <c>&lt;see&gt;</c> would: a
+    ///     <c>cref</c> becomes the code-span label of the referenced symbol (a link in gradual-disclosure
+    ///     output when it resolves), and an <c>href</c> becomes a Markdown link <c>[text](url)</c>, with
+    ///     the URL as its label when the element has no text. References that render empty are left
+    ///     out. Resolved through <c>&lt;inheritdoc /&gt;</c> like the other accessors.
+    /// </remarks>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <returns>The single-line Markdown references; empty when there are none.</returns>
+    public IReadOnlyList<string> GetSeeAlso(string memberId) => GetSeeAlso(memberId, null);
+
+    /// <summary>
+    ///     Overload of <see cref="GetSeeAlso(string)"/> accepting an optional
+    ///     <see cref="CrefLinkContext"/>. See <see cref="GetSummary(string, CrefLinkContext?)"/>.
+    /// </summary>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <param name="linkContext">See <see cref="GetSummary(string, CrefLinkContext?)"/>.</param>
+    /// <returns>The single-line Markdown references; empty when there are none.</returns>
+    internal IReadOnlyList<string> GetSeeAlso(string memberId, CrefLinkContext? linkContext)
+    {
+        var member = ResolveMemberElement(memberId, new HashSet<string>(StringComparer.Ordinal));
+        if (member == null)
+        {
+            return Array.Empty<string>();
+        }
+
+        var context = linkContext ?? _displayContext;
+        return member.Elements("seealso")
+            .Select(e => NormalizeSingleLine(GetInlineReferenceText(e, context)))
+            .Where(text => text.Length > 0)
+            .ToList();
     }
 
     /// <summary>Returns the trimmed example text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
     /// <remarks>
     ///     Returns <c>null</c> when the <c>&lt;example&gt;</c> element is absent or contains only
     ///     whitespace, matching the null-for-missing contract of <see cref="GetSummary(string)"/>,
-    ///     <see cref="GetRemarks(string)"/>, and <see cref="GetReturns(string)"/>.
+    ///     <see cref="GetRemarks(string)"/>, and <see cref="GetReturns(string)"/>. Several
+    ///     <c>&lt;example&gt;</c> elements are joined in document order, separated by a blank line,
+    ///     and whitespace-only ones are left out.
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the example is
     ///     resolved from the referenced or inherited base member recursively.
     ///     <para>
@@ -560,13 +703,12 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        var el = member.Element("example");
-
         // Treat whitespace-only content the same as a missing element — callers rely on
         // null to indicate no example is present, so an empty-after-trim value must not
-        // be returned as an empty string
-        var text = el?.Value.Trim();
-        return string.IsNullOrEmpty(text) ? null : text;
+        // be returned as an empty string; repeated <example> elements are joined in order
+        return JoinRepeatedTexts(
+            member.Elements("example").Select(e => e.Value.Trim()),
+            ParagraphSeparator);
     }
 
     /// <summary>
@@ -583,7 +725,9 @@ public sealed partial class XmlDocReader
     ///     accessors. This preserves inline references and inline code within a prose run rather
     ///     than emitting them as isolated, broken fragments.
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the example parts are
-    ///     resolved from the referenced or inherited base member recursively.
+    ///     resolved from the referenced or inherited base member recursively. Several
+    ///     <c>&lt;example&gt;</c> elements contribute their parts in document order, so each prose
+    ///     part stays its own paragraph.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier.</param>
     /// <returns>
@@ -613,7 +757,8 @@ public sealed partial class XmlDocReader
     ///     The language comes from the optional <c>lang</c> attribute on a <c>&lt;code&gt;</c> element
     ///     (for example <c>&lt;code lang="xml"&gt;</c>). It is sanitized to the characters
     ///     <c>[A-Za-z0-9_+#-]</c>; a missing, empty, or invalid value falls back to
-    ///     <c>csharp</c>. Prose parts carry an empty language, which consumers must ignore.
+    ///     <c>csharp</c>. Prose parts carry an empty language, which consumers must ignore. The parts
+    ///     of several <c>&lt;example&gt;</c> elements follow each other in document order.
     ///     <para>
     ///     Limitations: <c>lang</c> is honored for a <c>&lt;code&gt;</c> element that is a direct
     ///     child of <c>&lt;example&gt;</c> or is nested in a <c>&lt;para&gt;</c> within it. It is
@@ -628,16 +773,19 @@ public sealed partial class XmlDocReader
     internal IReadOnlyList<(bool IsCode, string Content, string Language)> GetExampleBlocks(string memberId, CrefLinkContext? linkContext = null)
     {
         var member = ResolveMemberElement(memberId, new HashSet<string>(StringComparer.Ordinal));
-        var el = member?.Element("example");
-        if (el == null)
+        if (member == null)
         {
             return Array.Empty<(bool, string, string)>();
         }
 
         // An <example> without any <code> child is prose (for example a sentence describing usage),
         // so it flows through the same mixed pipeline and is rendered as a paragraph rather than
-        // being mislabeled as a csharp code fence
-        return BuildMixedExampleParts(el, linkContext ?? _displayContext);
+        // being mislabeled as a csharp code fence. Repeated <example> elements contribute their
+        // parts in document order; an empty one contributes none
+        var context = linkContext ?? _displayContext;
+        return member.Elements("example")
+            .SelectMany(example => BuildMixedExampleParts(example, context))
+            .ToList();
     }
 
     /// <summary>Reads and sanitizes the <c>lang</c> attribute of a <c>&lt;code&gt;</c> element.</summary>
@@ -669,10 +817,11 @@ public sealed partial class XmlDocReader
         var parts = new List<(bool IsCode, string Content, string Language)>();
         var proseBuilder = new StringBuilder();
 
-        // Flushes any accumulated prose content to the parts list and resets the builder
+        // Flushes any accumulated prose content to the parts list and resets the builder; the
+        // prose is written as a paragraph, so a leading heading opening is escaped
         void FlushProse()
         {
-            var text = NormalizeSingleLine(proseBuilder.ToString());
+            var text = MarkdownEscaper.EscapeHeadingSyntax(NormalizeSingleLine(proseBuilder.ToString()));
             proseBuilder.Clear();
             if (text.Length > 0)
             {
@@ -931,7 +1080,11 @@ public sealed partial class XmlDocReader
         var codeBlocks = new Dictionary<string, string>(StringComparer.Ordinal);
         var builder = new StringBuilder();
         AppendNodeText(builder, element.Nodes(), singleLine: false, codeBlocks, linkContext);
-        var text = RestoreCodeBlockPlaceholders(NormalizeDocumentationText(builder.ToString()), codeBlocks);
+
+        // Escape heading syntax while code blocks and code spans are still placeholders, so code
+        // is never touched and no prose line becomes a heading the page's anchors do not know
+        var prose = MarkdownEscaper.EscapeHeadingSyntax(NormalizeDocumentationText(builder.ToString()));
+        var text = RestoreCodeBlockPlaceholders(prose, codeBlocks);
         return text.Length == 0 ? null : text;
     }
 
@@ -958,7 +1111,11 @@ public sealed partial class XmlDocReader
         var codeBlocks = new Dictionary<string, string>(StringComparer.Ordinal);
         var builder = new StringBuilder();
         AppendNodeText(builder, element.Nodes(), singleLine: true, codeBlocks, linkContext);
-        var text = RestoreCodeBlockPlaceholders(NormalizeSingleLine(builder.ToString()), codeBlocks);
+
+        // A single line can only be an ATX heading (a summary written as a paragraph, or a list
+        // item); escape it before the code spans are restored, so code is never touched
+        var prose = MarkdownEscaper.EscapeHeadingSyntax(NormalizeSingleLine(builder.ToString()));
+        var text = RestoreCodeBlockPlaceholders(prose, codeBlocks);
         return text.Length == 0 ? null : text;
     }
 
@@ -997,7 +1154,7 @@ public sealed partial class XmlDocReader
             switch (node)
             {
                 case XText text:
-                    builder.Append(text.Value);
+                    AppendTextNode(builder, text);
                     break;
                 case XElement element:
                     AppendElementText(builder, element, singleLine, codeBlocks, linkContext);
@@ -1026,12 +1183,142 @@ public sealed partial class XmlDocReader
         switch (node)
         {
             case XText text:
-                builder.Append(text.Value);
+                AppendTextNode(builder, text);
                 break;
             case XElement element:
                 AppendElementText(builder, element, singleLine, codeBlocks, linkContext);
                 break;
         }
+    }
+
+    /// <summary>
+    ///     Appends the text of an XML text node to <paramref name="builder"/>, escaped with
+    ///     <see cref="EscapeXmlText"/>.
+    /// </summary>
+    /// <remarks>
+    ///     The documentation file is loaded with whitespace preserved, so the space between two inline
+    ///     elements (<c>&lt;c&gt;a&lt;/c&gt; &lt;c&gt;b&lt;/c&gt;</c>, two adjacent <c>&lt;see&gt;</c>
+    ///     references) arrives as a whitespace-only text node and is kept: the normalizers then turn
+    ///     it into one space, or into a line break when it holds one. Such a node adds nothing when the
+    ///     output already ends a line — after a <c>&lt;para&gt;</c>, a list, a <c>&lt;br/&gt;</c>, or a
+    ///     fenced code block — so the indentation between two paragraphs of the file never becomes an
+    ///     extra blank line. Text with any other character is always appended in full.
+    /// </remarks>
+    /// <param name="builder">The string builder that accumulates the output text.</param>
+    /// <param name="text">The text node to append.</param>
+    private static void AppendTextNode(StringBuilder builder, XText text)
+    {
+        var value = text.Value;
+        if (string.IsNullOrWhiteSpace(value) && builder.Length > 0 && builder[^1] == '\n')
+        {
+            return;
+        }
+
+        builder.Append(EscapeXmlText(value));
+    }
+
+    /// <summary>
+    ///     Returns the text of an XML text node (or an explicit <c>&lt;see&gt;</c> label) with the
+    ///     characters that would turn it into raw HTML or a character reference backslash-escaped,
+    ///     so it renders as the characters the author wrote.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Doc text is Markdown, but an XML documentation file can only hold <c>&lt;</c> and
+    ///         <c>&amp;</c> in text as the references <c>&amp;lt;</c> and <c>&amp;amp;</c>, so every
+    ///         such character the parser returns was written by the author as a literal character:
+    ///         <c>List&amp;lt;T&amp;gt;</c> means the text <c>List&lt;T&gt;</c>, which GitHub would
+    ///         otherwise drop as an unknown HTML tag, and <c>&amp;lt;h2&amp;gt;</c> would become a raw
+    ///         HTML heading that takes a heading id the emitter never registered. Every <c>&lt;</c>
+    ///         and <c>&gt;</c> gets a backslash (as in names, see
+    ///         <see cref="MarkdownEscaper.EscapeCompact"/>), and an <c>&amp;</c> gets one only when it
+    ///         starts a character reference (<c>&amp;name;</c>, <c>&amp;#35;</c>, <c>&amp;#x23;</c>),
+    ///         so <c>A &amp; B</c> and <c>&amp;&amp;</c> stay readable. Every other character, including
+    ///         Markdown emphasis, links, and code spans written in the text, is kept as Markdown.
+    ///     </para>
+    ///     <para>
+    ///         Applied once, to text nodes only: code (<c>&lt;c&gt;</c>, <c>&lt;code&gt;</c>), names in
+    ///         code spans, and cref labels built from identifiers are rendered elsewhere and never pass
+    ///         through here. Pure and thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="text">The decoded text of the node. Not null.</param>
+    /// <returns>The text with its angle brackets and reference-starting ampersands escaped.</returns>
+    private static string EscapeXmlText(string text)
+    {
+        // Most text has no angle bracket or ampersand, so it is returned without copying
+        if (text.AsSpan().IndexOfAny('<', '>', '&') < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length + 8);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c is '<' or '>' || (c == '&' && StartsCharacterReference(text, i)))
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Determines whether the <c>&amp;</c> at <paramref name="index"/> starts a Markdown character
+    ///     reference: an entity name, a decimal reference, or a hexadecimal reference, closed by
+    ///     <c>;</c>.
+    /// </summary>
+    /// <param name="text">The text being escaped.</param>
+    /// <param name="index">The index of an <c>&amp;</c> in <paramref name="text"/>.</param>
+    /// <returns>
+    ///     <see langword="true"/> for <c>&amp;</c> followed by an ASCII letter and up to 31 more
+    ///     letters or digits, by <c>#</c> and 1 to 7 digits, or by <c>#x</c> (or <c>#X</c>) and 1 to 6
+    ///     hexadecimal digits, then <c>;</c>.
+    /// </returns>
+    /// <remarks>
+    ///     The limits are the CommonMark reference lengths; a name that is not a real HTML entity is
+    ///     still escaped, which only adds a backslash that does not show.
+    /// </remarks>
+    private static bool StartsCharacterReference(string text, int index)
+    {
+        var i = index + 1;
+        if (i < text.Length && text[i] == '#')
+        {
+            // A numeric reference: decimal digits, or x and hexadecimal digits
+            i++;
+            var hex = i < text.Length && text[i] is 'x' or 'X';
+            if (hex)
+            {
+                i++;
+            }
+
+            var digitsStart = i;
+            while (i < text.Length && (hex ? char.IsAsciiHexDigit(text[i]) : char.IsAsciiDigit(text[i])))
+            {
+                i++;
+            }
+
+            var digits = i - digitsStart;
+            return digits >= 1 && digits <= (hex ? 6 : 7) && i < text.Length && text[i] == ';';
+        }
+
+        // An entity name: an ASCII letter, then letters or digits
+        if (i >= text.Length || !char.IsAsciiLetter(text[i]))
+        {
+            return false;
+        }
+
+        var nameStart = i;
+        while (i < text.Length && char.IsAsciiLetterOrDigit(text[i]))
+        {
+            i++;
+        }
+
+        return i - nameStart <= 32 && i < text.Length && text[i] == ';';
     }
 
     /// <summary>
@@ -1104,6 +1391,10 @@ public sealed partial class XmlDocReader
             case "i":
             case "em":
                 AppendEmphasisElementText(builder, element, "*", singleLine, codeBlocks, linkContext);
+                break;
+            case "a" when !string.IsNullOrWhiteSpace(element.Attribute("href")?.Value):
+                // An HTML anchor becomes a Markdown link, like <see href>
+                builder.Append(FormatHrefLink(element, element.Attribute("href")!.Value));
                 break;
             default:
                 AppendNodeText(builder, element.Nodes(), singleLine, codeBlocks, linkContext);
@@ -1692,7 +1983,8 @@ public sealed partial class XmlDocReader
 
     /// <summary>
     ///     Returns the display text for a <c>&lt;see&gt;</c> or <c>&lt;seealso&gt;</c>
-    ///     element, preferring the <c>langword</c> attribute, then explicit element text, then a
+    ///     element, preferring the <c>langword</c> attribute, then an <c>href</c> without a <c>cref</c>
+    ///     (a Markdown link, see <see cref="FormatHrefLink"/>), then explicit element text, then a
     ///     formatted <c>cref</c> attribute, and finally an empty string when none are present.
     /// </summary>
     /// <remarks>
@@ -1742,13 +2034,23 @@ public sealed partial class XmlDocReader
             return FormatAsInlineCodeSpan(langword);
         }
 
+        // A web reference (<see href="url">text</see>) becomes a Markdown link; a cref, when both
+        // are present, wins, as it does for the compiler
+        var href = element.Attribute("href")?.Value;
+        if (!string.IsNullOrWhiteSpace(href) && string.IsNullOrWhiteSpace(element.Attribute("cref")?.Value))
+        {
+            return FormatHrefLink(element, href);
+        }
+
         // If the element provides explicit display text, prefer it over formatting the cref,
         // but still attempt to resolve and link the cref using that explicit text as the link's
         // label — otherwise a valid in-assembly reference with a custom label (e.g.
         // <see cref="ArgumentValidator">the validator</see>) would never become a clickable
         // link. TryLinkifyCref returns the label unchanged when there is no link context or the
-        // cref does not resolve, preserving the existing fallback exactly.
-        var explicitText = NormalizeDocumentationText(element.Value);
+        // cref does not resolve, preserving the existing fallback exactly. The label is author
+        // text, so its angle brackets and references are escaped like any other text node; as a
+        // link label its brackets and a trailing backslash are escaped too (EscapeLinkLabel).
+        var explicitText = NormalizeDocumentationText(EscapeXmlText(element.Value));
         if (explicitText.Length > 0)
         {
             var explicitCref = element.Attribute("cref")?.Value;
@@ -1761,9 +2063,16 @@ public sealed partial class XmlDocReader
             // (ShouldWrapInCodeSpan is false for constructors) — only FormatCref's classification
             // is needed here, not its formatted text, since the explicit label is always used.
             var (_, shouldLink) = FormatCref(explicitCref, targets: null);
-            return shouldLink
-                ? TryLinkifyCref(explicitCref, explicitText, linkContext)
-                : explicitText;
+            if (!shouldLink)
+            {
+                return explicitText;
+            }
+
+            // A link always adds its brackets and destination, so a result equal to the label
+            // means no link was made and the text is kept exactly as it reads in prose
+            var label = EscapeLinkLabel(explicitText);
+            var linked = TryLinkifyCref(explicitCref, label, linkContext);
+            return string.Equals(linked, label, StringComparison.Ordinal) ? explicitText : linked;
         }
 
         var cref = element.Attribute("cref")?.Value;
@@ -1844,12 +2153,120 @@ public sealed partial class XmlDocReader
     }
 
     /// <summary>
+    ///     Renders a web reference — <c>&lt;see href&gt;</c>, <c>&lt;seealso href&gt;</c>, or an HTML
+    ///     <c>&lt;a href&gt;</c> — as a Markdown inline link <c>[label](destination)</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The label is the element's text, escaped like any text node (see <see cref="EscapeXmlText"/>)
+    ///     and then as a link label (see <see cref="EscapeLinkLabel"/>), so it cannot close the link
+    ///     early, hold a nested link, or escape its own closing bracket with a trailing backslash.
+    ///     Without text the label is the URL itself, escaped as a name (see
+    ///     <see cref="MarkdownEscaper.EscapeCompact"/>). The destination is the trimmed URL with the
+    ///     characters that would end or break a Markdown link destination percent-encoded (see
+    ///     <see cref="EncodeLinkDestination"/>), so the link stays valid in prose and in table cells.
+    /// </remarks>
+    /// <param name="element">The element carrying the reference.</param>
+    /// <param name="href">The non-blank <c>href</c> attribute value.</param>
+    /// <returns>The Markdown link.</returns>
+    private static string FormatHrefLink(XElement element, string href)
+    {
+        var url = href.Trim();
+        var text = NormalizeSingleLine(EscapeXmlText(element.Value));
+        var label = text.Length > 0 ? EscapeLinkLabel(text) : MarkdownEscaper.EscapeCompact(url);
+        return $"[{label}]({EncodeLinkDestination(url)})";
+    }
+
+    /// <summary>
+    ///     Escapes already escaped Markdown text for use as the label of an inline link, so the label
+    ///     ends exactly at the link's closing bracket.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Inside a label a square bracket would close the link early or open a nested link, and a
+    ///         backslash written last (<c>a\</c>) would escape the closing bracket the link adds,
+    ///         leaving <c>[a\](url)</c> as broken text. A backslash is counted as escaping the next
+    ///         character only when it ends an odd run of backslashes, as in CommonMark. Each square
+    ///         bracket that is not already escaped by such a run gets a backslash, and an odd run at the
+    ///         end of the label gets one more, so it shows as the backslashes written and the closing
+    ///         bracket stays unescaped.
+    ///     </para>
+    ///     <para>
+    ///         Every other backslash is kept as it is: a backslash the author wrote as a Markdown escape
+    ///         (<c>\[</c>, <c>\*</c>) still escapes its character, and the backslash
+    ///         <see cref="EscapeXmlText"/> put before an angle bracket or a character reference still
+    ///         escapes it, so nothing is escaped twice. Pure and thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="text">The label text, already escaped for prose. Not null.</param>
+    /// <returns>The label text; the same instance when it holds no bracket or backslash.</returns>
+    private static string EscapeLinkLabel(string text)
+    {
+        if (text.AsSpan().IndexOfAny('[', ']', '\\') < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length + 8);
+        var backslashRun = 0;
+        foreach (var c in text)
+        {
+            // An even run (none included) leaves the bracket unescaped, so escape it
+            if (c is '[' or ']' && backslashRun % 2 == 0)
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+            backslashRun = c == '\\' ? backslashRun + 1 : 0;
+        }
+
+        // An odd run at the end would escape the closing bracket of the link
+        if (backslashRun % 2 == 1)
+        {
+            builder.Append('\\');
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Percent-encodes the characters of <paramref name="url"/> that a Markdown link destination
+    ///     cannot hold as they are.
+    /// </summary>
+    /// <remarks>
+    ///     Encoded are ASCII control characters and spaces (they end the destination), parentheses
+    ///     (an unbalanced one ends it), angle brackets, backslashes (a backslash escapes the next
+    ///     character), and the pipe (it splits a table cell). Each is written as its UTF-8 byte in
+    ///     <c>%XX</c> form, which a browser decodes to the same URL. Every other character, including
+    ///     non-ASCII letters and existing <c>%XX</c> sequences, is kept.
+    /// </remarks>
+    /// <param name="url">The trimmed URL.</param>
+    /// <returns>The destination text.</returns>
+    private static string EncodeLinkDestination(string url)
+    {
+        var builder = new StringBuilder(url.Length + 8);
+        foreach (var c in url)
+        {
+            if (c <= ' ' || c == '\u007F' || c is '(' or ')' or '<' or '>' or '\\' or '|')
+            {
+                builder.Append('%').Append(((int)c).ToString("X2", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
     ///     Formats a <c>cref</c> as the Markdown text of a table cell, such as the type cell of an
     ///     exception table.
     /// </summary>
     /// <remarks>
     ///     The cell is prose, not a code span, so the raw label <see cref="FormatCref"/> returns for a
-    ///     code span is escaped once with the shared rule (see <see cref="MarkdownText.EscapeInline"/>),
+    ///     code span is escaped once with the shared rule (see <see cref="MarkdownEscaper.EscapeCompact"/>),
     ///     and a name such as <c>_Fault</c> or <c>List&lt;T&gt;</c> renders literally. A result that is
     ///     never wrapped in a code span (a constructor, or an unresolved <c>!:</c> cref) is already
     ///     escaped by <see cref="FormatCref"/> and is used as it is.
@@ -1860,7 +2277,7 @@ public sealed partial class XmlDocReader
     private static string FormatCrefForCell(string cref, CrefTargetResolver? targets)
     {
         var (text, isCodeLabel) = FormatCref(cref, targets);
-        return isCodeLabel ? MarkdownText.EscapeInline(text) : text;
+        return isCodeLabel ? MarkdownEscaper.EscapeCompact(text) : text;
     }
 
     /// <summary>
@@ -1884,7 +2301,7 @@ public sealed partial class XmlDocReader
     ///     angle brackets (<c>List&lt;T&gt;</c>), because a code span shows its content literally; a
     ///     caller that writes it as prose escapes it once (see <see cref="FormatCrefForCell"/>). The
     ///     constructor branch and an unresolved or unknown-kind cref (<c>!:</c>) are never wrapped, so
-    ///     they are returned already escaped for prose with <see cref="MarkdownText.EscapeInline"/>.
+    ///     they are returned already escaped for prose with <see cref="MarkdownEscaper.EscapeCompact"/>.
     /// </returns>
     private static (string Text, bool ShouldWrapInCodeSpan) FormatCref(string cref, CrefTargetResolver? targets)
     {
@@ -1931,7 +2348,7 @@ public sealed partial class XmlDocReader
             'T' => (FormatTypeName(memberTarget), true),
             'M' or 'P' or 'F' or 'E' => FormatMemberReference(kind, memberTarget, parameters, returnType, resolvedMember),
             // An unresolved (!:) or unknown-kind cref is written as prose, so its raw text is escaped
-            _ => (MarkdownText.EscapeInline(target), false),
+            _ => (MarkdownEscaper.EscapeCompact(target), false),
         };
     }
 
@@ -2021,7 +2438,7 @@ public sealed partial class XmlDocReader
             // An instance (#ctor) or static (#cctor) constructor collapses to its type name. Never
             // wrapped in a code span (ShouldWrapInCodeSpan is false here), so the raw name is
             // escaped for prose with the shared rule, not only its angle brackets
-            return (MarkdownText.EscapeInline(FormatTypeName(typeName)), false);
+            return (MarkdownEscaper.EscapeCompact(FormatTypeName(typeName)), false);
         }
 
         // A resolved method reads exactly like its own heading, so the reader sees the same

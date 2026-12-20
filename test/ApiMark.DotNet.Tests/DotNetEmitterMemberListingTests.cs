@@ -88,8 +88,8 @@ public class DotNetEmitterMemberListingTests
     /// <returns>The heading ids.</returns>
     private static List<string> HeadingIds(InMemoryMarkdownWriter writer)
     {
-        var table = new HeadingAnchorTable();
-        return writer.Operations.OfType<HeadingOperation>().Select(h => table.RegisterHeading(h.Text)).ToList();
+        var allocator = new PageAnchorAllocator();
+        return writer.Operations.OfType<HeadingOperation>().Select(h => allocator.AddHeading(h.Text)).ToList();
     }
 
     /// <summary>Loads the fixture assembly.</summary>

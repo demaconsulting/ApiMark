@@ -131,10 +131,13 @@ selected early in `DotNetGenerator.Parse`, before the cref-link index exists).
   or `null` when absent.
 - *ExampleMemberId* (`string?`): Member ID of the carrier whose `<example>` won,
   or `null` when absent.
+- *SeeAlsoMemberId* (`string?`, default `null`): Member ID of the first carrier with
+  `<seealso>` references, or `null` when none has any.
 - *GetSummary(XmlDocReader, CrefLinkContext?)* / *GetRemarks(XmlDocReader,
-  CrefLinkContext?)* / *GetExampleParts(XmlDocReader, CrefLinkContext?)*:
+  CrefLinkContext?)* / *GetExampleParts(XmlDocReader, CrefLinkContext?)* /
+  *GetSeeAlso(XmlDocReader, CrefLinkContext?)*:
   On-demand accessors that resolve the corresponding member ID's text via
-  `XmlDocReader.GetSummary`/`GetRemarks`/`GetExampleBlocks`, optionally
+  `XmlDocReader.GetSummary`/`GetRemarks`/`GetExampleBlocks`/`GetSeeAlso`, optionally
   resolving `<see cref>`/`<seealso cref>` references to Markdown links when a
   `CrefLinkContext` is supplied; return `null`/empty when no member ID was set.
   `GetExampleParts` returns `(IsCode, Content, Language)` triples, propagating each

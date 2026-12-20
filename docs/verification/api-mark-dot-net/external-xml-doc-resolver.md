@@ -46,6 +46,10 @@ itself, only path strings and the sibling/`ref`/`lib`-swapped XML file.
   there.
 - `TryGetMember(memberId, declaringAssemblyHint)` falls back to the full in-order scan of every configured reference
   path when the hint is absent, does not match any configured path, or the hinted path does not contain the member.
+- `TryGetMember(memberId, declaringAssemblyHint, declaringAssemblyPath)` finds a member in the XML documentation
+  beside the loaded declaring assembly file when it is not configured, and falls back to the configured paths when
+  that file has no documentation.
+- `TryGetMember` returns member elements that keep the whitespace between two inline elements.
 
 ### Test Scenarios
 
@@ -162,3 +166,16 @@ reference path. Without this fallback, the fast path could make a valid
 member in another configured reference path permanently unreachable. This
 scenario is tested by
 `ExternalXmlDocResolver_TryGetMemberWithHint_HintMatchesConfiguredPathButMemberMissing_FallsBackToFullScan`.
+
+**Documentation beside the loaded declaring assembly**: Arrange a configured `Configured.dll` without XML and a
+`Loaded.dll` with `Loaded.xml` beside it that is not configured. Expected: the two-argument lookup with the hint
+`Loaded` finds nothing, and the three-argument lookup with the path of `Loaded.dll` returns the member. Tested by
+`ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathNotConfigured_ReadsSiblingXml`.
+
+**Loaded assembly without documentation falls back**: Arrange a configured `Configured.dll` with XML and a loaded
+`Loaded.dll` without. Expected: the three-argument lookup returns the member from the configured path. Tested by
+`ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathWithoutXml_FallsBackToConfiguredPaths`.
+
+**Whitespace between inline elements is kept**: Arrange a sibling XML file whose summary is `<c>a</c> <c>b</c>`.
+Expected: the returned summary element's value is `a b`, not `ab`. Tested by
+`ExternalXmlDocResolver_TryGetMember_SpaceBetweenInlineElements_KeepsWhitespace`.

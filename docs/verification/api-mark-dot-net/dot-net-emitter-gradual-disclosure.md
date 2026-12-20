@@ -1,6 +1,6 @@
 ## DotNetEmitterGradualDisclosure
 
-<!-- cspell:ignore processint resetint resetstring anchorclash itemint itemstring extensionstringsize extensionref intsize -->
+<!-- cspell:ignore processint resetint resetstring anchorclash itemint itemstring extensionstringsize extensionref intsize yint xint caféint -->
 
 ### Verification Approach
 
@@ -54,6 +54,14 @@ service or network dependency is needed.
 - Init-only properties render `init`; generic method signatures include type parameters and constraints; record and
   struct kind keywords are correct.
 - Each fenced example block carries its own language; prose example parts are not fenced.
+- A delegate page documents the delegate's `<param>`, `<returns>`, and `<exception>` in Parameters, Returns, and
+  Exceptions sections after Type Parameters, with an External Types section for external parameter types.
+- Type, member, extension-block, and namespace pages write the `<seealso>` references as a `**See also:**` paragraph
+  (before any section heading on a type page, last on a member page), and property and indexer pages a `**Value:**`
+  paragraph.
+- At the `All` tier a static constructor written in source is listed after the instance constructors on the
+  constructors' page as `static Type()`; below `All`, and for a synthesized static constructor, it is not listed.
+- A derived positional record's primary constructor shows the standard constructor sentence.
 
 ### Test Scenarios
 
@@ -367,6 +375,23 @@ overloads whose types differ only in punctuation, and `Reset(string)` gets `rese
 `DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors` and
 `DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub`.
 
+**Overload anchors of names outside ASCII**: Arrange the `AnchorSlugShapes` fixture, whose overload groups are
+named with a letter number (`Ⅻ`), connector punctuation (`x‿y`), a capital I with dot above (`İx`), and a
+combining acute accent (`Café`), each with a parameterless and an `int` overload. Act by computing each group's
+overload anchors. Expected: the ids github-slugger gives the headings, with the characters kept and lower-cased
+(`ⅻ-1` and `ⅻint`, `x‿y-1` and `x‿yint`, `i` and U+0307 followed by `x-1` and `xint`, `café-1` and `caféint`),
+where the earlier slug dropped them (`""` and `int` for `Ⅻ`). Tested by
+`DotNetEmitterGradualDisclosure_BuildOverloadAnchors_NonAsciiIdentifierCharacters_MatchGitHubIds`.
+
+**Doc prose adds no heading to an overload page**: Arrange the `DocProseShapes` fixture, whose `Process()`
+remarks hold `# Usage`, `## Process`, `Title` over `---`, an XML-escaped `<h2>` tag, `List<T>`, and `&amp;`, and
+whose `Process(int)` parameter and remarks hold `## The value to process.`, `Steps` over `===`, and `# Done`. Act
+by emitting the fixture and reading the `Process` overload page. Expected: no paragraph line or table cell is an
+ATX heading line (also after list or quote markers), an underline below text, or an unescaped HTML heading tag;
+the words are kept with the heading openings, underlines, angle brackets, and reference ampersand escaped; and the
+ids of the page's headings, numbered in page order, include every anchor `BuildOverloadAnchors` computes for the
+group. Tested by `DotNetEmitterGradualDisclosure_Emit_OverloadProseWithHeadingLines_PageHasOnlyComputedHeadings`.
+
 **Indexer parameters**: Arrange the `CrefLinkingClass` indexer, which documents its `index` parameter, and
 `ImplicitIndexerClass`, whose indexer inherits the interface indexer's documentation. Act by emitting gradual
 disclosure. Expected: each indexer page has a Parameters table with the single row `index`, `int`, and the
@@ -464,8 +489,9 @@ destination. Escaping adds only backslashes, so heading anchors are unchanged. T
 `DotNetEmitterGradualDisclosure_Emit_UnderscoreNames_RowsEscaped`,
 `DotNetEmitterGradualDisclosure_Emit_UndocumentedGenericBase_InheritedHeadingCodeSpanHasNoBackslash`,
 `DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere`,
-`DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels`, and
-`DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`.
+`DotNetEmitterGradualDisclosure_Emit_AllFixtures_NoUnescapedEmphasisOrCodeDelimitersInHeadingsOrLinkLabels`,
+`DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor`, and
+`DotNetEmitter_EscapeMarkdownHeading_DollarAndClosingHash_AreEscaped`.
 
 **Bracketed default values keep member links intact**: Arrange the `UnderscoreNames` methods `Describe`, `Open`,
 and `Close`, whose string defaults are `"[a](b) &amp; *c*"`, a lone `"["`, and a lone `"]"`. Act by emitting
@@ -536,6 +562,17 @@ no Operators section and no implementation method. The internal member is listed
 `DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_TypePageListsBlocksUnderExtensionMembers` and
 `DotNetEmitterGradualDisclosure_Emit_InternalExtensionMember_ListedOnlyAtAllTier`.
 
+**Merged extension blocks show every block's documentation**: Arrange the `RepeatedExtensionBlocks` fixture, whose
+two `extension(string text)` blocks have identical declarations and their own summary and remarks. Expected: one
+`extension(string text)` sub-section whose signature is followed by both summaries and then both remarks, each as its
+own paragraph in declaration order, then one Receiver row, and the members of both blocks. Tested by
+`DotNetEmitterGradualDisclosure_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks`.
+
+**Partial type documented on two parts**: Arrange the `RepeatedDocPartial` fixture, a partial class with a summary
+and remarks on each part. Expected: the type page has one paragraph with both summaries and one with both remarks,
+separated by a blank line in declaration order, and the namespace page row reads both summaries joined by a space.
+Tested by `DotNetEmitterGradualDisclosure_Emit_PartialTypeSummaries_ShowEveryPart`.
+
 **Extension member pages**: Expected exact pages: an instance property with the receiver-prefixed heading, the
 scoped signature, and the Receiver table; a generic method of a generic block with the block's type parameter
 before the method's own, the Receiver table, and the Parameters table; a static method and a static property
@@ -573,3 +610,60 @@ maps each conversion's implementation method to the conversion's section on the 
 `DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages`,
 `DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations`, and
 `DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations`.
+
+**Delegate page documents parameters, return value, and exceptions**: Arrange the `DocHandler<in T>` fixture, whose doc
+comment has `<typeparam>`, `<param>`, `<returns>`, and `<exception>`. Expected: the headings `DocHandler\<T\>`,
+`Type Parameters`, `Parameters`, `Returns`, and `Exceptions` in that order, the row `value | T | The value to handle.`,
+the paragraph `` `true` when the value was handled. ``, and an exception row for `ArgumentNullException`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DelegatePage_ListsParametersReturnsAndExceptions`.
+
+**Delegate with ref and params parameters**: Arrange `DocRefDelegate(ref int slot, params object?[] rest)`. Expected:
+the headings `DocRefDelegate`, `Parameters`, and `Returns`, and the rows `slot | ref int | The slot to read.` and
+`rest | params object?[] | Additional arguments.`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_RefDelegate_ListsRefAndParamsParameters`.
+
+**Delegate with an external parameter type**: Arrange `DocExternalCallback(ExternalBaseClass source)`. Expected: the
+headings `DocExternalCallback`, `Parameters`, and `External Types`, with `ExternalBaseClass` listed in its namespace.
+Tested by `DotNetEmitterGradualDisclosure_Emit_DelegateWithExternalParameterType_ListsExternalTypes`.
+
+**Delegate parameters come from Invoke**: Arrange the `DocRefDelegate` and `DocWidget` types. Expected:
+`DotNetEmitter.GetDocumentedParameters` returns `slot` and `rest` with the `Invoke` method as the nullable-context
+owner for the delegate, and nothing for the class. Tested by
+`DotNetEmitter_GetDocumentedParameters_Delegate_ReturnsInvokeParameters`.
+
+**See also line on a type page**: Arrange `DocWidget` with `<seealso cref="DocHandler{T}"/>`, a titled `href`, and an
+untitled `href` holding parentheses and a space, and `DocHandler<T>` with `<seealso cref="DocWidget"/>`. Expected:
+``**See also:** [`DocHandler<T>`](DocHandler{1}.md), [Online docs](https://example.com/docs), [https://example.com/a(b) c](https://example.com/a%28b%29%20c)``
+and ``**See also:** [`DocWidget`](DocWidget.md)``. Tested by
+`DotNetEmitterGradualDisclosure_Emit_SeeAlso_LinksCrefAndHref`.
+
+**See also line and anchor link on a member page**: Arrange `DocWidget.Run`, whose summary holds an `<a href>` and
+which has a cref and an `href` `<seealso>`. Expected: the summary
+`Runs the widget; see [the run guide](https://example.com/run).` and a last paragraph that starts with
+``**See also:** [`DocWidget.Count`](`` and ends with the URL link. Tested by
+`DotNetEmitterGradualDisclosure_Emit_MemberSeeAlsoAndAnchor_RenderLinks`.
+
+**Value line on property and indexer pages**: Arrange `DocWidget.Count` and the indexer `DocWidget[int]`, each with a
+`<value>`. Expected: `**Value:** The number of items; see [the count docs](https://example.com/count).` and
+``**Value:** The item at `index`.``. Tested by `DotNetEmitterGradualDisclosure_Emit_PropertyValue_RendersValueLine`.
+
+**Static constructor at the All tier**: Arrange `DocWidget`, which declares a documented static constructor and a
+parameterless instance constructor. Expected: the row `[DocWidget (2 overloads)](DocWidget/DocWidget.md)`, the
+constructors' page headings `DocWidget`, `DocWidget()`, and `static DocWidget()`, the signatures `public DocWidget()`
+and `static DocWidget()`, and the static constructor's summary. Tested by
+`DotNetEmitterGradualDisclosure_Emit_StaticConstructorAtAllTier_ListedWithConstructors`.
+
+**Undocumented and synthesized static constructors**: Arrange `DocUndocumentedStatic` (an undocumented static
+constructor) and `DocImplicitStatic` (a static field initializer only). Expected: the first's constructors' page has
+the heading `static DocUndocumentedStatic()` followed by the no-description placeholder; the second lists no static
+constructor. Tested by
+`DotNetEmitterGradualDisclosure_Emit_UndocumentedAndSynthesizedStaticConstructors_ListedOnlyWhenDeclared`.
+
+**Static constructor below the All tier**: Arrange the same fixtures at `PublicAndProtected`. Expected: the row
+`[DocWidget()](DocWidget/DocWidget.md)` and no static constructor row on either type page. Tested by
+`DotNetEmitterGradualDisclosure_Emit_StaticConstructorBelowAllTier_NotListed`.
+
+**Derived record primary constructor**: Arrange `DocPoint3(int X, int Y, int Z) : DocPoint(X, Y)` with a type summary
+that the compiler copies onto the constructor. Expected: the constructor page's description is
+``Initializes a new instance of the `DocPoint3` record.`` in both formats, never the type summary. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DerivedRecordPrimaryConstructor_UsesStandardSummary`.

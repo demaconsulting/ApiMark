@@ -5018,4 +5018,1039 @@ public class XmlDocReaderTests
             Assert.Equal("See `ExplicitNestedImpl.NestedInterfaceHost<string>.Inner<int>.INested<long>.Changed`.", changed);
         }
     }
+
+    #region Doc prose headings and XML-escaped characters
+
+    /// <summary>
+    ///     Validates that ATX heading lines in remarks get a backslash before their first number sign,
+    ///     so they render as paragraph text rather than headings the page's anchors do not know.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_HeadingLines_RenderAsText()
+    {
+        // Arrange: remarks with an H1 and an H2 line between text lines
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                Intro.
+                # Usage
+                Call it.
+                ## Process
+                Then wait.
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Intro.\n\\# Usage\nCall it.\n\\## Process\nThen wait.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a line of hyphens or equals signs under remarks text gets a backslash, so it
+    ///     cannot turn the text above it into a setext heading.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_SetextUnderline_RendersAsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                Title
+                ---
+                Other title
+                ===
+                Body.
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Title\n\\---\nOther title\n\\===\nBody.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a single-line summary, a parameter description, and an example's prose that
+    ///     start with a heading opening get a backslash before the number sign.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HeadingOpening_RendersAsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Go(System.Int32)">
+              <summary># Starts like a heading.</summary>
+              <param name="x">## Also like a heading.</param>
+              <example># Steps<code>var x = 1;</code></example>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var summary = reader.GetSummary("M:Foo.Bar.Go(System.Int32)");
+            var parameter = Assert.Single(reader.GetParams("M:Foo.Bar.Go(System.Int32)"));
+            var example = reader.GetExampleParts("M:Foo.Bar.Go(System.Int32)");
+
+            // Assert
+            Assert.Equal(@"\# Starts like a heading.", summary);
+            Assert.Equal(@"\## Also like a heading.", parameter.Description);
+            Assert.Equal((false, @"\# Steps"), example[0]);
+            Assert.Equal((true, "var x = 1;"), example[1]);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that XML-escaped angle brackets in a summary render literally (backslash-escaped),
+    ///     so a generic name such as <c>List&lt;T&gt;</c> is not dropped as an HTML tag.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_XmlEscapedAngleBrackets_RenderLiterally()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Returns a List&lt;T&gt; when a &gt; b.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"Returns a List\<T\> when a \> b.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an XML-escaped HTML heading tag in remarks renders as text rather than as a raw
+    ///     HTML heading, and that an XML heading element keeps only its text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_EscapedHtmlHeading_RendersAsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>&lt;h2&gt;Raw&lt;/h2&gt; and <h3>Element</h3>.</remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"\<h2\>Raw\</h2\> and Element.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an ampersand that would start a character reference renders literally, while
+    ///     an ampersand that cannot start one stays as written.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_EscapedCharacterReference_RendersLiterally()
+    {
+        // Arrange: &amp;amp; is the text "&amp;", &amp;#35; is "&#35;", &amp;#x23; is "&#x23;"
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Write &amp;amp;, &amp;#35;, and &amp;#x23;; A &amp; B, a &amp;&amp; b, and &amp;nope.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"Write \&amp;, \&#35;, and \&#x23;; A & B, a && b, and &nope.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an explicit <c>&lt;see&gt;</c> label is escaped like other text, so
+    ///     <c>List&lt;T&gt;</c> renders literally in the label.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeLabelWithAngleBrackets_RendersLiterally()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see cref="T:Foo.Baz">the List&lt;T&gt; wrapper</see>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"See the List\<T\> wrapper.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that code is never escaped: a fenced <c>&lt;code&gt;</c> block keeps its heading
+    ///     lines and angle brackets, and a <c>&lt;c&gt;</c> code span keeps its angle brackets and
+    ///     ampersand reference.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_CodeWithHeadingAndAngleBrackets_IsUnchanged()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                Use <c>List&lt;T&gt; &amp;amp;</c>:
+                <code>
+                # comment
+                var list = new List&lt;int&gt;();
+                ---
+                </code>
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Use `List<T> &amp;`:\n\n```csharp\n# comment\nvar list = new List<int>();\n---\n```", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
+
+    #region Repeated summary and remarks
+
+    /// <summary>
+    ///     Validates that several <c>&lt;summary&gt;</c> elements of one entry are all rendered by the
+    ///     single-line accessor, joined by one space in document order.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_RepeatedSummaries_JoinedInDocumentOrder()
+    {
+        // Arrange: the shape the compiler writes for a partial type documented on two parts
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>First part.</summary>
+              <remarks>First remarks.</remarks>
+              <summary>Second <c>part</c>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("First part. Second `part`.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;summary&gt;</c> elements of one entry render as separate
+    ///     paragraphs in the multi-line summary, in document order.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummaryMarkdown_RepeatedSummaries_SeparateParagraphs()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>First part.</summary>
+              <summary>Second part.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummaryMarkdown("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("First part.\n\nSecond part.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;remarks&gt;</c> elements of one entry render as separate
+    ///     paragraphs in document order, leaving out an empty one.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_RepeatedRemarks_SeparateParagraphs()
+    {
+        // Arrange: the shape the compiler writes for merged extension blocks, with an empty middle element
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>First block.
+              More of the first block.</remarks>
+              <remarks>   </remarks>
+              <remarks>Third block.</remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("First block.\nMore of the first block.\n\nThird block.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an empty first <c>&lt;summary&gt;</c> does not hide a later one: both summary
+    ///     accessors return the later text, and an entry whose summaries are all empty has none.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary/>
+              <summary>Later.</summary>
+            </member>
+            <member name="T:Foo.Empty">
+              <summary/>
+              <summary>  </summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("Later.", reader.GetSummary("T:Foo.Bar"));
+            Assert.Equal("Later.", reader.GetSummaryMarkdown("T:Foo.Bar"));
+            Assert.Null(reader.GetSummary("T:Foo.Empty"));
+            Assert.Null(reader.GetSummaryMarkdown("T:Foo.Empty"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;returns&gt;</c> elements of one entry render as separate
+    ///     paragraphs in document order, leaving out an empty one.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetReturns_RepeatedReturns_SeparateParagraphs()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run">
+              <returns>First.</returns>
+              <returns>   </returns>
+              <returns>Second <c>x</c>.</returns>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var returns = new XmlDocReader(path).GetReturns("M:Foo.Bar.Run");
+
+            // Assert
+            Assert.Equal("First.\n\nSecond `x`.", returns);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;value&gt;</c> elements of one entry render as separate
+    ///     paragraphs in document order, and that an empty first one does not hide a later one.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetValue_RepeatedValues_SeparateParagraphs()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Bar.Count">
+              <value/>
+              <value>The count.</value>
+              <value>Never negative.</value>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var value = new XmlDocReader(path).GetValue("P:Foo.Bar.Count");
+
+            // Assert
+            Assert.Equal("The count.\n\nNever negative.", value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;example&gt;</c> elements of one entry are all returned in
+    ///     document order, leaving out an empty one: joined by a blank line in the raw example text,
+    ///     and as consecutive parts in the structured example.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetExampleParts_RepeatedExamples_AllPartsInDocumentOrder()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run">
+              <example>Call it once.</example>
+              <example/>
+              <example>Or twice: <code>Run(); Run();</code></example>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var parts = reader.GetExampleParts("M:Foo.Bar.Run");
+            var text = reader.GetExample("M:Foo.Bar.Run");
+
+            // Assert
+            Assert.Equal(
+                [(false, "Call it once."), (false, "Or twice:"), (true, "Run(); Run();")],
+                parts);
+            Assert.Equal("Call it once.\n\nOr twice: Run(); Run();", text);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an entry whose <c>&lt;returns&gt;</c>, <c>&lt;value&gt;</c>, and
+    ///     <c>&lt;example&gt;</c> elements are all empty has no returns, value, or example.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetReturns_AllRepeatedElementsEmpty_ReturnsNull()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Bar.Item(System.Int32)">
+              <returns/>
+              <returns>  </returns>
+              <value/>
+              <value> </value>
+              <example/>
+              <example>  </example>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Null(reader.GetReturns("P:Foo.Bar.Item(System.Int32)"));
+            Assert.Null(reader.GetValue("P:Foo.Bar.Item(System.Int32)"));
+            Assert.Null(reader.GetExample("P:Foo.Bar.Item(System.Int32)"));
+            Assert.Empty(reader.GetExampleParts("P:Foo.Bar.Item(System.Int32)"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
+
+    #region Doc elements of issue 161
+
+    /// <summary>
+    ///     Validates that <c>&lt;see href="url"&gt;text&lt;/see&gt;</c> renders as a Markdown link with
+    ///     the element text as its label, and that a cref wins over an href.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeHref_RendersMarkdownLink()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Read <see href="https://example.com/guide">the guide</see> or <see cref="T:Foo.Baz" href="https://example.com/x">Baz</see>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Read [the guide](https://example.com/guide) or Baz.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a <c>&lt;see href&gt;</c> without text uses the URL as its label, and that the
+    ///     characters that would break a link destination (space, parentheses, angle brackets,
+    ///     backslash, pipe) are percent-encoded while the label is escaped as a name.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeHrefWithoutText_UsesUrlAsLabel()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see href="https://example.com/a(b) c"/> and <see href="https://example.com/x|y\z?q=&lt;1&gt;"/>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(
+                @"See [https://example.com/a(b) c](https://example.com/a%28b%29%20c) and [https://example.com/x|y\\z?q=\<1\>](https://example.com/x%7Cy%5Cz?q=%3C1%3E).",
+                summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a square bracket in the text of a <c>&lt;see href&gt;</c> is escaped, so the
+    ///     label cannot close the link early.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeHrefTextWithBrackets_EscapesBrackets()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see href="https://example.com">[docs]</see>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"See [\[docs\]](https://example.com).", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an HTML anchor <c>&lt;a href="url"&gt;text&lt;/a&gt;</c> renders as a Markdown
+    ///     link, and that an anchor without an <c>href</c> keeps only its text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HtmlAnchor_RendersMarkdownLink()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Read <a href="https://example.com/run">the run guide</a> and <a name="x">plain</a>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Read [the run guide](https://example.com/run) and plain.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="XmlDocReader.GetSeeAlso(string)"/> returns the top-level
+    ///     <c>&lt;seealso&gt;</c> references in document order: a cref as a code span, an href with text
+    ///     as a link, and an href without text as a link labeled with the URL; an empty one is left out
+    ///     and an inline <c>&lt;seealso&gt;</c> inside the summary is not listed.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSeeAlso_CrefAndHref_ReturnsReferencesInOrder()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Inline <seealso cref="T:Foo.Inline"/>.</summary>
+              <seealso cref="T:Foo.Baz"/>
+              <seealso href="https://example.com/docs">Online docs</seealso>
+              <seealso/>
+              <seealso href="https://example.com/raw"/>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var references = new XmlDocReader(path).GetSeeAlso("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(
+                ["`Baz`", "[Online docs](https://example.com/docs)", "[https://example.com/raw](https://example.com/raw)"],
+                references);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a member without <c>&lt;seealso&gt;</c>, and an unknown member, have no
+    ///     references.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSeeAlso_NoSeeAlso_ReturnsEmpty()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Plain.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Empty(reader.GetSeeAlso("T:Foo.Bar"));
+            Assert.Empty(reader.GetSeeAlso("T:Foo.Missing"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a member with a bare <c>&lt;inheritdoc/&gt;</c> inherits the base member's
+    ///     <c>&lt;seealso&gt;</c> references.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSeeAlso_InheritDoc_ReturnsInherited()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Derived.Run">
+              <inheritdoc/>
+            </member>
+            <member name="M:Foo.Base.Run">
+              <summary>Runs.</summary>
+              <seealso href="https://example.com/run">Run guide</seealso>
+            </member>
+            """);
+        var chain = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["M:Foo.Derived.Run"] = new List<string> { "M:Foo.Base.Run" },
+        };
+        try
+        {
+            // Act
+            var references = new XmlDocReader(path, chain).GetSeeAlso("M:Foo.Derived.Run");
+
+            // Assert
+            Assert.Equal(["[Run guide](https://example.com/run)"], references);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="XmlDocReader.GetValue(string)"/> returns the rendered
+    ///     <c>&lt;value&gt;</c> text, and <see langword="null"/> when the member has none.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetValue_MemberWithValue_ReturnsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Bar.Count">
+              <summary>Gets the count.</summary>
+              <value>The number of <c>items</c>.</value>
+            </member>
+            <member name="P:Foo.Bar.Name">
+              <summary>Gets the name.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("The number of `items`.", reader.GetValue("P:Foo.Bar.Count"));
+            Assert.Null(reader.GetValue("P:Foo.Bar.Name"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a property with a bare <c>&lt;inheritdoc/&gt;</c> inherits the base property's
+    ///     <c>&lt;value&gt;</c> text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetValue_InheritDoc_ReturnsInherited()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Derived.Count">
+              <inheritdoc/>
+            </member>
+            <member name="P:Foo.Base.Count">
+              <summary>Gets the count.</summary>
+              <value>The base count.</value>
+            </member>
+            """);
+        var chain = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["P:Foo.Derived.Count"] = new List<string> { "P:Foo.Base.Count" },
+        };
+        try
+        {
+            // Act
+            var value = new XmlDocReader(path, chain).GetValue("P:Foo.Derived.Count");
+
+            // Assert
+            Assert.Equal("The base count.", value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
+
+    #region Whitespace between inline elements
+
+    /// <summary>
+    ///     Validates that the space between two inline code elements, and between two adjacent
+    ///     <c>&lt;see&gt;</c> references, is kept in the single-line summary.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SpaceBetweenInlineElements_KeepsSpace()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary><c>a</c> <c>b</c> and <see langword="null"/> <see cref="T:Foo.Baz"/> or <paramref name="x"/>   <b>y</b>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("`a` `b` and `null` `Baz` or `x` **y**.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a line break between two inline elements is kept in multi-line text and
+    ///     becomes one space in single-line text (a parameter description).
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_LineBreakBetweenInlineElements_KeepsLineBreak()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run(System.Int32)">
+              <remarks>
+                <c>a</c>
+                <c>b</c>
+              </remarks>
+              <param name="x"><c>a</c>
+                <c>b</c></param>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("`a`\n`b`", reader.GetRemarks("M:Foo.Bar.Run(System.Int32)"));
+            Assert.Equal("`a` `b`", Assert.Single(reader.GetParams("M:Foo.Bar.Run(System.Int32)")).Description);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the indentation between paragraphs, lists, and code blocks adds no blank
+    ///     line: consecutive <c>&lt;para&gt;</c> elements stay on consecutive lines, a list stays
+    ///     separated by one blank line, and the code block content is unchanged.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                <para>First.</para>
+                <para>Second.</para>
+                <list type="bullet">
+                  <item><description>One.</description></item>
+                  <item><description>Two.</description></item>
+                </list>
+                <code>
+                if (x)
+                    y();
+                </code>
+                <para>Last.</para>
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(
+                "First.\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.",
+                remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the space between two inline elements of documentation inherited from a
+    ///     referenced assembly's XML file is kept too.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace()
+    {
+        // Arrange: the base member lives in a referenced assembly's XML documentation file
+        var dir = Path.Join(Path.GetTempPath(), "ApiMarkTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Derived.Run">
+              <inheritdoc/>
+            </member>
+            """);
+        try
+        {
+            var dllPath = Path.Join(dir, "Base.dll");
+            File.WriteAllBytes(dllPath, []);
+            File.WriteAllText(Path.ChangeExtension(dllPath, ".xml"), """
+                <?xml version="1.0"?>
+                <doc>
+                  <members>
+                    <member name="M:Ext.Base.Run">
+                      <summary>Runs <c>a</c> <c>b</c>.</summary>
+                    </member>
+                  </members>
+                </doc>
+                """);
+            var resolver = new ExternalXmlDocResolver([dllPath]);
+            var chain = new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["M:Foo.Derived.Run"] = new List<string> { "M:Ext.Base.Run" },
+            };
+
+            // Act
+            var summary = new XmlDocReader(path, chain, resolver.TryGetMember).GetSummary("M:Foo.Derived.Run");
+
+            // Assert
+            Assert.Equal("Runs `a` `b`.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    #endregion
+
+    #region Link labels with backslashes
+
+    /// <summary>
+    ///     Validates that a backslash written at the end of a <c>&lt;see href&gt;</c>,
+    ///     <c>&lt;a href&gt;</c>, or <c>&lt;seealso href&gt;</c> label gets a second backslash, so it
+    ///     cannot escape the closing bracket of the link.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HrefLabelEndingInBackslash_KeepsLinkValid()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see href="https://example.com/u">a\</see> and <a href="https://example.com/d">C:\dir\</a>.</summary>
+              <seealso href="https://example.com/p">path\</seealso>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var summary = reader.GetSummary("T:Foo.Bar");
+            var seeAlso = reader.GetSeeAlso("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"See [a\\](https://example.com/u) and [C:\dir\\](https://example.com/d).", summary);
+            Assert.Equal([@"[path\\](https://example.com/p)"], seeAlso);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a backslash before a bracket in a link label cannot unescape the bracket:
+    ///     an even run of backslashes gets one more before the bracket, while a bracket the author
+    ///     escaped, the backslash added before an angle bracket, and an even run at the end are kept
+    ///     without escaping anything twice.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HrefLabelBackslashBeforeBracket_EscapesBracketOnce()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary><see href="https://example.com/a">x\\]y</see> <see href="https://example.com/b">\[a\] &lt;b&gt; c\\</see></summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"[x\\\]y](https://example.com/a) [\[a\] \<b\> c\\](https://example.com/b)", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an explicit <c>&lt;see cref&gt;</c> label used as a link label has its
+    ///     brackets and trailing backslash escaped, while the same label left unlinked keeps its text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_LinkedCrefLabelEndingInBackslash_KeepsLinkValid()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var path = WriteXmlDoc("""
+                <member name="T:Foo.Bar">
+                  <summary>See <see cref="T:ApiMark.DotNet.Fixtures.SampleClass">the [sample] class\</see> now.</summary>
+                </member>
+                """);
+            try
+            {
+                // Act
+                var reader = new XmlDocReader(path);
+                var linked = reader.GetSummary("T:Foo.Bar", context);
+                var unlinked = reader.GetSummary("T:Foo.Bar", null);
+
+                // Assert
+                Assert.Equal(@"See [the \[sample\] class\\](SampleClass.md) now.", linked);
+                Assert.Equal(@"See the [sample] class\ now.", unlinked);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    #endregion
 }

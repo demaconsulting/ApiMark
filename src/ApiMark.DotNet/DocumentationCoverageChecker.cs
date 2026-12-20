@@ -168,6 +168,9 @@ internal static class DocumentationCoverageChecker
         // constructor with a standard sentence, so the generated Markdown never shows a
         // placeholder for a constructor this check exempts. Without debug symbols the predicate
         // is false, so the constructor is checked (and reported when undocumented) like any other.
+        // A static constructor written in source is checked too (it is private, so only at the
+        // All tier); the one the compiler synthesizes for static field initializers is not (see
+        // DotNetEmitter.IsSpecialNameNonConstructor).
         foreach (var method in type.Methods
             .Where(m => !DotNetEmitter.IsSpecialNameNonConstructor(m) && !DotNetEmitter.IsCompilerGenerated(m) && !DotNetEmitter.IsImplicitDefaultConstructor(m) && IsVisible(m)))
         {

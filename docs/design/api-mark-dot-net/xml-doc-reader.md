@@ -87,6 +87,8 @@ contexts such as table cells and bullet quick-index lines. Resolves
 number, or table), the list is rendered inline using single-line numbered
 markers (`(1) item one (2) item two`) via `AppendInlineMarkerList` rather than
 losing item separation — see "Single-line vs. multi-line list rendering" below.
+See "Repeated documentation elements" below for an entry with several
+`<summary>` elements.
 
 **GetSummaryMarkdown**: Returns the full multi-line Markdown rendering of the
 `<summary>` element for `memberId`, or `null` if absent. Unlike `GetSummary`,
@@ -101,6 +103,26 @@ single-line contract for table cells. Resolves `<inheritdoc />` first.
 **GetRemarks**: Returns trimmed remarks text for `memberId`, or `null` if
 absent. May contain multiple lines. Resolves `<inheritdoc />` first.
 
+**Repeated documentation elements** (`JoinRepeatedTexts`): a member entry
+can hold the same element more than once — the compiler merges the doc comments
+of C# 14 extension blocks with identical declarations (one marker type, one
+entry) and of the parts of a partial type, an `<inheritdoc path>` filter can
+match several elements, and an author can write an element such as `<example>`
+twice. `GetSummary`, `GetSummaryMarkdown`, `GetRemarks`, `GetReturns`, and
+`GetValue` render every `<summary>` (or `<remarks>`, `<returns>`, `<value>`)
+element of the resolved entry (`member.Elements(name)`, document order) with
+their usual renderer, drop those that render empty, and join the rest: with a
+blank line (`ParagraphSeparator`, `"\n\n"`) in the multi-line accessors, so each
+element is its own paragraph, and with one space (`SingleLineSeparator`) in
+`GetSummary`, whose text goes into table cells and list entries (`<returns>` and
+`<value>` have no single-line accessor). They return `null` when no element has
+text, so an empty first element no longer hides a later one, and
+`DocumentationCoverageChecker` (through `GetSummary`) accepts it. `GetExample`
+joins the trimmed raw text of every `<example>` the same way, with a blank line,
+and `GetExampleBlocks` (and `GetExampleParts`) concatenate the parts of every
+`<example>` in document order, so each prose part stays its own paragraph and an
+empty `<example>` contributes nothing.
+
 **GetParams**: Returns parameter names and descriptions for `memberId` as
 `IReadOnlyList<(string Name, string? Description)>`. Returns an empty list
 when the member is absent. `<param>` elements without a `name` attribute are
@@ -113,7 +135,25 @@ with no embedded literal newline rather than render as a fenced code block,
 which would otherwise corrupt the table.
 
 **GetReturns**: Returns trimmed returns text for `memberId`, or `null` if
-absent. Resolves `<inheritdoc />` first.
+absent. Resolves `<inheritdoc />` first. Several `<returns>` elements are joined
+as separate paragraphs (see "Repeated documentation elements" above).
+
+**GetValue**: Returns the `<value>` text of `memberId` (what a property or indexer
+represents), rendered like `GetReturns` through `GetDocumentationText` (several
+`<value>` elements joined as separate paragraphs), or `null` if
+absent. Resolves `<inheritdoc />` first. The emitters write it as a `**Value:**` line on
+property and indexer pages and sections.
+
+**GetSeeAlso**: Returns the top-level `<seealso>` elements of `memberId` (the direct
+children of its `<member>` entry, written beside `<summary>`), in document order, each
+rendered by `GetInlineReferenceText` exactly as an inline `<see>` would be and normalized to
+one line: a `cref` as its code-span label (linked when a `CrefLinkContext` resolves it to an
+emitted page), an `href` as a Markdown link (see *Web references* below). References that
+render empty are left out; an empty list when there are none or the member is absent.
+Resolves `<inheritdoc />` first. A `<seealso>` inside the text of another element is rendered
+where it is written and is not part of this list. Like the other accessors it has a public
+overload and an internal `CrefLinkContext` overload. The emitters write the list as a
+`**See also:** a, b` paragraph (`DotNetEmitter.FormatSeeAlso`).
 
 **GetExceptions**: Returns all `cref` attribute values from `<exception>`
 elements for `memberId` as `IReadOnlyList<string>`. Returns an empty list when
@@ -129,7 +169,8 @@ via `GetSingleLineDocumentationText` for the same table-cell safety reason —
 every caller writes it into a Markdown table cell.
 
 **GetExample**: Returns trimmed example text for `memberId`, or `null` when
-the `<example>` element is absent or contains only whitespace. Resolves
+every `<example>` element is absent or contains only whitespace. Several
+`<example>` elements are joined with a blank line. Resolves
 `<inheritdoc />` first.
 
 > **Note**: `GetExample` returns raw text content using `element?.Value.Trim()`
@@ -145,7 +186,8 @@ either directly or nested in a `<para>`, the entire text is returned as a single
 code block after applying `DedentCode`, with the default language. When a `<code>`
 child is present directly or under a `<para>`, text nodes become prose blocks and
 `<code>` elements become code blocks with `DedentCode` applied to each, honoring
-`lang` for nested code. Resolves `<inheritdoc />` first.
+`lang` for nested code. The parts of several `<example>` elements follow each
+other in document order. Resolves `<inheritdoc />` first.
 
 - **Language**: a code block's language is the trimmed `lang` attribute of its
   `<code>` element. The value is accepted only if it is non-empty and consists
@@ -232,6 +274,19 @@ independently surround themselves with a blank line, e.g. a list immediately
 followed by a fenced code block. `NormalizeSingleLine` is not changed by this,
 since it already discards every blank line as part of joining non-empty lines
 with spaces.
+
+**Whitespace between inline elements**: the constructor loads the file with
+`LoadOptions.PreserveWhitespace`, so a whitespace-only text node between two
+inline elements — the space in `<c>a</c> <c>b</c>`, or between two adjacent
+`<see>` references — reaches `AppendNodeText` instead of being dropped by the
+parser. `AppendTextNode` appends it like any text node, so the normalizers turn
+it into one space (a line break in multi-line text when it holds one, which
+`NormalizeSingleLine` again joins with a space): `` `a` `b` `` rather than one
+glued span. A whitespace-only node adds nothing when the output already ends
+with a line break — after a `<para>`, a list, a `<br/>`, or a fenced code block
+— so the indentation between the blocks of a doc comment never becomes an extra
+blank line and their rendering is unchanged. The content of `<c>` and `<code>`
+is read from the element value and is not affected.
 
 #### Single-line vs. multi-line list rendering
 
@@ -582,6 +637,42 @@ tuple.
   cross-reference link would require an architectural change beyond this
   method's scope.
 
+#### Web references (`href`)
+
+A `<see>` or `<seealso>` with a non-blank `href` and no `cref` (a `cref` wins when both
+are present, as for the compiler), and an HTML `<a>` with a non-blank `href` (handled in
+`AppendElementText`), render through `FormatHrefLink` as the Markdown inline link
+`[label](destination)`:
+
+- *Label*: the element's text, escaped like a text node (`EscapeXmlText`), on one line,
+  then escaped as a link label by `EscapeLinkLabel`, so the label cannot end the link early,
+  hold a nested link, or escape the link's closing bracket. Without text the label is the
+  trimmed URL escaped as a name (`MarkdownEscaper.EscapeCompact`).
+- *Destination*: the trimmed URL with `EncodeLinkDestination` percent-encoding (as the
+  `%XX` of the character) every ASCII control character and space, `(`, `)`, `<`, `>`, `\`,
+  and `|`, which would end the destination, start an escape, or split a table cell. Other
+  characters, including non-ASCII letters and existing `%XX` sequences, are kept.
+
+So `<see href="https://example.com/a(b) c"/>` reads
+`[https://example.com/a(b) c](https://example.com/a%28b%29%20c)` and
+`<a href="https://example.com/run">the run guide</a>` reads
+`[the run guide](https://example.com/run)`. An `<a>` without `href` keeps only its text.
+
+**EscapeLinkLabel** (private static): escapes text that is already escaped for prose so it
+can be the label of an inline link. A backslash escapes the next character only when it
+ends an odd run of backslashes (CommonMark), so the method tracks the length of the run
+before each character: a `[` or `]` after an even run (none included) gets a backslash, and
+an odd run at the end of the label gets one more, so `a\` reads `[a\\](url)` instead of
+`[a\](url)`, whose closing bracket would be escaped. Every other backslash is kept: a
+bracket the author escaped (`\[`) stays escaped once, and the backslash `EscapeXmlText`
+put before `<`, `>`, or a character reference is never doubled. It returns the same
+instance when the text holds no bracket or backslash. Used by `FormatHrefLink` and by
+`GetInlineReferenceText` for an explicit `<see cref>` label that becomes a link: the
+escaped label goes to `TryLinkifyCref`, and when no link is made (a result equal to the
+label) the unescaped prose text is returned, so unlinked output is unchanged. A cref label
+built by `FormatCref` is a code span, whose content cannot end the link, and needs no
+label escaping.
+
 #### Member and type-only cref inline code span wrapping
 
 `GetInlineReferenceText` wraps a `<see>`/`<seealso>` reference's display text
@@ -640,7 +731,7 @@ unescaped form, because a label that `ShouldWrapInCodeSpan` marks for wrapping
 is shown in a code span, whose content is rendered literally — an escaping
 backslash would otherwise appear as a stray visible character (rendering as
 `List\<T\>.Add()` instead of the intended `List<T>.Add()`). A caller that
-writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
+writes such a label as prose escapes it once with `MarkdownEscaper.EscapeCompact`
 (see *FormatCrefForCell* below).
 
 - `GetInlineReferenceText` wraps a type or member cref's raw label in a code
@@ -648,12 +739,12 @@ writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
   `ShouldWrapInCodeSpan` is `true`.
 - The two results that are never wrapped are escaped where they are made:
   - `FormatMemberReference`'s constructor (`#ctor` or `#cctor`) branch escapes the raw
-    type name with the shared `MarkdownText.EscapeInline` rule (see
-    *MarkdownText*), because a constructor cref collapses to the bare type
+    type name with the shared `MarkdownEscaper.EscapeCompact` rule (see
+    *MarkdownEscaper*), because a constructor cref collapses to the bare type
     name, which is written as prose: a name such as `_Builder<T>` becomes
     `\_Builder\<T\>`, not only its angle brackets escaped.
   - `FormatCref`'s fallback branch, for an unresolved (`!:`) or unknown-kind
-    cref, returns the raw text escaped with `MarkdownText.EscapeInline`:
+    cref, returns the raw text escaped with `MarkdownEscaper.EscapeCompact`:
     `!:M(delegate*<int, void>)` reads `M(delegate\*\<int, void\>)` instead of
     turning the `*` into emphasis.
 - This resolves the chicken-and-egg problem that `FormatCref` cannot know
@@ -664,7 +755,7 @@ writes such a label as prose escapes it once with `MarkdownText.EscapeInline`
 
 **FormatCrefForCell** (private static): Formats the `cref` of an exception table row as the
 type cell. The cell is prose, so it escapes the raw label `FormatCref` returns once with
-`MarkdownText.EscapeInline`; a constructor or unresolved cref, which `FormatCref`
+`MarkdownEscaper.EscapeCompact`; a constructor or unresolved cref, which `FormatCref`
 already returns escaped, is used as it is. A type such as `_Fault<T>` reads `\_Fault\<T\>`.
 
 **DedentCode** (private static): Removes common leading whitespace
@@ -789,6 +880,38 @@ assembly (a type of it, or a member of one of its types, whether or not that mem
 never passed to `TryLinkifyExternalCref`: it stays a plain code span, because a mapped assembly's namespaces
 may be a prefix of the documented assembly's own.
 
+#### Doc prose escaping (no headings, literal XML-escaped characters)
+
+Doc text is Markdown, with two exceptions that make it show what the author wrote and keep it from
+adding a heading to the page it is written on:
+
+- *Heading syntax*: `GetDocumentationText` (summary, remarks, returns), `GetSingleLineDocumentationText`
+  (single-line summary, parameter, type-parameter, and exception text), and the prose parts of
+  `BuildMixedExampleParts` pass their normalized text through `MarkdownEscaper.EscapeHeadingSyntax`
+  (see *MarkdownEscaper*), so an ATX heading line (`# Usage`, `- ## Step`) or a `---`/`===` line under
+  text gets a backslash and renders as paragraph text. The call is made before
+  `RestoreCodeBlockPlaceholders`, while every fenced block and protected code span is still a
+  single-line placeholder token, so code can never be touched; a Markdown fence typed in the prose
+  itself is honored by `EscapeHeadingSyntax`'s own fence tracking. A single line can only open an ATX
+  heading, so for single-line text only that rule can fire.
+- *XML-escaped characters* (`EscapeXmlText`): an XML documentation file can hold `<` and `&` in text
+  only as `&lt;` and `&amp;`, so each one the parser returns is a literal character the author wrote.
+  Every XML text node (`AppendNodeText`) and every explicit `<see>`/`<seealso>` label
+  (`GetInlineReferenceText`) gets a backslash before each `<` and `>` and before each `&` that starts a
+  character reference (`StartsCharacterReference`: `&` then an ASCII letter and up to 31 more letters
+  or digits, `#` and 1 to 7 digits, or `#x` and 1 to 6 hex digits, then `;`). So `List&lt;T&gt;` renders
+  as `List<T>` instead of being dropped as an HTML tag, `&lt;h2&gt;Raw&lt;/h2&gt;` cannot become a raw
+  HTML heading, and `&amp;amp;` renders as `&amp;`, while `A & B` and `&&` stay as written. Code is never
+  escaped: `<c>`, `<code>`, `<paramref>`, and `langword` text is read from the element value, and cref
+  labels are built from identifiers (escaped once with `EscapeCompact` where written as prose), so none
+  passes through `EscapeXmlText`.
+
+An XML element such as `<h2>` is not a known doc tag and keeps only its text (the default case of
+`AppendElementText`), so it creates no heading either. Escaping was chosen over registering prose
+headings with the page's anchor allocator; see *MarkdownEscaper* for the rationale. The invariant this
+gives the emitters: no doc text the reader returns renders a heading, so every heading of a page is
+one the emitter wrote and counted.
+
 #### Emphasis and code-block language
 
 `b`/`strong` render as `**…**` and `i`/`em` as `*…*` (`AppendEmphasisElementText`). Leading and trailing
@@ -833,6 +956,8 @@ degrades to `null`/empty identically to a purely local miss.
   instance is referenced.
 - **Mono.Cecil** — the `MethodDefinition` a resolved cref names is read for its
   declaring type, type parameters, and parameters.
+- **MarkdownEscaper** (ApiMarkCore) — `EscapeCompact` escapes cref labels written as prose, and
+  `EscapeHeadingSyntax` escapes the heading syntax of rendered doc text (see "Doc prose escaping").
 
 ### Callers
 

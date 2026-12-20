@@ -210,10 +210,18 @@ These helpers are grouped by concern:
   `IsGeneratedCode(ICustomAttributeProvider)`, `IsImplicitDefaultConstructor`,
   `IsObsolete`, `IsListedRecordSynthesizedMember`, `IsNamespaceDocCarrier`: categorize types
   and members to drive conditional rendering paths. `IsSpecialNameNonConstructor` is true for
-  every special-name method that is neither an instance constructor nor an operator, which
-  includes the static constructor (`.cctor`) besides property and event accessors, so a static
-  constructor is never listed or coverage-checked: it is always private, cannot be called, and
-  the compiler never requires its documentation. `IsCompilerGeneratedField`
+  every special-name method that is neither a constructor written in source nor an operator: property
+  and event accessors, and the static constructor (`.cctor`) the compiler synthesizes to run static
+  field initializers. `IsDeclaredStaticConstructor` tells the two kinds of static constructor apart:
+  the C# compiler marks a type `beforefieldinit` exactly when it declares no static constructor, so a
+  `.cctor` of a type without that flag was written in source. A declared static constructor is
+  therefore a candidate member, listed with the constructors (`IsConstructorMember`, ordered after the
+  instance constructors by `GetConstructorOrder`, also in `GetOrderedOverloads`, so it is never the
+  representative of the constructors' page) and coverage-checked; it is always private, so only the
+  `All` tier shows it. It is named `static Type` (`GetMethodGroupName`), so its heading and row read
+  `static Widget()`, `GetAccessibilityPrefix` gives it no `private`, `BuildMethodSignature` declares it
+  `static Widget()`, `GetMemberTypeRef` gives it no type (like an instance constructor), and
+  `DotNetNames.RawMemberName` names it after the type, so it shares the constructors' page. `IsCompilerGeneratedField`
   treats a field as compiler-generated when its name contains angle brackets
   (auto-property and primary-constructor-property backing fields) *or* it
   carries `CompilerGeneratedAttribute` — the latter check is required for a
@@ -437,9 +445,16 @@ These helpers are grouped by concern:
   sections, cref labels, and coverage reports of a type's indexers tell them apart as method overloads are
   told apart; an indexer renamed with `IndexerNameAttribute` keeps its metadata name (`Chars[int]`).
   `GetDocumentedParameters` returns the parameters a member's Parameters table
-  lists with the member that owns their nullable context: a method's parameters, or an indexer's
-  index parameters with the same governing accessor, so both emitters document index parameters
-  like method parameters.
+  lists with the member that owns their nullable context: a method's parameters, an indexer's
+  index parameters with the same governing accessor, or a delegate type's parameters with its
+  `Invoke` method (`GetDelegateInvoke`, also used by `BuildDelegateSignature`), so both emitters
+  document index parameters and delegate parameters like method parameters. A delegate's `<param>`
+  elements are on its `T:` entry, which `GetParameterDescription` reads like a member's.
+- *Shared paragraph builders* — `FormatReturns` (`**Returns:** text`), `FormatValue` (`**Value:** text`, for a
+  property or indexer only), and `FormatSeeAlso` (`**See also:** a, b` from `XmlDocReader.GetSeeAlso`), with
+  `WriteOptionalParagraph` (writes nothing for `null`) and `WriteExceptionTable` (the Exception/Description
+  table), so both emitters word and order these paragraphs identically. The See also line is a paragraph, not
+  a heading, so it adds no heading id and every computed anchor is unchanged.
 - *Operator anchors* — `GetOperatorAnchorToken` maps every C# operator IL name to a distinct
   readable word (`plus`, `minus`, `multiply`, `divide`, `modulus`, `negate`, `unary-plus`,
   `checked-plus`, `plus-assign`, `increment`, `increment-assign`, and so on, one per name, so unary
@@ -537,12 +552,14 @@ These helpers are grouped by concern:
   returns the character unchanged. Mono.Cecil already decodes a lone surrogate in a metadata
   string constant to `U+FFFD`, so the surrogate escape applies to values that reach the formatter
   in another way.
-- *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownText.EscapeInline` rule (see
-  *MarkdownText*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
-  `\`, `` ` ``, `*`, `<`, `>`, and `~` always, a run of `_` unless it is between two letters or digits, `&` only
-  where it would start a character reference, and `[` and `]` where they have no partner or would form a link, so
-  a display name stays intact as a link label. It adds only backslashes, so the heading
-  anchors computed from the escaped text are unchanged. `BuildTypeParameterRows` escapes the type-parameter
+- *Markdown escaping* — `EscapeMarkdownHeading` applies the shared `MarkdownEscaper.EscapeCompact` rule (see
+  *MarkdownEscaper*) to raw text the emitters write into a heading, breadcrumb, link label, table cell, or prose:
+  `\`, `` ` ``, `*`, `<`, `>`, `~`, and `$` always, a run of `_` unless it is between two letters or digits, `&`
+  before an ASCII letter or `#`, where it could start a character reference, the first `#` of a trailing run a
+  heading would strip as its closing sequence, and `[` and `]` only where they have no partner or would form a
+  link, so `int[]` stays compact and a display name stays intact as a link label; line breaks become one space.
+  It adds only backslashes, so the heading anchors computed from the escaped text are unchanged.
+  `BuildTypeParameterRows` escapes the type-parameter
   name cell (`\_TValue`). It is applied once, to raw text, never to Markdown or to text placed in a code span.
 - *Accessibility helpers* — `GetAccessibilityKeyword(MethodDefinition)`,
   `GetAccessibilityKeyword(FieldDefinition)`, `GetAccessibilityKeyword(EventDefinition)`:
@@ -835,8 +852,19 @@ an unresolved group, rendered as a note that names `--reference-paths`. The rows
 emitters as an "Inherited Members" section; they never enter `MemberPageIndex`, `CrefLinkIndices`, or
 documentation coverage, and the declaring type's link never adds to the External Types table.
 
-`IsRecordPrimaryConstructor` identifies a record's parameterized, non-copy constructor whose parameters all
-match properties; `GetMemberSummary` replaces its summary, when identical to the type summary, with
+`IsRecordPrimaryConstructor` identifies a record's parameterized instance constructor by the `Deconstruct` the
+compiler synthesizes for every positional record: the record must itself declare (not inherit) an instance
+`Deconstruct` carrying `CompilerGeneratedAttribute` whose parameters are all `out` and match the constructor's
+parameters in count, order, name, and type (private `IsPositionalDeconstructOf`; an `in` constructor parameter is
+compared by its element type). The compiler marks this method for record classes and record structs, base and
+derived alike, so the primary constructor of a derived positional record (`Point3(int X, int Y, int Z) : Point(X, Y)`)
+qualifies. A hand-written constructor of a non-positional record derived from a positional one
+(`record Derived : Base { public Derived(int X) : base(X) { } }`) does not, although its parameter names match
+inherited properties, because `Derived` declares no `Deconstruct` of its own; a hand-written `Deconstruct` carries no
+`CompilerGeneratedAttribute`, and the copy constructor has no matching `Deconstruct`. A positional record whose
+author declares the exact `Deconstruct` the compiler would synthesize gets none synthesized, so its primary
+constructor is not recognized and keeps the copied summary. `GetMemberSummary` replaces the summary of a
+recognized primary constructor, when identical to the type summary, with
 "Initializes a new instance of the `{Type}` record." (`record struct` for structs). Other constructor
 summaries are kept. When a member has no summary of its own and `IsImplicitDefaultConstructor` is `true`,
 `GetMemberSummary` returns "Initializes a new instance of the `{Type}` class with default values." (`record`
@@ -902,7 +930,9 @@ members (methods, properties, accessors, and operators) that each carry
 special-name static *marker* type per block (`<M>$hash`), which re-declares the block's type parameters with
 their source names and constraints and has a single static `<Extension>$` method whose only parameter is the
 receiver (its name is empty when unnamed; it carries the `ref` kind, nullability, and attributes). Blocks
-with an identical declaration share one marker type. The static class holds one static *implementation*
+with an identical declaration share one marker type, and so one sub-section on the page and one documentation
+entry holding every block's `<summary>` and `<remarks>`, which `XmlDocReader` joins in declaration order (see
+*XmlDocReader*, "Repeated documentation elements"). The static class holds one static *implementation*
 method per skeleton method or accessor, with the block's type parameters first and, for an instance member,
 the receiver as first parameter; no attribute links it to its skeleton. The XML documentation file holds the
 author's documentation under the skeleton IDs (`P:E.<G>$hash.Count`), the block's under the marker type's ID,
@@ -1018,6 +1048,7 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
 - **TypeNameSimplifier** — used by `BuildTypeSignature` and related signature-builder
   helpers to produce idiomatic C# type names; `DotNetEmitter.FlattenArity` delegates
   to `TypeNameSimplifier.FlattenArity` for file-system-safe generic type name segments.
+- **MarkdownEscaper** (ApiMarkCore) — `EscapeCompact`, the escaping rule `EscapeMarkdownHeading` delegates to.
 - **Mono.Cecil** — DotNetEmitter uses Mono.Cecil types (`TypeDefinition`, `MethodDefinition`,
   `PropertyDefinition`, `FieldDefinition`, `EventDefinition`, `TypeReference`, `RequiredModifierType`)
   directly in the signatures and bodies of its static helper methods (signature builders,

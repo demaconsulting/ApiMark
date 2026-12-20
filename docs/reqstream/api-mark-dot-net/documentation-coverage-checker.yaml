@@ -165,3 +165,11 @@ sections:
             tests:
               - DocumentationCoverageChecker_Check_ExtensionBlockMembers_ReportsUndocumentedMemberByCompilerName
               - DocumentationCoverageChecker_Check_ExtensionBlockMembersAtAllTier_ChecksInternalMembersAndProperties
+          - id: ApiMarkDotNet-DocumentationCoverageChecker-CheckStaticConstructorsAtAllTier
+            title: DocumentationCoverageChecker shall check a static constructor written in source at the All tier and report an undocumented one as Type.static Type(), and shall check neither a static constructor below the All tier nor one the compiler synthesizes.
+            justification: |
+              The check demands exactly what the generated reference shows: a static constructor is
+              listed only at the All tier, and a synthesized one has no source to document.
+            tests:
+              - DocumentationCoverageChecker_Check_UndocumentedStaticConstructorAtAllTier_IsReported
+              - DocumentationCoverageChecker_Check_StaticConstructorBelowAllTierOrSynthesized_IsNotChecked

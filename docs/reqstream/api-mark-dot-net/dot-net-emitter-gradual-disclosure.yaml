@@ -373,12 +373,15 @@ sections:
               all slug to processint, and Process() slugs to the page heading's process. GitHub keeps
               the first occurrence and numbers each repeat; a link to the plain slug lands on the first
               section, so the reader reads the documentation of a different overload. Anchors that do
-              not collide keep the form existing links use.
+              not collide keep the form existing links use. The numbering holds only while the page
+              has no other headings, so heading lines in the overloads' doc prose must not render as
+              headings.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_CollidingOverloadHeadingCrefs_LinkToNumberedAnchors
               - DotNetEmitterGradualDisclosure_BuildOverloadAnchors_CollidingHeadings_NumberedLikeGitHub
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
               - DotNetEmitterGradualDisclosure_Emit_OverloadCref_LinksToOverloadHeadingAnchor
+              - DotNetEmitterGradualDisclosure_Emit_OverloadProseWithHeadingLines_PageHasOnlyComputedHeadings
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-UniqueCombinedPageAnchors
             title: DotNetEmitterGradualDisclosure shall give every member section of a page that several members share (indexer overloads, and same-named members of different kinds or of different extension blocks) its own heading and anchor, numbered as GitHub numbers repeated heading ids, and shall link each member's overview row and every cref to the member to that anchor.
             justification: |
@@ -391,6 +394,16 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_SharedPageCrefs_LinkToOwnSections
               - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations
               - DotNetEmitterGradualDisclosure_Emit_AllLinkAnchors_MatchRealHeadings
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-GitHubSlugAnchorIds
+            title: DotNetEmitterGradualDisclosure shall link every overload section of an overload page to the id GitHub gives the section's heading for every character of the heading text, keeping letters, combining marks, letter numbers, and connector punctuation outside ASCII as GitHub does.
+            justification: |
+              C# identifiers may contain combining marks, letter numbers such as Ⅻ, connector
+              punctuation such as ‿, and İ, which GitHub keeps (lower-cased) in a heading id. An
+              anchor that drops them differs from the id of the rendered heading, so links to such
+              members land at the top of the page, or on another overload's section, instead of
+              their own section.
+            tests:
+              - DotNetEmitterGradualDisclosure_BuildOverloadAnchors_NonAsciiIdentifierCharacters_MatchGitHubIds
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexerParameterTable
             title: DotNetEmitterGradualDisclosure shall document an indexer's index parameters on its member page in a Parameters table with their descriptions, written on the indexer or inherited, as for a method.
             justification: |
@@ -443,6 +456,7 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_UnderscoreNamespace_NameEscapedEverywhere
               - DotNetEmitter_EscapeMarkdownHeading_PointerOperatorName_EscapesAsterisks
               - DotNetEmitter_EscapeMarkdownHeading_EscapedHeading_KeepsHeadingAnchor
+              - DotNetEmitter_EscapeMarkdownHeading_DollarAndClosingHash_AreEscaped
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-ShowRefReturnsInTypeCells
             title: DotNetEmitterGradualDisclosure shall begin the Type or Returns cell of a property or method that returns by reference, or of a field that holds a reference, with ref or ref readonly, including each return type of an overload group and the rows of members that share a combined page.
             justification: |
@@ -466,10 +480,13 @@ sections:
             justification: |
               Extension members belong to their receiver, not to the static class; grouping them by
               block shows what each block extends and keeps them apart from the class's own methods,
-              including classic extension methods, whose rows stay unchanged.
+              including classic extension methods, whose rows stay unchanged. Blocks with identical
+              declarations are merged by the compiler, so the merged block's documentation must show
+              every block's summary and remarks.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_ExtensionBlocks_TypePageListsBlocksUnderExtensionMembers
               - DotNetEmitterGradualDisclosure_Emit_InternalExtensionMember_ListedOnlyAtAllTier
+              - DotNetEmitterGradualDisclosure_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-WriteExtensionMemberPages
             title: DotNetEmitterGradualDisclosure shall write the page of each extension member in the folder of its static class, allocated together with the class's own members, with the member's signature inside its block, the block's type parameters before the member's own, and a Receiver table for an instance member, and shall document extension operators on the class's operators page.
             justification: |
@@ -498,3 +515,29 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages
               - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations
               - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-DelegateParametersReturnsExceptions
+            title: DotNetEmitterGradualDisclosure shall document a delegate's parameters, return value, and exceptions from the param, returns, and exception elements of the delegate's documentation in Parameters, Returns, and Exceptions sections of its type page, after Type Parameters, followed by an External Types section for external parameter types.
+            justification: |
+              The compiler writes a delegate's param, returns, and exception elements on the delegate
+              type's own entry. A delegate has no member pages, so without these sections the
+              descriptions of its parameters and return value were lost.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_DelegatePage_ListsParametersReturnsAndExceptions
+              - DotNetEmitterGradualDisclosure_Emit_RefDelegate_ListsRefAndParamsParameters
+              - DotNetEmitterGradualDisclosure_Emit_DelegateWithExternalParameterType_ListsExternalTypes
+              - DotNetEmitter_GetDocumentedParameters_Delegate_ReturnsInvokeParameters
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitSeeAlso
+            title: DotNetEmitterGradualDisclosure shall write the seealso references of a type, extension block, or namespace as a "See also" paragraph after its description and examples, before any section heading, and those of a member as the last paragraph of its page or section, linking cref references like inline see references.
+            justification: |
+              Related documentation named with seealso was dropped. A paragraph rather than a heading
+              adds no heading id, so the computed overload, member, and operator anchors stay valid.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SeeAlso_LinksCrefAndHref
+              - DotNetEmitterGradualDisclosure_Emit_MemberSeeAlsoAndAnchor_RenderLinks
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitPropertyValue
+            title: DotNetEmitterGradualDisclosure shall write the value text of a property or indexer as a "Value" paragraph where a method writes its "Returns" paragraph.
+            justification: |
+              The value element describes what a property or indexer represents and was dropped from
+              the member pages.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_PropertyValue_RendersValueLine

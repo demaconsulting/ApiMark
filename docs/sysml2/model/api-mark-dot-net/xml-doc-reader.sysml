@@ -18,4 +18,8 @@ package ApiMarkDotNet_XmlDocReader {
     dependency XmlDocReader to ApiMarkDotNet_TypeLinkResolver::TypeLinkResolver;
     dependency XmlDocReader to ApiMarkDotNet_DotNetEmitter::DotNetEmitter;
     dependency XmlDocReader to OtsDependencies::MonoCecil;
+
+    // Escapes cref labels written as prose in the compact form so they render literally in Markdown,
+    // and escapes the heading syntax of doc prose so it never adds a heading to a page
+    dependency XmlDocReader to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 }

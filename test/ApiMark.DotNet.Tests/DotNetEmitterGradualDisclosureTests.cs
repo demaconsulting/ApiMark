@@ -1,7 +1,8 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
-// cspell:ignore resetint resetstring
+// cspell:ignore resetint resetstring undertie Bint Fyint xint
 
+using System.Text.RegularExpressions;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.DotNet;
@@ -1412,7 +1413,7 @@ public class DotNetEmitterGradualDisclosureTests
         var anchors = DotNetEmitterGradualDisclosure.BuildOperatorAnchors([plus, minus]);
 
         // Assert: the heading "operator +(Negate, S)" keeps operator-negate-s, so the anchor of - is numbered
-        Assert.Equal("operator-negate-s", MarkdownText.BuildHeadingAnchor(DotNetEmitter.EscapeMarkdownHeading(DotNetEmitter.BuildMethodDisplayName(plus))));
+        Assert.Equal("operator-negate-s", PageAnchorAllocator.Slug(DotNetEmitter.EscapeMarkdownHeading(DotNetEmitter.BuildMethodDisplayName(plus))));
         Assert.Equal("operator-plus-negate-s", anchors[plus]);
         Assert.Equal("operator-negate-s-1", anchors[minus]);
     }
@@ -1448,6 +1449,111 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.Equal("resetint-1", anchors[vector]);
         Assert.Equal("resetint-2", anchors[nullable]);
         Assert.Equal("resetstring", anchors[text]);
+    }
+
+    /// <summary>
+    ///     Validates that heading syntax and XML-escaped HTML in the doc prose of an overload page render
+    ///     as text: no paragraph line or table cell opens an ATX heading, underlines a text line, or
+    ///     holds a raw HTML heading tag, so the page's only headings are the ones the emitter writes,
+    ///     and the ids of the overload headings equal the anchors computed before the page is written.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_OverloadProseWithHeadingLines_PageHasOnlyComputedHeadings()
+    {
+        // Arrange: the fixture's overload group, whose remarks and parameter text hold heading syntax
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.DocProse.DocProseShapes");
+        var overloads = type.Methods.Where(m => m.Name == "Process").OrderBy(m => m.Parameters.Count).ToList();
+        var computed = DotNetEmitterGradualDisclosure.BuildOverloadAnchors(overloads);
+
+        // Act
+        var page = EmitFixture().Writers["ApiMark.DotNet.Fixtures/DocProse/DocProseShapes/Process"].Operations;
+
+        // Assert: no prose line or cell is a heading line, an underline below text, or an HTML heading
+        var atxHeading = new Regex(@"^ {0,3}(>\s?)*([-+*]\s+|\d+[.)]\s+)*#{1,6}(\s|$)");
+        var underline = new Regex(@"^ {0,3}(=+|-+)[ \t]*$");
+        var htmlHeading = new Regex(@"(?<!\\)<h[1-6]", RegexOptions.IgnoreCase);
+        var blocks = page.OfType<ParagraphOperation>().Select(p => p.Text)
+            .Concat(page.OfType<TableOperation>().SelectMany(t => t.Rows.SelectMany(r => r)))
+            .ToList();
+        foreach (var lines in blocks.Select(b => b.Split('\n')))
+        {
+            for (var i = 0; i < lines.Length; i++)
+            {
+                Assert.False(atxHeading.IsMatch(lines[i]), $"Prose line is a heading: {lines[i]}");
+                Assert.False(i > 0 && lines[i - 1].Trim().Length > 0 && underline.IsMatch(lines[i]), $"Prose line underlines text: {lines[i]}");
+                Assert.False(htmlHeading.IsMatch(lines[i]), $"Prose line holds an HTML heading: {lines[i]}");
+            }
+        }
+
+        // Assert: the words are kept, escaped
+        var prose = string.Join("\n", blocks);
+        Assert.Contains("\\# Usage\nCall it once.\n\\## Process\nTitle\n\\---", prose, StringComparison.Ordinal);
+        Assert.Contains(@"\<h2\>Raw\</h2\> returns a List\<T\> and writes \&amp;.", prose, StringComparison.Ordinal);
+        Assert.Contains("Steps\n\\===\n\\# Done", prose, StringComparison.Ordinal);
+        Assert.Contains(@"\## The value to process.", prose, StringComparison.Ordinal);
+
+        // Assert: the ids of the page's headings, numbered in page order, include every computed anchor
+        var allocator = new PageAnchorAllocator();
+        var ids = page.OfType<HeadingOperation>().Select(h => allocator.AddHeading(h.Text)).ToList();
+        Assert.All(overloads, o => Assert.Contains(computed[o], ids));
+    }
+
+    /// <summary>
+    ///     Validates that a partial type documented on two of its parts shows both parts' summaries and
+    ///     remarks on its type page as separate paragraphs in declaration order, and both summaries,
+    ///     joined on one line, in its namespace page row.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_PartialTypeSummaries_ShowEveryPart()
+    {
+        // Arrange / Act
+        var factory = EmitFixture();
+
+        // Assert: the type page's paragraphs after the breadcrumb hold every part's text in order
+        var paragraphs = factory.Writers["ApiMark.DotNet.Fixtures/RepeatedDocs/RepeatedDocPartial"].Operations
+            .OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains("The first part's summary.\n\nThe second part's summary.", paragraphs);
+        Assert.Contains("The first part's remarks.\n\nThe second part's remarks.", paragraphs);
+
+        // Assert: the namespace page row joins the summaries on one line
+        var row = factory.Writers["ApiMark.DotNet.Fixtures/RepeatedDocs"].Operations.OfType<TableOperation>()
+            .SelectMany(t => t.Rows).Single(r => r[0].Contains("RepeatedDocPartial", StringComparison.Ordinal));
+        Assert.Equal("The first part's summary. The second part's summary.", row[^1]);
+    }
+
+    /// <summary>
+    ///     Validates that the overload anchors of names holding C# identifier characters outside ASCII (a
+    ///     letter number, connector punctuation, a capital I with dot above, and a combining mark) are
+    ///     the ids github-slugger gives the overload headings: the characters are kept (lower-cased),
+    ///     not dropped, so a parameterless overload is numbered after its page heading.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_BuildOverloadAnchors_NonAsciiIdentifierCharacters_MatchGitHubIds()
+    {
+        // Arrange: each overload group of the fixture in page order (parameterless overload first)
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.Anchors.AnchorSlugShapes");
+        List<MethodDefinition> Group(string name) =>
+            type.Methods.Where(m => m.Name == name).OrderBy(m => m.Parameters.Count).ToList();
+        List<string> Anchors(List<MethodDefinition> group)
+        {
+            var anchors = DotNetEmitterGradualDisclosure.BuildOverloadAnchors(group);
+            return group.Select(m => anchors[m]).ToList();
+        }
+
+        // Act
+        var twelve = Anchors(Group("\u216B"));
+        var undertie = Anchors(Group("x\u203Fy"));
+        var dottedI = Anchors(Group("\u0130x"));
+        var acute = Anchors(Group("Cafe\u0301"));
+
+        // Assert: Roman numeral twelve lower-cased, the undertie and the combining acute kept, and the
+        // dotted capital I lower-cased to i and a combining dot above, as github-slugger does
+        Assert.Equal(["\u217B-1", "\u217Bint"], twelve);
+        Assert.Equal(["x\u203Fy-1", "x\u203Fyint"], undertie);
+        Assert.Equal(["i\u0307x-1", "i\u0307xint"], dottedI);
+        Assert.Equal(["cafe\u0301-1", "cafe\u0301int"], acute);
     }
 
     /// <summary>Adds a public instance method returning <c>void</c> with the given parameter types to a synthetic type.</summary>

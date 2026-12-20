@@ -10,7 +10,6 @@ package ApiMarkCore {
     public import ApiMarkCore_IDocumentationCoverageCapable::*;
     public import ApiMarkCore_IMarkdownWriterFactory::*;
     public import ApiMarkCore_IMarkdownWriter::*;
-    public import ApiMarkCore_MarkdownText::*;
     public import ApiMarkCore_MarkdownEscaper::*;
     public import ApiMarkCore_OutputManifest::*;
     public import ApiMarkCore_PageAnchorAllocator::*;
@@ -44,7 +43,6 @@ package ApiMarkCore {
         part iMarkdownWriter : IMarkdownWriter;
         part fileMarkdownWriter : FileMarkdownWriter;
         part compactHeadingMarkdownWriter : CompactHeadingMarkdownWriter;
-        part markdownText : MarkdownText;
         part pageAnchorAllocator : PageAnchorAllocator;
         part markdownEscaper : MarkdownEscaper;
         part pathHelpers : PathHelpers;

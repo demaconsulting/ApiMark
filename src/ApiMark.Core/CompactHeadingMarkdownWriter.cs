@@ -37,7 +37,8 @@ namespace ApiMark.Core;
 ///         delimiters, as it does in a heading (for example the C++ member <c>set(const char *)</c>).
 ///         The escapes do not change the id, because the slug of escaped text equals the slug of the
 ///         text it renders. This escaping is not
-///         <see cref="MarkdownText.EscapeInline"/>: it applies to heading text that is already
+///         <see cref="MarkdownEscaper.Escape"/> or <see cref="MarkdownEscaper.EscapeCompact"/>: it
+///         applies to heading text that is already
 ///         Markdown, keeps the escapes the emitters wrote, and adds only the ones the bold delimiters
 ///         need.
 ///     </para>
@@ -178,7 +179,7 @@ public sealed class CompactHeadingMarkdownWriter : IMarkdownWriter
         // A renderer strips the spaces around heading content, and ** next to a space does not open
         // or close bold text, so the entry uses the stripped text; with nothing left, **** alone
         // would be a thematic break, so nothing is written
-        var content = MarkdownText.TrimHeadingContent(text);
+        var content = PageAnchorAllocator.TrimHeadingContent(text);
         if (content.Length == 0)
         {
             return;

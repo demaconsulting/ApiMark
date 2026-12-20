@@ -396,6 +396,7 @@ internal sealed class DotNetEmitterGradualDisclosure
             }
 
             WriteExampleParts(nsWriter, nsDescription.GetExampleParts(ctx.XmlDocs, namespacePageLinkContext));
+            WriteOptionalParagraph(nsWriter, FormatSeeAlso(nsDescription.GetSeeAlso(ctx.XmlDocs, namespacePageLinkContext)));
         }
 
         // List immediate child namespaces (gradual disclosure — one level at a time), in ordinal order
@@ -550,7 +551,8 @@ internal sealed class DotNetEmitterGradualDisclosure
 
         WriteTypeHeaderSections(typeWriter, ctx);
 
-        // Delegates carry all their useful information in the declaration signature —
+        // Delegates carry their signature in the declaration and document its parameters, return
+        // value, and exceptions on the type page itself —
         // the compiler-injected Invoke/BeginInvoke/EndInvoke methods and the synthetic
         // (object, IntPtr) constructor are implementation noise that should never appear
         // in public API docs, analogous to how enum backing fields are suppressed. A C#
@@ -559,7 +561,11 @@ internal sealed class DotNetEmitterGradualDisclosure
         // type at the IL level, and DotNetGenerator.CollectTypeCrefLinkIndex indexes any
         // visible nested type unconditionally, so the Nested Types section below must still
         // run even here to avoid a dangling cref link.
-        if (!IsDelegate(ctx.Type))
+        if (IsDelegate(ctx.Type))
+        {
+            WriteDelegateSections(typeWriter, ctx);
+        }
+        else
         {
             var (members, operatorMethods) = CollectTypePageMembers(ctx.Type);
             if (members.Count > 0 || operatorMethods.Count > 0)
@@ -602,8 +608,8 @@ internal sealed class DotNetEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Writes the C# signature, summary, remarks, and structured example blocks that make
-    ///     up the header of a type page.
+    ///     Writes the C# signature, summary, remarks, structured example blocks, <c>**See also:**</c>
+    ///     line, and Type Parameters table that make up the header of a type page.
     /// </summary>
     /// <param name="typeWriter">The Markdown writer for the type page.</param>
     /// <param name="ctx">The type-page context.</param>
@@ -640,6 +646,9 @@ internal sealed class DotNetEmitterGradualDisclosure
         // Emit structured example blocks for this type
         WriteExampleParts(typeWriter, ctx.XmlDocs.GetExampleBlocks(typeMemberId, ctx.LinkContext));
 
+        // The <seealso> references close the type's description, before any section heading
+        WriteOptionalParagraph(typeWriter, FormatSeeAlso(ctx.XmlDocs.GetSeeAlso(typeMemberId, ctx.LinkContext)));
+
         // Document each generic type parameter the type declares (name and <typeparam> text)
         var ownTypeParameters = GetOwnGenericParameters(ctx.Type);
         if (ownTypeParameters.Count > 0)
@@ -649,6 +658,51 @@ internal sealed class DotNetEmitterGradualDisclosure
                 TypeParameterTableHeaders,
                 BuildTypeParameterRows(ownTypeParameters, ctx.XmlDocs.GetTypeParameters(typeMemberId, ctx.LinkContext)));
         }
+    }
+
+    /// <summary>
+    ///     Writes the Parameters, Returns, and Exceptions sections of a delegate type page from the
+    ///     <c>&lt;param&gt;</c>, <c>&lt;returns&gt;</c>, and <c>&lt;exception&gt;</c> elements of the
+    ///     delegate's own documentation entry, followed by the External Types section for the
+    ///     parameter types.
+    /// </summary>
+    /// <remarks>
+    ///     A delegate has no member sections, so its invocation is documented on the type page under
+    ///     H2 headings, after Type Parameters. The Parameters table is the one a method page writes
+    ///     (see <see cref="WriteParameterTable"/>), with linked types and <c>ref</c>/<c>out</c>/<c>in</c>/
+    ///     <c>params</c> keywords. Each section is written only when it has content.
+    /// </remarks>
+    /// <param name="typeWriter">The Markdown writer for the delegate's type page.</param>
+    /// <param name="ctx">The type-page context of the delegate.</param>
+    private static void WriteDelegateSections(IMarkdownWriter typeWriter, TypePageWriteContext ctx)
+    {
+        var typeMemberId = BuildTypeId(ctx.Type);
+        var externalTypes = new SortedSet<ExternalTypeInfo>();
+        if (GetDocumentedParameters(ctx.Type).Parameters.Count > 0)
+        {
+            typeWriter.WriteHeading(2, "Parameters");
+            WriteParameterTable(
+                typeWriter,
+                ctx.Type,
+                typeMemberId,
+                new MethodDocContext(ctx.NamespaceName, ctx.XmlDocs, ctx.Resolver, ctx.NamespaceFolderPath, externalTypes, ctx.LinkContext, ctx.Visibility));
+        }
+
+        var returns = ctx.XmlDocs.GetReturns(typeMemberId, ctx.LinkContext);
+        if (!string.IsNullOrEmpty(returns))
+        {
+            typeWriter.WriteHeading(2, "Returns");
+            typeWriter.WriteParagraph(returns);
+        }
+
+        var exceptions = ctx.XmlDocs.GetExceptionDetails(typeMemberId);
+        if (exceptions.Count > 0)
+        {
+            typeWriter.WriteHeading(2, "Exceptions");
+            WriteExceptionTable(typeWriter, exceptions);
+        }
+
+        WriteExternalTypesSection(typeWriter, externalTypes);
     }
 
     /// <summary>
@@ -669,7 +723,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         // order never depends on the machine's culture
         var allMembers = _emitter.GetVisibleMembers(type)
             .Concat(GetExtensionCandidateMembers(type).Where(_emitter.ShouldIncludeMember))
-            .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
+            .OrderBy(GetConstructorOrder)
             .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -719,7 +773,7 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     </para>
     ///     <para>
     ///         The renderer numbers only the headings of the page, never an explicit anchor, so the
-    ///         page's ids are allocated in one <see cref="HeadingAnchorTable"/> in two passes: first every
+    ///         page's ids are allocated in one <see cref="PageAnchorAllocator"/> in two passes: first every
     ///         heading the page writes, in page order (the H1, each operator's H2, and the External
     ///         Types heading, whose id is reserved whether or not the section is written), which gives
     ///         each heading exactly the id the renderer gives it; then the explicit anchors, in page
@@ -738,21 +792,21 @@ internal sealed class DotNetEmitterGradualDisclosure
     internal static IReadOnlyDictionary<MethodDefinition, string> BuildOperatorAnchors(IReadOnlyList<MethodDefinition> orderedOperators)
     {
         // First pass: every heading of the page, in page order, takes the id the renderer gives it
-        var table = new HeadingAnchorTable();
+        var table = new PageAnchorAllocator();
         var headings = orderedOperators
             .Select(op => EscapeMarkdownHeading(BuildMethodDisplayName(op)))
             .Prepend(OperatorsPageHeading)
             .Append(ExternalTypesHeading);
         foreach (var heading in headings)
         {
-            table.RegisterHeading(heading);
+            table.AddHeading(heading);
         }
 
         // Second pass: each explicit anchor, in page order, is numbered past every id already taken
         var anchors = new Dictionary<MethodDefinition, string>();
         foreach (var op in orderedOperators)
         {
-            anchors[op] = table.RegisterHeading(EscapeMarkdownHeading(BuildOperatorAnchorText(op)));
+            anchors[op] = table.AddAnchor(EscapeMarkdownHeading(BuildOperatorAnchorText(op)));
         }
 
         return anchors;
@@ -768,26 +822,29 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     <c>T[]</c>, <c>int</c> and <c>int?</c>) share one slug, and a parameterless overload
     ///     (<c>Process()</c>) shares the slug of the page's H1 (<c>Process</c>). GitHub keeps the first
     ///     occurrence and appends <c>-1</c>, <c>-2</c>, … to each repeat (<c>process-1</c>), so the same
-    ///     numbering here, by the page's <see cref="HeadingAnchorTable"/>, makes every link land on its
+    ///     numbering here, by the page's <see cref="PageAnchorAllocator"/>, makes every link land on its
     ///     own overload. An anchor that collides with no earlier heading is the plain heading slug,
     ///     unchanged. The page writes no explicit anchor: <see cref="WriteMethodOverloadPage"/> writes the
     ///     H1 and then one H2 per overload in exactly this order, with exactly these texts, and no other
     ///     heading before the trailing External Types section, so these are the ids the renderer
-    ///     assigns. The cref-link index (<see cref="BuildMemberPageIndex"/>) uses this map.
+    ///     assigns. The cref-link index (<see cref="BuildMemberPageIndex"/>) uses this map. Every slug is
+    ///     <see cref="PageAnchorAllocator.Slug"/>, GitHub's own rule for every character, so a name with
+    ///     a combining mark, a letter number such as <c>Ⅻ</c>, connector punctuation such as <c>‿</c>, or
+    ///     <c>İ</c> gets the id the renderer gives it.
     /// </remarks>
     /// <param name="orderedOverloads">The overload group in page order (see <see cref="GetOrderedOverloads"/>); at least one element.</param>
     /// <returns>The anchor of each overload, without the leading <c>#</c>.</returns>
     internal static IReadOnlyDictionary<MethodDefinition, string> BuildOverloadAnchors(IReadOnlyList<MethodDefinition> orderedOverloads)
     {
         // The H1 (the group name) comes first and keeps its plain slug, so it is counted first
-        var table = new HeadingAnchorTable();
-        table.RegisterHeading(EscapeMarkdownHeading(GetMethodGroupName(orderedOverloads[0])));
+        var table = new PageAnchorAllocator();
+        table.AddHeading(EscapeMarkdownHeading(GetMethodGroupName(orderedOverloads[0])));
 
         // Each overload's H2 follows in page order
         var anchors = new Dictionary<MethodDefinition, string>();
         foreach (var overload in orderedOverloads)
         {
-            anchors[overload] = table.RegisterHeading(EscapeMarkdownHeading(BuildMethodDisplayName(overload)));
+            anchors[overload] = table.AddHeading(EscapeMarkdownHeading(BuildMethodDisplayName(overload)));
         }
 
         return anchors;
@@ -801,7 +858,7 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <remarks>
     ///     Follows <see cref="BuildOverloadAnchors"/>: a heading's slug drops all punctuation, so sections
     ///     whose headings differ only in punctuation (<c>Item[int] (Property)</c> and
-    ///     <c>Item[int[]] (Property)</c>) share one slug, which the page's <see cref="HeadingAnchorTable"/>
+    ///     <c>Item[int[]] (Property)</c>) share one slug, which the page's <see cref="PageAnchorAllocator"/>
     ///     numbers as GitHub does (<c>itemint-property</c>, <c>itemint-property-1</c>). The page writes no
     ///     explicit anchor: it writes the H1 and then one H2 per member in exactly this order, with exactly
     ///     these texts, and no other heading before the trailing External Types section, so these are the
@@ -815,11 +872,11 @@ internal sealed class DotNetEmitterGradualDisclosure
     internal static IReadOnlyDictionary<IMemberDefinition, string> BuildCombinedPageAnchors(string lowerKey, IReadOnlyList<IMemberDefinition> group)
     {
         // The H1 (the page key) comes first and keeps its plain slug, so it is counted first
-        var table = new HeadingAnchorTable();
-        table.RegisterHeading(EscapeMarkdownHeading(lowerKey));
+        var table = new PageAnchorAllocator();
+        table.AddHeading(EscapeMarkdownHeading(lowerKey));
 
         // Each member's H2 follows in page order
-        return group.ToDictionary(member => member, member => table.RegisterHeading(GetCombinedSectionHeading(member)));
+        return group.ToDictionary(member => member, member => table.AddHeading(GetCombinedSectionHeading(member)));
     }
 
     /// <summary>
@@ -959,7 +1016,7 @@ internal sealed class DotNetEmitterGradualDisclosure
     ///     <para>
     ///         Each block is headed by its declaration without constraints
     ///         (<c>### extension(ExtensionReceiver receiver)</c>), followed by its full C# declaration, the
-    ///         block's summary, remarks, and examples (written under the compiler's documentation ID of the
+    ///         block's summary, remarks, examples, and <c>**See also:**</c> line (written under the compiler's documentation ID of the
     ///         block; no placeholder is written when they are missing, because C# does not require block
     ///         documentation), a Type Parameters table for a generic block, and a Receiver table for a named
     ///         receiver. The member table lists the rows <see cref="ProcessTypeMembers"/> routed to the block
@@ -1009,6 +1066,7 @@ internal sealed class DotNetEmitterGradualDisclosure
             }
 
             WriteExampleParts(typeWriter, ctx.XmlDocs.GetExampleBlocks(blockId, ctx.LinkContext));
+            WriteOptionalParagraph(typeWriter, FormatSeeAlso(ctx.XmlDocs.GetSeeAlso(blockId, ctx.LinkContext)));
 
             // The block's type parameters and receiver, documented by the block's <typeparam> and <param>
             if (block.MarkerType.HasGenericParameters)
@@ -1421,7 +1479,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         var allMembers = DotNetEmitter.GetCandidateMembers(type)
             .Concat(GetExtensionCandidateMembers(type))
             .Where(isMemberEmitted)
-            .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
+            .OrderBy(GetConstructorOrder)
             .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -1510,14 +1568,17 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <remarks>
     ///     Shared by <see cref="BuildMemberPageIndex"/>, <see cref="DecideGroupPageFileName"/>,
     ///     and <see cref="ProcessOverloadGroup"/> so the representative selection can never
-    ///     diverge between the cref-link index and the actual overload page written to disk.
+    ///     diverge between the cref-link index and the actual overload page written to disk. A static
+    ///     constructor comes after every instance constructor, so it is never the representative of the
+    ///     constructors' page.
     /// </remarks>
     /// <param name="group">All members of a pure method overload group.</param>
     /// <returns>The group's methods, ordered with the representative first.</returns>
     private static List<MethodDefinition> GetOrderedOverloads(IReadOnlyList<IMemberDefinition> group) =>
         group
             .Cast<MethodDefinition>()
-            .OrderBy(m => m.GenericParameters.Count)
+            .OrderBy(GetConstructorOrder)
+            .ThenBy(m => m.GenericParameters.Count)
             .ThenBy(m => m.Parameters.Count)
             .ThenBy(m => string.Join(",", m.Parameters.Select(p => p.ParameterType.FullName)), StringComparer.Ordinal)
             .ToList();
@@ -1629,7 +1690,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         FieldDefinition => "Field",
         PropertyDefinition => "Property",
         EventDefinition => "Event",
-        MethodDefinition m when m.Name == DotNetEmitter.ConstructorMethodName => "Constructor",
+        MethodDefinition m when IsConstructorMember(m) => "Constructor",
         MethodDefinition => "Method",
         _ => MemberColumnHeader,
     };
@@ -1672,7 +1733,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         if (member is MethodDefinition singleMethod)
         {
             WriteMemberPage(ctx, singleMethod, memberId);
-            var isConstructor = singleMethod.Name == DotNetEmitter.ConstructorMethodName;
+            var isConstructor = IsConstructorMember(singleMethod);
             if (isConstructor)
             {
                 buckets.ConstructorRows.Add(new[] { $"[{memberDisplayName}]({memberPageLink})", memberSummary });
@@ -1768,7 +1829,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         var overloadDisplayName = EscapeMarkdownHeading(GetAccessibilityPrefix(representative) + GetMethodGroupDisplayName(representative, orderedOverloads.Count));
         var overloadFileName = GetSanitizedMemberFileName(representative, ctx.Type);
         var memberLink = $"{GetTypeFileName(ctx.Type)}/{overloadFileName}.md";
-        var isConstructorGroup = representative.Name == DotNetEmitter.ConstructorMethodName;
+        var isConstructorGroup = IsConstructorMember(representative);
 
         WriteMethodOverloadPage(ctx, orderedOverloads);
 
@@ -1870,7 +1931,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         switch (member)
         {
             case MethodDefinition m:
-                var isConstructor = m.Name == DotNetEmitter.ConstructorMethodName;
+                var isConstructor = IsConstructorMember(m);
                 if (isConstructor)
                 {
                     buckets.ConstructorRows.Add(new[] { $"[{memberDisplayName}]({memberLink})", memberSummary });
@@ -1894,8 +1955,9 @@ internal sealed class DotNetEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Writes the signature, summary, index parameters (for an indexer), returns, exceptions,
-    ///     remarks, and example sections for a single non-method member into <paramref name="writer"/>.
+    ///     Writes the signature, summary, index parameters (for an indexer), value (for a property or
+    ///     indexer), returns, exceptions, remarks, example, and see-also sections for a single non-method
+    ///     member into <paramref name="writer"/>.
     /// </summary>
     /// <remarks>
     ///     Extracted from <see cref="WriteCombinedMemberPage"/> to reduce its cognitive
@@ -1941,19 +2003,12 @@ internal sealed class DotNetEmitterGradualDisclosure
         // An indexer documents its index parameters like a method
         WriteParameterTable(writer, member, memberId, ctx);
 
-        var returns = ctx.XmlDocs.GetReturns(memberId, ctx.LinkContext);
-        if (!string.IsNullOrEmpty(returns))
-        {
-            writer.WriteParagraph($"**Returns:** {returns}");
-        }
+        // A property or indexer documents its value where a method documents its return value
+        WriteOptionalParagraph(writer, FormatValue(member, ctx.XmlDocs.GetValue(memberId, ctx.LinkContext)));
 
-        var exceptions = ctx.XmlDocs.GetExceptionDetails(memberId);
-        if (exceptions.Count > 0)
-        {
-            var exHeaders = new[] { "Exception", DotNetEmitter.DescriptionColumnHeader };
-            var exRows = exceptions.Select(e => new[] { e.Type, e.Description ?? string.Empty });
-            writer.WriteTable(exHeaders, exRows);
-        }
+        WriteOptionalParagraph(writer, FormatReturns(ctx.XmlDocs.GetReturns(memberId, ctx.LinkContext)));
+
+        WriteExceptionTable(writer, ctx.XmlDocs.GetExceptionDetails(memberId));
 
         if (!string.IsNullOrEmpty(remarks))
         {
@@ -1961,12 +2016,13 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         WriteExampleParts(writer, ctx.XmlDocs.GetExampleBlocks(memberId, ctx.LinkContext));
+        WriteOptionalParagraph(writer, FormatSeeAlso(ctx.XmlDocs.GetSeeAlso(memberId, ctx.LinkContext)));
     }
 
     /// <summary>
     ///     Writes the complete documentation body for a single method or constructor into
     ///     <paramref name="memberWriter"/>, including signature, summary, parameter table,
-    ///     returns, exceptions, remarks, and example sections.
+    ///     returns, exceptions, remarks, example, and see-also sections.
     /// </summary>
     /// <remarks>
     ///     Shared by <see cref="WriteMemberPage"/>, <see cref="WriteMethodOverloadPage"/>,
@@ -2009,19 +2065,9 @@ internal sealed class DotNetEmitterGradualDisclosure
         WriteReceiverTable(memberWriter, method, ctx);
         WriteParameterTable(memberWriter, method, memberId, ctx);
 
-        var returns = ctx.XmlDocs.GetReturns(memberId, ctx.LinkContext);
-        if (!string.IsNullOrEmpty(returns))
-        {
-            memberWriter.WriteParagraph($"**Returns:** {returns}");
-        }
+        WriteOptionalParagraph(memberWriter, FormatReturns(ctx.XmlDocs.GetReturns(memberId, ctx.LinkContext)));
 
-        var exceptions = ctx.XmlDocs.GetExceptionDetails(memberId);
-        if (exceptions.Count > 0)
-        {
-            var exHeaders = new[] { "Exception", DotNetEmitter.DescriptionColumnHeader };
-            var exRows = exceptions.Select(e => new[] { e.Type, e.Description ?? string.Empty });
-            memberWriter.WriteTable(exHeaders, exRows);
-        }
+        WriteExceptionTable(memberWriter, ctx.XmlDocs.GetExceptionDetails(memberId));
 
         if (!string.IsNullOrEmpty(remarks))
         {
@@ -2029,6 +2075,7 @@ internal sealed class DotNetEmitterGradualDisclosure
         }
 
         WriteExampleParts(memberWriter, ctx.XmlDocs.GetExampleBlocks(memberId, ctx.LinkContext));
+        WriteOptionalParagraph(memberWriter, FormatSeeAlso(ctx.XmlDocs.GetSeeAlso(memberId, ctx.LinkContext)));
     }
 
     /// <summary>
@@ -2057,20 +2104,21 @@ internal sealed class DotNetEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Writes the Parameters table of a method or indexer: each parameter's declaration (with any
+    ///     Writes the Parameters table of a method, indexer, or delegate: each parameter's declaration (with any
     ///     default), its linked type with its <c>ref</c>/<c>out</c>/<c>in</c> and <c>params</c>
     ///     keywords, and its description (see <see cref="DotNetEmitter.GetParameterDescription"/>).
     /// </summary>
     /// <remarks>
-    ///     Shared by <see cref="WriteMethodDocumentation"/> and <see cref="WriteNonMethodMemberContent"/>
-    ///     so an indexer's index parameters are documented exactly like a method's parameters. Writes
+    ///     Shared by <see cref="WriteMethodDocumentation"/>, <see cref="WriteNonMethodMemberContent"/>, and
+    ///     <see cref="WriteDelegateSections"/> so an indexer's index parameters and a delegate's parameters
+    ///     are documented exactly like a method's parameters. Writes
     ///     nothing for a member without parameters (see <see cref="DotNetEmitter.GetDocumentedParameters"/>).
     ///     External types found in the type cells are added to the context's accumulator. The name cell,
     ///     with any default value, is escaped as a whole (see <see cref="DotNetEmitter.EscapeMarkdownHeading"/>),
     ///     so a name such as <c>_count</c> or a string default such as <c>"[a](b)"</c> renders literally.
     /// </remarks>
     /// <param name="writer">The Markdown writer for the current page.</param>
-    /// <param name="member">The method or indexer whose parameters to document; any other member writes nothing.</param>
+    /// <param name="member">The method, indexer, or delegate type whose parameters to document; any other member writes nothing.</param>
     /// <param name="memberId">Pre-computed XML doc member identifier for <paramref name="member"/>.</param>
     /// <param name="ctx">Bundled documentation context shared across all members on the current page.</param>
     private static void WriteParameterTable(IMarkdownWriter writer, IMemberDefinition member, string memberId, MethodDocContext ctx)

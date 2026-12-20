@@ -85,8 +85,8 @@ into that writer at heading levels `HeadingDepth` (assembly title),
 
 **WriteNamespaceDescription** (private static): Renders a namespace's
 `NamespaceDoc`-sourced documentation (summary, remarks, structured example
-parts) onto the shared single-file writer, mirroring type-level rendering.
-Calls `NamespaceDescription.GetSummary`/`GetRemarks`/`GetExampleParts` with
+parts, and the `**See also:**` paragraph) onto the shared single-file writer, mirroring type-level rendering.
+Calls `NamespaceDescription.GetSummary`/`GetRemarks`/`GetExampleParts`/`GetSeeAlso` with
 only the `xmlDocs` argument, so the optional `CrefLinkContext?` parameter
 defaults to `null` and cross-references render as plain code-span text,
 consistent with every other `XmlDocReader` access in this class.
@@ -97,8 +97,9 @@ Each code block is written as a fenced block tagged with its own language;
 prose blocks (empty language) are written as paragraphs and are never fenced.
 
 **WriteSingleFileTypeSections** (private): Writes all content for a single type —
-type heading, signature code block, summary, remarks, example, compact member
-bullet list, and then dispatches to `WriteSingleFileMemberSection` for each
+type heading, signature code block, summary, remarks, example, the `**See also:**` paragraph of the type's
+`<seealso>` references (`DotNetEmitter.FormatSeeAlso`, cref references as plain code spans), the Type Parameters
+table, compact member bullet list, and then dispatches to `WriteSingleFileMemberSection` for each
 visible member. Recursively calls `WriteSingleFileNestedTypes` when the type
 contains nested types.
 
@@ -111,18 +112,23 @@ contains nested types.
 - For nested types, a notice paragraph ``"Nested type of `{OuterType}`."`` is
   emitted immediately after the H{depth+2} heading to establish parent context.
 - When the type is a delegate (detected via `DotNetEmitter.IsDelegate`), the
-  method returns early after emitting the declaration, summary, remarks, and
-  example sections; compiler-injected Invoke/BeginInvoke/EndInvoke members are
+  method returns early after emitting the declaration, summary, remarks,
+  example, See also, and Type Parameters sections and then the delegate's Parameters table
+  (`WriteSingleFileParameterTable` over `DotNetEmitter.GetDocumentedParameters`, the `Invoke` parameters),
+  `**Returns:**` paragraph, and Exceptions table from the delegate's `T:` entry, like a member section and
+  without headings of their own; compiler-injected Invoke/BeginInvoke/EndInvoke members are
   not emitted as they are not meaningful API content.
-- Visible members are ordered with constructors first (by name `.ctor`), then
+- Visible members are ordered with instance constructors first (by name `.ctor`), then a static
+  constructor written in source (`.cctor`, listed only at the `All` tier; see `DotNetEmitter.GetConstructorOrder`), then
   all remaining members by name, compared by ordinal value so the order does not depend on the
   machine's culture.
 
 **WriteSingleFileMemberSection** (private): Writes the full per-member block for
 one member — member heading, signature code block, summary, parameter table
 (for a method, or for an indexer's index parameters, both taken from
-`DotNetEmitter.GetDocumentedParameters`), returns documentation, exception
-table, and example block. The summary is
+`DotNetEmitter.GetDocumentedParameters`, written by `WriteSingleFileParameterTable`), the `**Value:**` paragraph
+of a property or indexer, returns documentation, exception table, example block, and the `**See also:**`
+paragraph. The summary is
 fetched via `GetSummaryMarkdown` (multi-line rendering), so a `<list>` inside a
 member's `<summary>` renders as real multi-line Markdown here too. Remarks text
 is fetched before deciding what to write, mirroring `WriteSingleFileTypeSections`:
@@ -172,16 +178,16 @@ that documents them, and `paramref`, `typeparamref`, and `langword` references r
 
 After a type's own member sections (written through the shared `WriteMemberBulletList` and
 `WriteSingleFileMemberSection`) and before its Inherited Members, `WriteSingleFileTypeSections` calls
-`WriteSingleFileExtensionBlock` for each visible extension block (`GetVisibleExtensionBlocks`; see *C# 14
-extension blocks* in the DotNetEmitter design). The block heading is written at `depth + 3`, the member level,
-with the block's declaration without constraints (`extension<T>(IEnumerable<T> source)`); then the full
-declaration as signature, the block's summary, remarks, and examples (no placeholder when missing), a Type
-Parameters table, a Receiver table for a named receiver (plain text through `LinkifyPlain`), the bullet list
-of the block's members in ordinal name order, and one `depth + 3` section per member. A member section
-writes the scoped signature (`BuildMemberSignature`), the block's type parameters before a method's own
-(`BuildMemberTypeParameterRows`), and the Receiver table of an instance member. No heading level is added,
-so the `--depth`, `--no-title`, and `--compact-members` limits hold; with compact members the block heading
-becomes an anchored bold entry like the members. A type without extension blocks is written as before.
+`WriteSingleFileExtensionBlock` for each visible extension block (`GetVisibleExtensionBlocks`; see *C# 14 extension
+blocks* in the DotNetEmitter design). The block heading is written at `depth + 3`, the member level, with the block's
+declaration without constraints (`extension<T>(IEnumerable<T> source)`); then the full declaration as signature, the
+block's summary, remarks, examples, and See also paragraph (no placeholder when missing), a Type Parameters table, a
+Receiver table for a named receiver (plain text through `LinkifyPlain`), the bullet list of the block's members in
+ordinal name order, and one `depth + 3` section per member. A member section writes the scoped signature
+(`BuildMemberSignature`), the block's type parameters before a method's own (`BuildMemberTypeParameterRows`), and the
+Receiver table of an instance member. No heading level is added, so the `--depth`, `--no-title`, and `--compact-members`
+limits hold; with compact members the block heading becomes an anchored bold entry like the members. A type without
+extension blocks is written as before.
 
 ### Error Handling
 
@@ -224,5 +230,5 @@ N/A - DotNetEmitterSingleFile is an internal class with no external interfaces.
 
 Generic types and methods add a heading-less type parameter table. Headings (including the namespace
 headings), member bullets, type-parameter names, and parameter name cells with their default values use
-`EscapeMarkdownHeading` (the shared `MarkdownText.EscapeInline` rule, see *MarkdownText*), so every name renders
+`EscapeMarkdownHeading` (the shared `MarkdownEscaper.EscapeCompact` rule, see *MarkdownEscaper*), so every name renders
 literally.

@@ -110,6 +110,47 @@ public sealed class PageAnchorAllocatorTests
     }
 
     /// <summary>
+    ///     Validates that a heading is numbered by the id of the text it renders: an escaped heading takes
+    ///     the id of its raw text (backslashes dropped, underscores and hyphens kept), so the raw text added
+    ///     after it is numbered as a repeat.
+    /// </summary>
+    [Fact]
+    public void PageAnchorAllocator_AddHeading_EscapedAndRawText_ShareIdAndNumber()
+    {
+        // Arrange
+        var allocator = new PageAnchorAllocator();
+
+        // Act: the escaped and the raw spelling of one .NET heading, then an escaped heading with a hyphen
+        var escaped = allocator.AddHeading(@"\_\_Reset\_\_(List\<int\>)");
+        var raw = allocator.AddHeading("__Reset__(List<int>)");
+        var hyphen = allocator.AddHeading(@"\_\_init\_\_ - x");
+
+        // Assert
+        // textlint:disable-next-line
+        Assert.Equal("__reset__listint", escaped);
+        // textlint:disable-next-line
+        Assert.Equal("__reset__listint-1", raw);
+        Assert.Equal("__init__---x", hyphen);
+    }
+
+    /// <summary>
+    ///     Validates that the slug is idempotent: the slug of an id is the id itself, so an id can be passed
+    ///     back as anchor text unchanged.
+    /// </summary>
+    [Fact]
+    public void PageAnchorAllocator_Slug_OfSlug_IsUnchanged()
+    {
+        // Arrange: a slug holding a hyphen, an underscore, a mark, and a lower-cased letter number
+        var slug = PageAnchorAllocator.Slug("Get_Value - \u0130\u216B()");
+
+        // Act
+        var again = PageAnchorAllocator.Slug(slug);
+
+        // Assert
+        Assert.Equal(slug, again);
+    }
+
+    /// <summary>
     ///     Validates that repeated heading texts get the ids GitHub gives repeated headings:
     ///     the base id, then <c>-1</c>, then <c>-2</c>.
     /// </summary>

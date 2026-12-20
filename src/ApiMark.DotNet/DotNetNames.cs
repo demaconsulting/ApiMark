@@ -137,10 +137,10 @@ internal sealed class DotNetNames
     /// <summary>Computes the raw (unescaped) member page name that the registry receives.</summary>
     /// <param name="member">The member.</param>
     /// <param name="declaringType">The declaring type.</param>
-    /// <returns>The raw name; constructors use the type name without arity.</returns>
+    /// <returns>The raw name; constructors, static constructors included, use the type name without arity.</returns>
     internal static string RawMemberName(IMemberDefinition member, TypeDefinition declaringType)
     {
-        if (member is MethodDefinition { Name: DotNetEmitter.ConstructorMethodName })
+        if (DotNetEmitter.IsConstructorMember(member))
         {
             return DotNetEmitter.StripArity(declaringType.Name);
         }

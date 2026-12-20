@@ -56,6 +56,9 @@ service or network dependency is needed.
   would resolve to a real link in gradual-disclosure mode.
 - A `<see cref>` to an in-assembly method with `out` and nullable parameters renders with the same label as in
   gradual-disclosure mode (the declaring type followed by the method's heading), without a link.
+- A delegate section documents the delegate's parameters, return value, and exceptions without headings of its own.
+- Type and member sections write `**See also:**` paragraphs (cref references as code spans) and `**Value:**`
+  paragraphs; at the `All` tier a static constructor written in source is listed after the instance constructors.
 
 ### Test Scenarios
 
@@ -359,3 +362,25 @@ Receiver table of instance members. Same-named members of different blocks keep 
 names its receiver (`extension(ref int).Size` and `extension(string?).Size`). Tested by
 `DotNetEmitterSingleFile_Emit_GenericExtensionBlock_WritesBlockAndMemberSections` and
 `DotNetEmitterSingleFile_Emit_ExtensionBlocks_HeadingsFollowTypeMembers`.
+
+**Merged extension blocks show every block's documentation**: Arrange the `RepeatedExtensionBlocks` fixture, whose
+two `extension(string text)` blocks have identical declarations and their own summary and remarks. Expected: the
+`extension(string text)` section holds both summaries and then both remarks, each as its own paragraph, in
+declaration order. Tested by `DotNetEmitterSingleFile_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks`.
+
+**Delegate section documents parameters, return value, and exceptions**: Arrange the `DocHandler<in T>` fixture.
+Expected: its section has only its own heading, the row `value | T | The value to handle.`, the paragraph
+``**Returns:** `true` when the value was handled.``, and an exception row for `ArgumentNullException`. Tested by
+`DotNetEmitterSingleFile_Emit_Delegate_ListsParametersReturnsAndExceptions`.
+
+**Static constructor at the All tier**: Arrange `DocWidget` at `All`. Expected: the heading `DocWidget()` before
+`static DocWidget()`, the signature `static DocWidget()`, and the bullet `- **static DocWidget()**: ...`. Tested by
+`DotNetEmitterSingleFile_Emit_StaticConstructorAtAllTier_Listed`.
+
+**See also lines**: Arrange `DocWidget`. Expected: the type's line
+``**See also:** `DocHandler<T>`, [Online docs](https://example.com/docs), [https://example.com/a(b) c](https://example.com/a%28b%29%20c)``
+and the `Run` member's ``**See also:** `DocWidget.Count`, [https://example.com/run](https://example.com/run)``, with
+cref references as plain code spans. Tested by `DotNetEmitterSingleFile_Emit_SeeAlso_CodeSpanAndHref`.
+
+**Value lines**: Arrange `DocWidget`. Expected: the `**Value:**` paragraphs of `Count` and of the indexer. Tested by
+`DotNetEmitterSingleFile_Emit_PropertyValue_RendersValueLine`.

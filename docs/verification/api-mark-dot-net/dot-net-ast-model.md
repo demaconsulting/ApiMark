@@ -125,3 +125,7 @@ Tested by `NamespaceDescription_WithIds_ReturnsCarrierText`.
 **NamespaceDescription propagates example language**: Arrange a carrier with examples in more
 than one language. Act with `GetExampleParts`. Expected: each code block keeps its own `lang`.
 Tested by `NamespaceDescription_GetExampleParts_PropagatesLanguage`.
+
+**Namespace see-also references**: Arrange a `NamespaceDescription` whose see-also carrier is `DocWidget` and one
+without a carrier. Expected: the carrier's three references, equal to `XmlDocReader.GetSeeAlso`, and an empty list.
+Tested by `NamespaceDescription_GetSeeAlso_ReadsCarrierReferences`.

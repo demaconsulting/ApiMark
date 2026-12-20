@@ -42,6 +42,7 @@ words:
   - APFS
   - archs
   - arities
+  - beforefieldinit
   - bicc
   - Bitfield
   - bodyless
@@ -131,6 +132,7 @@ words:
   - RPAREN
   - sarif
   - Sensmetry
+  - setext
   - shopt
   - sonarscanner
   - Stfld
