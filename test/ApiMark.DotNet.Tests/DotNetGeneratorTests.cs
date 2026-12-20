@@ -4042,7 +4042,7 @@ public partial class DotNetGeneratorTests
             return null;
         }
 
-        var packRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", "..", "packs", "Microsoft.NETCore.App.Ref"));
+        var packRoot = Path.GetFullPath(Path.Join(runtimeDirectory, "..", "..", "..", "packs", "Microsoft.NETCore.App.Ref"));
         if (!Directory.Exists(packRoot))
         {
             return null;
@@ -4050,7 +4050,7 @@ public partial class DotNetGeneratorTests
 
         var targetFramework = $"net{Environment.Version.Major}.0";
         return Directory.EnumerateDirectories(packRoot)
-            .Select(version => Path.Combine(version, "ref", targetFramework, "System.Runtime.dll"))
+            .Select(version => Path.Join(version, "ref", targetFramework, "System.Runtime.dll"))
             .Where(path => File.Exists(path) && File.Exists(Path.ChangeExtension(path, ".xml")))
             .OrderBy(path => path, StringComparer.Ordinal)
             .LastOrDefault();
