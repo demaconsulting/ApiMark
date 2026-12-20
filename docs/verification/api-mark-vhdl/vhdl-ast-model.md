@@ -26,6 +26,13 @@ configuration are required.
   not set, as demonstrated by `VhdlAstParser_Parse_ArchitectureInternals_ParsedWithDocComments`,
   `VhdlAstParser_Parse_FileBlock_CapturedAsFileDoc`, and the emitter tests that build the records
   without them.
+- The init-only properties for default values, record fields, component and package generics and
+  ports, other declarations, and package instantiations hold the parsed values and default to empty or
+  null when not set, as demonstrated by `VhdlAstParser_Parse_RecordType_FieldsReportedWithInlineDocs`,
+  `VhdlAstParser_Parse_PackageOtherDeclarations_Reported`,
+  `VhdlAstParser_Parse_PackageInstantiation_ReportedAsPackage`,
+  `VhdlAstParser_Parse_ComponentWithGenericsAndPorts_GenericsAndPortsReported`, and the emitter tests
+  that build the records without them.
 
 ### Test Scenarios
 

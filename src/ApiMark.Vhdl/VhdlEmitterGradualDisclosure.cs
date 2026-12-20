@@ -141,29 +141,13 @@ internal sealed class VhdlEmitterGradualDisclosure
         if (entity.Generics.Count > 0)
         {
             writer.WriteHeading(2, "Generics");
-            var headers = new[] { "Name", "Type", "Default", VhdlEmitter.DescriptionColumnHeader };
-            var rows = entity.Generics.Select(g => new[]
-            {
-                MarkdownEscaper.Escape(g.Name),
-                MarkdownEscaper.Escape(g.TypeName),
-                MarkdownEscaper.Escape(g.DefaultValue ?? string.Empty),
-                VhdlEmitter.GetSummary(g.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
-            });
-            writer.WriteTable(headers, rows);
+            VhdlEmitter.WriteGenericsTable(writer, entity.Generics);
         }
 
         if (entity.Ports.Count > 0)
         {
             writer.WriteHeading(2, "Ports");
-            var headers = new[] { "Name", "Direction", "Type", VhdlEmitter.DescriptionColumnHeader };
-            var rows = entity.Ports.Select(p => new[]
-            {
-                MarkdownEscaper.Escape(p.Name),
-                MarkdownEscaper.Escape(p.Direction),
-                MarkdownEscaper.Escape(p.TypeName),
-                VhdlEmitter.GetSummary(p.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder,
-            });
-            writer.WriteTable(headers, rows);
+            VhdlEmitter.WritePortsTable(writer, entity.Ports);
         }
 
         // List architectures that implement this entity
@@ -217,9 +201,7 @@ internal sealed class VhdlEmitterGradualDisclosure
         EmitPackageSummary(writer, pkg, fileName);
         VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
         VhdlEmitter.WriteTests(writer, pkg.Doc, 2);
-        EmitPackageTypes(writer, pkg);
-        EmitPackageConstants(writer, pkg);
-        EmitPackageComponents(writer, pkg);
+        VhdlEmitter.WritePackageMembers(writer, pkg, 2);
         EmitPackageSubprogramList(writer, pkg);
 
         // Emit one detail file per subprogram with full documentation, in the folder of the package page
@@ -249,93 +231,6 @@ internal sealed class VhdlEmitterGradualDisclosure
         if (!string.IsNullOrEmpty(pkgDetails))
         {
             writer.WriteParagraph(pkgDetails);
-        }
-    }
-
-    /// <summary>Emits the types section in paragraph-per-type format: bold name, em-dash, definition, then summary.</summary>
-    /// <param name="writer">Markdown writer to emit into.</param>
-    /// <param name="pkg">The package declaration whose types are emitted.</param>
-    private static void EmitPackageTypes(IMarkdownWriter writer, VhdlPackageDecl pkg)
-    {
-        if (pkg.Types.Count == 0)
-        {
-            return;
-        }
-
-        writer.WriteHeading(2, "Types");
-        foreach (var t in pkg.Types)
-        {
-            // First paragraph: bold name, em-dash, backtick-wrapped definition
-            writer.WriteParagraph($"**{MarkdownEscaper.Escape(t.Name)}** — {MarkdownEscaper.CodeSpan(t.Definition)}");
-
-            // Second paragraph: summary or placeholder
-            var typeSummary = VhdlEmitter.GetSummary(t.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
-            writer.WriteParagraph(typeSummary);
-
-            // Optional extended details paragraph
-            var typeDetails = t.Doc?.Details;
-            if (!string.IsNullOrEmpty(typeDetails))
-            {
-                writer.WriteParagraph(typeDetails);
-            }
-        }
-    }
-
-    /// <summary>Emits the constants section in paragraph-per-constant format: bold name, colon, type, optional value, then summary.</summary>
-    /// <param name="writer">Markdown writer to emit into.</param>
-    /// <param name="pkg">The package declaration whose constants are emitted.</param>
-    private static void EmitPackageConstants(IMarkdownWriter writer, VhdlPackageDecl pkg)
-    {
-        if (pkg.Constants.Count == 0)
-        {
-            return;
-        }
-
-        writer.WriteHeading(2, "Constants");
-        foreach (var c in pkg.Constants)
-        {
-            // First paragraph: bold name, colon, backtick-wrapped type, equals and backtick-wrapped value if present
-            var constHeader = string.IsNullOrEmpty(c.Value)
-                ? $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)}"
-                : $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)} = {MarkdownEscaper.CodeSpan(c.Value)}";
-            writer.WriteParagraph(constHeader);
-
-            // Second paragraph: summary or placeholder
-            var constSummary = VhdlEmitter.GetSummary(c.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
-            writer.WriteParagraph(constSummary);
-
-            // Optional extended details paragraph
-            var constDetails = c.Doc?.Details;
-            if (!string.IsNullOrEmpty(constDetails))
-            {
-                writer.WriteParagraph(constDetails);
-            }
-        }
-    }
-
-    /// <summary>Emits the components section in paragraph-per-component format: bold name followed by summary on same line.</summary>
-    /// <param name="writer">Markdown writer to emit into.</param>
-    /// <param name="pkg">The package declaration whose components are emitted.</param>
-    private static void EmitPackageComponents(IMarkdownWriter writer, VhdlPackageDecl pkg)
-    {
-        if (pkg.Components.Count == 0)
-        {
-            return;
-        }
-
-        writer.WriteHeading(2, "Components");
-        foreach (var c in pkg.Components)
-        {
-            // Single paragraph: bold component name em-dashed with summary to avoid standalone-bold MD036
-            var compSummary = VhdlEmitter.GetSummary(c.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
-            writer.WriteParagraph($"**{MarkdownEscaper.Escape(c.Name)}** — {compSummary}");
-
-            // Optional extended details paragraph
-            var compDetails = c.Doc?.Details;
-            if (!string.IsNullOrEmpty(compDetails))
-            {
-                writer.WriteParagraph(compDetails);
-            }
         }
     }
 
@@ -400,14 +295,7 @@ internal sealed class VhdlEmitterGradualDisclosure
         if (s.Parameters.Count > 0)
         {
             subWriter.WriteHeading(2, "Parameters");
-            var headers = new[] { "Name", "Type", VhdlEmitter.DescriptionColumnHeader };
-            var rows = s.Parameters.Select(p => new[]
-            {
-                MarkdownEscaper.Escape(p.Name),
-                MarkdownEscaper.Escape(VhdlEmitter.FormatParamType(p)),
-                s.Doc?.Params.FirstOrDefault(pd => VhdlEmitter.IdentifiersEqual(pd.Name, p.Name))?.Description ?? VhdlEmitter.NoDescriptionPlaceholder,
-            });
-            subWriter.WriteTable(headers, rows);
+            VhdlEmitter.WriteParametersTable(subWriter, s);
         }
 
         // Returns section if this is a function (ReturnType is non-null)

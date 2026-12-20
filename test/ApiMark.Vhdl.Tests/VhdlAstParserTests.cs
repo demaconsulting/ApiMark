@@ -744,7 +744,7 @@ public class VhdlAstParserTests
         });
     }
 
-    /// <summary>Validates the port direction for every mode, class and bus form.</summary>
+    /// <summary>Validates the port direction for every mode, class and bus form, and that a default value is kept.</summary>
     [Fact]
     public void VhdlAstParser_Parse_PortModes_DirectionMapped()
     {
@@ -775,11 +775,13 @@ public class VhdlAstParserTests
         var ports = Assert.Single(model.Entities).Ports;
         Assert.Equal(
             [
-                ("p_none", "IN"), ("p_in", "IN"), ("p_link", "IN"), ("p_out", "OUT"), ("p_inout", "INOUT"),
+                ("p_none", "IN"), ("p_in", "IN"), ("p_link", "LINKAGE"), ("p_out", "OUT"), ("p_inout", "INOUT"),
                 ("p_buf", "BUFFER"), ("p_sig", "OUT"), ("p_bus", "OUT"), ("p_def", "IN"), ("p_const", "IN"),
             ],
             ports.Select(p => (p.Name, p.Direction)));
         Assert.Equal("bit", ports.Single(p => p.Name == "p_bus").TypeName);
+        Assert.Equal("'1'", ports.Single(p => p.Name == "p_def").DefaultValue);
+        Assert.Null(ports.Single(p => p.Name == "p_in").DefaultValue);
     }
 
     /// <summary>Validates that VHDL-2008 type, subprogram and package generics and signal generics are not reported.</summary>
@@ -878,7 +880,7 @@ public class VhdlAstParserTests
         Assert.StartsWith("VHDL syntax errors in '", message, StringComparison.Ordinal);
     }
 
-    /// <summary>Validates the parameter mode strings for every class and direction combination.</summary>
+    /// <summary>Validates the parameter mode strings for every class and direction combination, and that a default value is kept.</summary>
     [Fact]
     public void VhdlAstParser_Parse_ParameterModes_CombineClassAndDirection()
     {
@@ -904,6 +906,8 @@ public class VhdlAstParserTests
             ],
             parameters.Select(p => (p.Name, p.Mode)));
         Assert.Equal("bit", parameters[^1].TypeName);
+        Assert.Equal("'0'", parameters[^1].DefaultValue);
+        Assert.Null(parameters[0].DefaultValue);
     }
 
     /// <summary>Validates that an operator function keeps the quotes of its designator.</summary>
@@ -1133,7 +1137,12 @@ public class VhdlAstParserTests
             types.Select(t => (t.Name, t.Definition)));
     }
 
-    /// <summary>Validates that generic packages and package and subprogram instantiations are accepted, and nested packages are not reported.</summary>
+    /// <summary>
+    ///     Validates that generic packages and package and subprogram instantiations are accepted, that the
+    ///     generics of a generic package and its signal, shared variable, alias, and attribute declarations are
+    ///     reported, that a package instantiation design unit is reported as a package, and that nested packages
+    ///     and instantiations are not reported.
+    /// </summary>
     [Fact]
     public void VhdlAstParser_Parse_PackageGenericsAndInstantiations_Accepted()
     {
@@ -1160,11 +1169,25 @@ public class VhdlAstParserTests
         // Act
         var model = ParseText(source);
 
-        // Assert
-        var package = Assert.Single(model.Packages);
+        // Assert: the generic package and the top-level instantiation are reported, the nested ones are not
+        Assert.Equal(2, model.Packages.Count);
+        var package = model.Packages[0];
         Assert.Equal("gen", package.Name);
+        Assert.Null(package.Instantiation);
+        Assert.Equal([("n", "natural", "1")], package.Generics.Select(g => (g.Name, g.TypeName, g.DefaultValue)));
         Assert.Equal("K", Assert.Single(package.Constants).Name);
         Assert.Empty(package.Subprograms);
+        Assert.Equal(
+            [
+                ("a", VhdlOtherDeclKind.Alias, null, "K"),
+                ("att", VhdlOtherDeclKind.Attribute, "string", null),
+                ("s", VhdlOtherDeclKind.Signal, "bit", null),
+                ("v", VhdlOtherDeclKind.SharedVariable, "counter", null),
+            ],
+            package.OtherDeclarations.Select(d => (d.Name, d.Kind, d.TypeName, d.Value)));
+        var instance = model.Packages[1];
+        Assert.Equal("top_inst", instance.Name);
+        Assert.Equal(new VhdlPackageInstantiation("work.gen", "generic map (t => bit)"), instance.Instantiation);
     }
 
     /// <summary>Validates that a VHDL-2008 generic subprogram with the 'parameter' keyword reports its parameters.</summary>
@@ -1656,7 +1679,8 @@ public class VhdlAstParserTests
     /// <summary>
     ///     Validates that a malformed generic, port, parameter or generic map clause, or subprogram signature, in a
     ///     component declaration, a package header, a package or subprogram instantiation, a subprogram
-    ///     declaration, a protected type declaration or an interface package throws.
+    ///     declaration, a protected type declaration or an interface package, or a malformed package signal
+    ///     declaration, throws.
     /// </summary>
     /// <param name="source">The VHDL text.</param>
     /// <param name="expected">The expected error position and message.</param>
@@ -1691,6 +1715,7 @@ public class VhdlAstParserTests
     [InlineData(
         "entity e is generic (package p is new work.q generic map a => 1); end;",
         "line 1:57 missing '(' at 'a'")]
+    [InlineData("package p is signal s bit; end package;", "line 1:22 missing ':' at 'bit'")]
     public void VhdlAstParser_Parse_MalformedDeclarationClause_ThrowsInvalidOperationException(
         string source,
         string expected)
@@ -1707,7 +1732,8 @@ public class VhdlAstParserTests
     ///     Validates that well-formed package and subprogram instantiations (with and without a signature and a
     ///     generic map) and protected type items (a VHDL-2019 generic header, subprogram declarations and
     ///     instantiations, attribute specifications, use clauses, and private variable and alias declarations)
-    ///     are accepted, the protected type definition is reported verbatim and instantiations are not reported.
+    ///     are accepted, the protected type definition is reported verbatim and the instantiations inside the
+    ///     package are not reported.
     /// </summary>
     [Fact]
     public void VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted()
@@ -1738,8 +1764,10 @@ public class VhdlAstParserTests
         // Act
         var model = ParseText(source);
 
-        // Assert
-        var package = Assert.Single(model.Packages);
+        // Assert: the top-level instantiation is reported as a second package
+        Assert.Equal(2, model.Packages.Count);
+        var package = model.Packages[0];
+        Assert.Equal("top", model.Packages[1].Name);
         var type = Assert.Single(package.Types);
         Assert.Equal("t", type.Name);
         Assert.StartsWith("protected\n    generic (n : integer);", type.Definition, StringComparison.Ordinal);
@@ -1818,9 +1846,12 @@ public class VhdlAstParserTests
         Assert.Empty(model.Packages);
     }
 
-    /// <summary>Validates that a component declaration with generics and ports reports its name and doc only.</summary>
+    /// <summary>
+    ///     Validates that a component declaration reports its name, doc, and its generics and ports with their
+    ///     inline doc comments, like an entity.
+    /// </summary>
     [Fact]
-    public void VhdlAstParser_Parse_ComponentWithGenericsAndPorts_NameOnly()
+    public void VhdlAstParser_Parse_ComponentWithGenericsAndPorts_GenericsAndPortsReported()
     {
         // Arrange
         string[] source =
@@ -1828,8 +1859,9 @@ public class VhdlAstParserTests
             "package p is",
             "  --! A component.",
             "  component c is",
-            "    generic (n : natural := 2);",
-            "    port (a : in bit; b : out bit);",
+            "    generic (n : natural := 2);  --! Width",
+            "    port (a : in bit;  --! Input",
+            "          b : linkage bit := '0');",
             "  end component c;",
             "end;",
         ];
@@ -1841,6 +1873,116 @@ public class VhdlAstParserTests
         var component = Assert.Single(Assert.Single(model.Packages).Components);
         Assert.Equal("c", component.Name);
         Assert.Equal("A component.", component.Doc?.Summary);
+        var generic = Assert.Single(component.Generics);
+        Assert.Equal(("n", "natural", "2", "Width"), (generic.Name, generic.TypeName, generic.DefaultValue, generic.Doc?.Summary));
+        Assert.Equal(
+            [("a", "IN", null, "Input"), ("b", "LINKAGE", "'0'", null)],
+            component.Ports.Select(port => (port.Name, port.Direction, port.DefaultValue, port.Doc?.Summary)));
+    }
+
+    /// <summary>
+    ///     Validates that the elements of a record type are reported one per name with their types and the
+    ///     inline doc comments at the end of their lines, and that comments are removed from the definition.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_RecordType_FieldsReportedWithInlineDocs()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  --! A record.",
+            "  type rec_t is record",
+            "    a : std_logic;  --! Field a",
+            "    b, c : unsigned(7 downto 0);  -- not a doc comment",
+            "  end record;",
+            "  --! An enumeration.",
+            "  type state_t is (IDLE,  --! idle",
+            "                   RUN);",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var types = Assert.Single(model.Packages).Types;
+        Assert.Equal(
+            [("a", "std_logic", "Field a"), ("b", "unsigned(7 downto 0)", null), ("c", "unsigned(7 downto 0)", null)],
+            types[0].Fields.Select(f => (f.Name, f.TypeName, f.Doc?.Summary)));
+        Assert.Equal("record\n    a : std_logic;  \n    b, c : unsigned(7 downto 0);  \n  end record", types[0].Definition);
+        Assert.Empty(types[1].Fields);
+        Assert.Equal("(IDLE,  \n                   RUN)", types[1].Definition);
+    }
+
+    /// <summary>
+    ///     Validates that alias declarations with and without a subtype and with a signature, documented package
+    ///     signals and shared variables with default values, and attribute declarations are reported with their
+    ///     doc comments, while attribute specifications are accepted and not reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_PackageOtherDeclarations_Reported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  --! A signal.",
+            "  signal glob_s, glob_t : std_logic := '0';",
+            "  --! A shared variable.",
+            "  shared variable shv : integer;",
+            "  --! An alias.",
+            "  alias w : natural is WIDTH;",
+            "  alias \"+\" is work.q.\"+\" [integer, integer return integer];",
+            "  --! An attribute.",
+            "  attribute keep : boolean;",
+            "  attribute keep of glob_s : signal is true;",
+            "end;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        var others = Assert.Single(model.Packages).OtherDeclarations;
+        Assert.Equal(
+            [
+                ("glob_s", VhdlOtherDeclKind.Signal, "std_logic", "'0'", "A signal."),
+                ("glob_t", VhdlOtherDeclKind.Signal, "std_logic", "'0'", "A signal."),
+                ("shv", VhdlOtherDeclKind.SharedVariable, "integer", null, "A shared variable."),
+                ("w", VhdlOtherDeclKind.Alias, "natural", "WIDTH", "An alias."),
+                ("\"+\"", VhdlOtherDeclKind.Alias, null, "work.q.\"+\" [integer, integer return integer]", null),
+                ("keep", VhdlOtherDeclKind.Attribute, "boolean", null, "An attribute."),
+            ],
+            others.Select(d => (d.Name, d.Kind, d.TypeName, d.Value, d.Doc?.Summary)));
+    }
+
+    /// <summary>
+    ///     Validates that a package instantiation design unit is reported as a package with its doc comment, the
+    ///     name of the generic package, and its generic map, or a null generic map when it has none.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_PackageInstantiation_ReportedAsPackage()
+    {
+        // Arrange
+        string[] source =
+        [
+            "--! @brief Instance.",
+            "package inst_pkg is new work.gen_pkg generic map (N => 8);",
+            "package plain is new lib.gen;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert
+        Assert.Equal(2, model.Packages.Count);
+        var instance = model.Packages[0];
+        Assert.Equal("inst_pkg", instance.Name);
+        Assert.Equal("Instance.", instance.Doc?.Summary);
+        Assert.Equal(new VhdlPackageInstantiation("work.gen_pkg", "generic map (N => 8)"), instance.Instantiation);
+        Assert.Empty(instance.Types);
+        Assert.Equal(new VhdlPackageInstantiation("lib.gen", null), model.Packages[1].Instantiation);
     }
 
     /// <summary>

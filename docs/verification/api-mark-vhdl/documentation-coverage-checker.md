@@ -34,6 +34,10 @@ dependency on clang).
 - An undocumented package, and its type, constant, component, and subprogram,
   are each reported with the correct `Kind` (`Package`, `Type`, `Constant`,
   `Component`, `Subprogram`) and qualified display name.
+- An undocumented generic of a generic package, field of a record type, and
+  generic and port of a component are each reported (`Generic`, `Field`,
+  `Port`) with their dotted display names, while an undocumented package
+  signal is neither flagged nor counted.
 - An undocumented architecture-internal signal is **never** flagged — no
   violation's `Kind` or `DisplayName` references it — proving the
   public-interface-only scope boundary is honored, not merely coincidentally
@@ -69,6 +73,13 @@ that `undocumented.vhd`'s package and its type, constant, component, and
 subprogram are each reported with the correct `Kind` and qualified display
 name. This scenario is tested by
 `Check_UndocumentedPackage_ReportsPackageAndMemberViolations`.
+
+**Package generics, record fields, and component interface**: Verifies,
+on an in-memory model, that the undocumented generic `pkg.N`, field
+`pkg.rec_t.a`, component generic `pkg.comp.G`, and component port
+`pkg.comp.i` are reported in that order, that the undocumented package
+signal is not, and that seven declarations are checked. This scenario is
+tested by `Check_PackageGenericsFieldsAndComponentInterface_ReportsViolations`.
 
 **Architecture-internal signal is never flagged (scope boundary, not a
 bug)**: Verifies that `undocumented.vhd`'s intentionally undocumented

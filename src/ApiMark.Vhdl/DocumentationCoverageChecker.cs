@@ -36,8 +36,9 @@ internal static class DocumentationCoverageChecker
 {
     /// <summary>
     ///     Scans <paramref name="fileModels"/> for entities (and their generics/ports),
-    ///     architectures, and packages (and their types/constants/components/subprograms) that
-    ///     lack a non-empty documentation summary.
+    ///     architectures, and packages (and their generics, types with their record fields, constants,
+    ///     components with their generics/ports, and subprograms) that lack a non-empty documentation
+    ///     summary.
     /// </summary>
     /// <param name="fileModels">
     ///     The file models collected by <see cref="VhdlGenerator.Parse"/>. May contain fewer
@@ -94,29 +95,51 @@ internal static class DocumentationCoverageChecker
             undocumented.Add(new UndocumentedApiItem("Entity", entity.Name));
         }
 
-        foreach (var generic in entity.Generics)
+        CheckGenericsAndPorts(entity.Name, entity.Generics, entity.Ports, undocumented, ref checkedCount);
+    }
+
+    /// <summary>
+    ///     Checks each generic and port of an entity, component, or generic package for a missing summary.
+    /// </summary>
+    /// <param name="owner">The display name of the declaration that owns the generics and ports.</param>
+    /// <param name="generics">The generics to check.</param>
+    /// <param name="ports">The ports to check; empty for a package.</param>
+    /// <param name="undocumented">The accumulator list to append violations to.</param>
+    /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
+    private static void CheckGenericsAndPorts(
+        string owner,
+        IReadOnlyList<VhdlGenericDoc> generics,
+        IReadOnlyList<VhdlPortDoc> ports,
+        List<UndocumentedApiItem> undocumented,
+        ref int checkedCount)
+    {
+        foreach (var generic in generics)
         {
             checkedCount++;
             if (string.IsNullOrWhiteSpace(generic.Doc?.Summary))
             {
-                undocumented.Add(new UndocumentedApiItem("Generic", $"{entity.Name}.{generic.Name}"));
+                undocumented.Add(new UndocumentedApiItem("Generic", $"{owner}.{generic.Name}"));
             }
         }
 
-        foreach (var port in entity.Ports)
+        foreach (var port in ports)
         {
             checkedCount++;
             if (string.IsNullOrWhiteSpace(port.Doc?.Summary))
             {
-                undocumented.Add(new UndocumentedApiItem("Port", $"{entity.Name}.{port.Name}"));
+                undocumented.Add(new UndocumentedApiItem("Port", $"{owner}.{port.Name}"));
             }
         }
     }
 
     /// <summary>
-    ///     Checks a single package, and each of its types, constants, components, and
-    ///     subprograms, for a missing summary.
+    ///     Checks a single package, and each of its generics, types (with the fields of a record type),
+    ///     constants, components (with their generics and ports), and subprograms, for a missing summary.
     /// </summary>
+    /// <remarks>
+    ///     The signals, shared variables, aliases, and attributes of a package are listed in the output only
+    ///     when they are documented, so, like architecture internals, they are not checked.
+    /// </remarks>
     /// <param name="package">The package to check.</param>
     /// <param name="undocumented">The accumulator list to append violations to.</param>
     /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
@@ -128,12 +151,23 @@ internal static class DocumentationCoverageChecker
             undocumented.Add(new UndocumentedApiItem("Package", package.Name));
         }
 
+        CheckGenericsAndPorts(package.Name, package.Generics, [], undocumented, ref checkedCount);
+
         foreach (var type in package.Types)
         {
             checkedCount++;
             if (string.IsNullOrWhiteSpace(type.Doc?.Summary))
             {
                 undocumented.Add(new UndocumentedApiItem("Type", $"{package.Name}.{type.Name}"));
+            }
+
+            foreach (var field in type.Fields)
+            {
+                checkedCount++;
+                if (string.IsNullOrWhiteSpace(field.Doc?.Summary))
+                {
+                    undocumented.Add(new UndocumentedApiItem("Field", $"{package.Name}.{type.Name}.{field.Name}"));
+                }
             }
         }
 
@@ -153,6 +187,13 @@ internal static class DocumentationCoverageChecker
             {
                 undocumented.Add(new UndocumentedApiItem("Component", $"{package.Name}.{component.Name}"));
             }
+
+            CheckGenericsAndPorts(
+                $"{package.Name}.{component.Name}",
+                component.Generics,
+                component.Ports,
+                undocumented,
+                ref checkedCount);
         }
 
         foreach (var subprogram in package.Subprograms)

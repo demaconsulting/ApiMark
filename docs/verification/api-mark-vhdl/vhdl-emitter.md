@@ -23,6 +23,13 @@ configuration are required.
   produces more than one output writer.
 - `VhdlEmitter.Emit` with `SingleFile` format produces exactly one writer keyed `"api"`.
 - `VhdlEmitter.Emit` with an empty file models list produces no output writers.
+- The ports and parameters tables have a Default column exactly when at least one entry has a default
+  value, and a port's `LINKAGE` direction is shown as given.
+- A record type is shown as `record` followed by a Name/Type/Description table of its fields; a
+  component's generics and ports tables follow bold `**Generics:**` and `**Ports:**` labels; a package
+  instantiation is shown as `Instantiates` with its package and generic map on one line; a generic
+  package gets a Generics section; and only documented signals, shared variables, aliases, and
+  attributes are listed, under Other Declarations, with escaped names.
 
 ### Test Scenarios
 
@@ -53,3 +60,37 @@ span `(idle, run)`, `**\\k|v\\**`, `**\\s\_\\**`, and `**\\p\*\\**`. Tested by
 **VHDL identifier comparison**: Verifies that `Counter` equals `COUNTER`, `\Bus\` equals only
 `\Bus\`, not `\bus\`, and `\bus\` and `bus` differ in both orders. Tested by
 `VhdlEmitter_IdentifiersEqual_ExtendedAndBasic_FollowVhdlCaseRules`.
+
+**Ports table with LINKAGE and a default value**: Verifies that a `LINKAGE` port and a port with the
+default `(others => '0')` give a table with a Default column, an empty Default cell for the first port,
+and the escaped default `(others =\> '0')` for the second. Tested by
+`VhdlEmitter_WritePortsTable_PortWithDefault_AddsDefaultColumn`.
+
+**Ports table without default values**: Verifies that ports without default values give a table without
+a Default column. Tested by `VhdlEmitter_WritePortsTable_NoDefaults_OmitsDefaultColumn`.
+
+**Parameters table with a default value**: Verifies that a procedure whose parameter `c` has the default
+`'0'` gets a Name/Type/Default/Description table with the `@param` description of `c`, and that a
+procedure without defaults gets no Default column. Tested by
+`VhdlEmitter_WriteParametersTable_ParameterWithDefault_AddsDefaultColumn`.
+
+**Record type fields table**: Verifies that a record type is written as its bold name with the code
+span `record`, its summary, and a fields table whose escaped extended-identifier field `\f*\` reads `\\f\*\\` and whose
+undocumented field shows the placeholder. Tested by `VhdlEmitter_WritePackageMembers_RecordType_WritesFieldsTable`.
+
+**Component generics and ports**: Verifies that a component is written as its name and summary followed
+by the `**Generics:**` label and generics table and the `**Ports:**` label and ports table. Tested by
+`VhdlEmitter_WritePackageMembers_ComponentWithGenericsAndPorts_WritesLabeledTables`.
+
+**Package instantiation and generic package**: Verifies that a package instantiation is written as one
+`Instantiates` paragraph with the generic map collapsed to one line, and that a generic package gets a
+Generics heading and table. Tested by `VhdlEmitter_WritePackageMembers_InstantiationAndGenerics_Written`.
+
+**Other declarations**: Verifies that the documented signal (with an escaped extended identifier and a
+default value), shared variable, alias with and without a subtype, and attribute are listed with their
+kinds and that the undocumented signal is left out. Tested by
+`VhdlEmitter_FormatOtherDeclarations_DocumentedOnly_ListedWithKinds`.
+
+**No Other Declarations section without documented declarations**: Verifies that a package whose only
+signal is undocumented gets no Other Declarations section and no other output. Tested by
+`VhdlEmitter_WritePackageMembers_UndocumentedOtherDeclarations_NoSection`.

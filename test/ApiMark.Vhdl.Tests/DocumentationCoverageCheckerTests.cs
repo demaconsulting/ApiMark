@@ -1,5 +1,6 @@
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
+using ApiMark.Vhdl.VhdlAst;
 using Xunit;
 
 namespace ApiMark.Vhdl.Tests;
@@ -208,5 +209,43 @@ public class DocumentationCoverageCheckerTests
         // Act / Assert
         var ex = Assert.Throws<InvalidOperationException>(() => generator.CheckDocumentationCoverage(null));
         Assert.Contains(nameof(VhdlGeneratorOptions.EnforceDocsVisibility), ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the generics of a generic package, the fields of a record type, and the generics and
+    ///     ports of a component are checked, while undocumented package signals, shared variables, aliases, and
+    ///     attributes (listed only when documented) are not.
+    /// </summary>
+    [Fact]
+    public void Check_PackageGenericsFieldsAndComponentInterface_ReportsViolations()
+    {
+        // Arrange
+        var doc = new VhdlDocComment("Documented.", null, []);
+        var package = new VhdlPackageDecl(
+            "pkg",
+            doc,
+            [new VhdlTypeDecl("rec_t", "record", doc) { Fields = [new VhdlRecordFieldDoc("a", "bit", null)] }],
+            [],
+            [
+                new VhdlComponentDecl("comp", doc)
+                {
+                    Generics = [new VhdlGenericDoc("G", "integer", "1", null)],
+                    Ports = [new VhdlPortDoc("i", "IN", "bit", null)],
+                },
+            ],
+            [])
+        {
+            Generics = [new VhdlGenericDoc("N", "natural", "4", null)],
+            OtherDeclarations = [new VhdlOtherDecl("s", VhdlOtherDeclKind.Signal, "bit", null, null)],
+        };
+
+        // Act
+        var result = DocumentationCoverageChecker.Check([new VhdlFileModel("pkg.vhd", [], [], [package])]);
+
+        // Assert: package, type, field, component, package generic, component generic and port are checked
+        Assert.Equal(
+            [("Generic", "pkg.N"), ("Field", "pkg.rec_t.a"), ("Generic", "pkg.comp.G"), ("Port", "pkg.comp.i")],
+            result.UndocumentedItems.Select(i => (i.Kind, i.DisplayName)));
+        Assert.Equal(7, result.CheckedCount);
     }
 }

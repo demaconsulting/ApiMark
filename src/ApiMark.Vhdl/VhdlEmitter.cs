@@ -228,4 +228,292 @@ internal sealed class VhdlEmitter : IApiEmitter
     /// <returns>The text on one line.</returns>
     private static string CollapseWhitespace(string text) =>
         string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>
+    ///     Writes the generics table of an entity, component, or generic package: name, type, default value,
+    ///     and description, one row per generic.
+    /// </summary>
+    /// <remarks>
+    ///     The Default column is always written, so generics tables look the same everywhere; a generic
+    ///     without a default value has an empty cell. Names, types, and default values are Markdown-escaped
+    ///     (<see cref="MarkdownEscaper.Escape"/>) so extended identifiers render literally.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="generics">The generics to list; must not be empty.</param>
+    internal static void WriteGenericsTable(IMarkdownWriter writer, IReadOnlyList<VhdlGenericDoc> generics)
+    {
+        var headers = new[] { "Name", "Type", "Default", DescriptionColumnHeader };
+        var rows = generics.Select(g => new[]
+        {
+            MarkdownEscaper.Escape(g.Name),
+            MarkdownEscaper.Escape(g.TypeName),
+            MarkdownEscaper.Escape(g.DefaultValue ?? string.Empty),
+            GetSummary(g.Doc) ?? NoDescriptionPlaceholder,
+        });
+        writer.WriteTable(headers, rows);
+    }
+
+    /// <summary>
+    ///     Writes the ports table of an entity or component: name, direction, type, default value, and
+    ///     description, one row per port.
+    /// </summary>
+    /// <remarks>
+    ///     Ports seldom have default values, so the Default column is written only when at least one port
+    ///     has one; a port without a default value then has an empty cell.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="ports">The ports to list; must not be empty.</param>
+    internal static void WritePortsTable(IMarkdownWriter writer, IReadOnlyList<VhdlPortDoc> ports)
+    {
+        var hasDefault = ports.Any(p => p.DefaultValue != null);
+        var headers = hasDefault
+            ? new[] { "Name", "Direction", "Type", "Default", DescriptionColumnHeader }
+            : new[] { "Name", "Direction", "Type", DescriptionColumnHeader };
+        var rows = ports.Select(p =>
+        {
+            var name = MarkdownEscaper.Escape(p.Name);
+            var direction = MarkdownEscaper.Escape(p.Direction);
+            var type = MarkdownEscaper.Escape(p.TypeName);
+            var description = GetSummary(p.Doc) ?? NoDescriptionPlaceholder;
+            return hasDefault
+                ? new[] { name, direction, type, MarkdownEscaper.Escape(p.DefaultValue ?? string.Empty), description }
+                : new[] { name, direction, type, description };
+        });
+        writer.WriteTable(headers, rows);
+    }
+
+    /// <summary>
+    ///     Writes the parameters table of a subprogram: name, type (with the direction), default value, and
+    ///     the <c>@param</c> description, one row per parameter.
+    /// </summary>
+    /// <remarks>
+    ///     The Default column is written only when at least one parameter has a default value. A parameter's
+    ///     description is the <c>@param</c> tag whose name matches it under the VHDL identifier rules
+    ///     (<see cref="IdentifiersEqual"/>).
+    /// </remarks>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="subprogram">The subprogram; must have at least one parameter.</param>
+    internal static void WriteParametersTable(IMarkdownWriter writer, VhdlSubprogramDecl subprogram)
+    {
+        var hasDefault = subprogram.Parameters.Any(p => p.DefaultValue != null);
+        var headers = hasDefault
+            ? new[] { "Name", "Type", "Default", DescriptionColumnHeader }
+            : new[] { "Name", "Type", DescriptionColumnHeader };
+        var rows = subprogram.Parameters.Select(p =>
+        {
+            var name = MarkdownEscaper.Escape(p.Name);
+            var type = MarkdownEscaper.Escape(FormatParamType(p));
+            var description = subprogram.Doc?.Params.FirstOrDefault(pd => IdentifiersEqual(pd.Name, p.Name))?.Description
+                              ?? NoDescriptionPlaceholder;
+            return hasDefault
+                ? new[] { name, type, MarkdownEscaper.Escape(p.DefaultValue ?? string.Empty), description }
+                : new[] { name, type, description };
+        });
+        writer.WriteTable(headers, rows);
+    }
+
+    /// <summary>
+    ///     Writes the members of a package that are shown on its page or section, other than its subprograms:
+    ///     the instantiated package, then the Generics, Types, Constants, Other Declarations, and Components
+    ///     sections, each only when it has content.
+    /// </summary>
+    /// <remarks>
+    ///     Both output formats lay out a package the same way below its heading, so this layout lives here
+    ///     once. Section headings are written at <paramref name="level"/>; the items of a section are
+    ///     paragraphs, lists, and tables, never deeper headings.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="pkg">The package declaration whose members are emitted.</param>
+    /// <param name="level">Heading level of the section headings.</param>
+    internal static void WritePackageMembers(IMarkdownWriter writer, VhdlPackageDecl pkg, int level)
+    {
+        if (pkg.Instantiation is { } instantiation)
+        {
+            // A package instantiation has no members of its own: show what it instantiates and how
+            var target = MarkdownEscaper.CodeSpan(instantiation.PackageName);
+            writer.WriteParagraph(instantiation.GenericMap is { } map
+                ? $"Instantiates {target} with {MarkdownEscaper.CodeSpan(CollapseWhitespace(map))}."
+                : $"Instantiates {target}.");
+        }
+
+        if (pkg.Generics.Count > 0)
+        {
+            writer.WriteHeading(level, "Generics");
+            WriteGenericsTable(writer, pkg.Generics);
+        }
+
+        WritePackageTypes(writer, pkg, level);
+        WritePackageConstants(writer, pkg, level);
+
+        // Only the documented signals, shared variables, aliases, and attributes are listed
+        if (FormatOtherDeclarations(pkg) is { } others)
+        {
+            writer.WriteHeading(level, "Other Declarations");
+            writer.WriteParagraph(others);
+        }
+
+        WritePackageComponents(writer, pkg, level);
+    }
+
+    /// <summary>
+    ///     Formats the documented signals, shared variables, aliases, and attributes of a package as a
+    ///     bulleted list, in source order.
+    /// </summary>
+    /// <remarks>
+    ///     Like the internals of an architecture, only declarations with a non-empty summary are listed. The
+    ///     lines have the forms <c>- **name** (signal `type` = `value`): summary</c>,
+    ///     <c>- **name** (shared variable `type` = `value`): summary</c> (the value part only when a value is
+    ///     declared), <c>- **name** (alias `type` of `name`): summary</c> (the type part only when a subtype is
+    ///     declared), and <c>- **name** (attribute `type`): summary</c>.
+    /// </remarks>
+    /// <param name="pkg">The package declaration.</param>
+    /// <returns>The Markdown list, or null when the package has no documented declaration of these kinds.</returns>
+    internal static string? FormatOtherDeclarations(VhdlPackageDecl pkg)
+    {
+        var lines = pkg.OtherDeclarations
+            .Where(d => GetSummary(d.Doc) != null)
+            .Select(d => $"- **{MarkdownEscaper.Escape(d.Name)}** ({FormatOtherDeclarationKind(d)}): {d.Doc!.Summary}")
+            .ToList();
+        return lines.Count > 0 ? string.Join("\n", lines) : null;
+    }
+
+    /// <summary>Formats the kind, type, and value part of a signal, shared variable, alias, or attribute line.</summary>
+    /// <param name="declaration">The declaration.</param>
+    /// <returns>The text shown in parentheses after the name.</returns>
+    private static string FormatOtherDeclarationKind(VhdlOtherDecl declaration) =>
+        declaration.Kind switch
+        {
+            VhdlOtherDeclKind.Signal => $"signal {FormatTypeAndValue(declaration.TypeName ?? string.Empty, declaration.Value)}",
+            VhdlOtherDeclKind.SharedVariable => $"shared variable {FormatTypeAndValue(declaration.TypeName ?? string.Empty, declaration.Value)}",
+            VhdlOtherDeclKind.Alias => declaration.TypeName is { } aliasType
+                ? $"alias {MarkdownEscaper.CodeSpan(CollapseWhitespace(aliasType))} of {MarkdownEscaper.CodeSpan(CollapseWhitespace(declaration.Value ?? string.Empty))}"
+                : $"alias of {MarkdownEscaper.CodeSpan(CollapseWhitespace(declaration.Value ?? string.Empty))}",
+            _ => $"attribute {MarkdownEscaper.CodeSpan(CollapseWhitespace(declaration.TypeName ?? string.Empty))}",
+        };
+
+    /// <summary>
+    ///     Writes the types section of a package in paragraph-per-type format: bold name, em-dash, definition,
+    ///     then summary and details, and for a record type a table of its fields.
+    /// </summary>
+    /// <remarks>
+    ///     A record type shows <c>record</c> as its definition: its fields are listed in a table (name, type,
+    ///     and the <c>--!</c> description at the end of the field's line) instead of as source text.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="pkg">The package declaration whose types are emitted.</param>
+    /// <param name="level">Heading level of the Types heading.</param>
+    private static void WritePackageTypes(IMarkdownWriter writer, VhdlPackageDecl pkg, int level)
+    {
+        if (pkg.Types.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteHeading(level, "Types");
+        foreach (var t in pkg.Types)
+        {
+            // First paragraph: bold name, em-dash, backtick-wrapped definition
+            var definition = t.Fields.Count > 0 ? "record" : t.Definition;
+            writer.WriteParagraph($"**{MarkdownEscaper.Escape(t.Name)}** — {MarkdownEscaper.CodeSpan(definition)}");
+
+            // Second paragraph: summary or placeholder
+            writer.WriteParagraph(GetSummary(t.Doc) ?? NoDescriptionPlaceholder);
+
+            // Optional extended details paragraph
+            if (!string.IsNullOrEmpty(t.Doc?.Details))
+            {
+                writer.WriteParagraph(t.Doc.Details);
+            }
+
+            // The fields of a record type
+            if (t.Fields.Count > 0)
+            {
+                var headers = new[] { "Name", "Type", DescriptionColumnHeader };
+                var rows = t.Fields.Select(f => new[]
+                {
+                    MarkdownEscaper.Escape(f.Name),
+                    MarkdownEscaper.Escape(f.TypeName),
+                    GetSummary(f.Doc) ?? NoDescriptionPlaceholder,
+                });
+                writer.WriteTable(headers, rows);
+            }
+        }
+    }
+
+    /// <summary>Writes the constants section of a package in paragraph-per-constant format: bold name, colon, type, optional value, then summary.</summary>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="pkg">The package declaration whose constants are emitted.</param>
+    /// <param name="level">Heading level of the Constants heading.</param>
+    private static void WritePackageConstants(IMarkdownWriter writer, VhdlPackageDecl pkg, int level)
+    {
+        if (pkg.Constants.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteHeading(level, "Constants");
+        foreach (var c in pkg.Constants)
+        {
+            // First paragraph: bold name, colon, backtick-wrapped type, equals and backtick-wrapped value if present
+            var constHeader = string.IsNullOrEmpty(c.Value)
+                ? $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)}"
+                : $"**{MarkdownEscaper.Escape(c.Name)}** : {MarkdownEscaper.CodeSpan(c.TypeName)} = {MarkdownEscaper.CodeSpan(c.Value)}";
+            writer.WriteParagraph(constHeader);
+
+            // Second paragraph: summary or placeholder
+            writer.WriteParagraph(GetSummary(c.Doc) ?? NoDescriptionPlaceholder);
+
+            // Optional extended details paragraph
+            if (!string.IsNullOrEmpty(c.Doc?.Details))
+            {
+                writer.WriteParagraph(c.Doc.Details);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Writes the components section of a package: for each component a paragraph with the bold name and
+    ///     summary, the details, and the generics and ports tables, each after a bold label.
+    /// </summary>
+    /// <remarks>
+    ///     The component entries are not headings, so their generics and ports tables are introduced by bold
+    ///     <c>**Generics:**</c> and <c>**Ports:**</c> labels instead of sub-headings; the tables are the same
+    ///     as an entity's.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="pkg">The package declaration whose components are emitted.</param>
+    /// <param name="level">Heading level of the Components heading.</param>
+    private static void WritePackageComponents(IMarkdownWriter writer, VhdlPackageDecl pkg, int level)
+    {
+        if (pkg.Components.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteHeading(level, "Components");
+        foreach (var c in pkg.Components)
+        {
+            // Single paragraph: bold component name em-dashed with summary to avoid standalone-bold MD036
+            var compSummary = GetSummary(c.Doc) ?? NoDescriptionPlaceholder;
+            writer.WriteParagraph($"**{MarkdownEscaper.Escape(c.Name)}** — {compSummary}");
+
+            // Optional extended details paragraph
+            if (!string.IsNullOrEmpty(c.Doc?.Details))
+            {
+                writer.WriteParagraph(c.Doc.Details);
+            }
+
+            if (c.Generics.Count > 0)
+            {
+                writer.WriteParagraph("**Generics:**");
+                WriteGenericsTable(writer, c.Generics);
+            }
+
+            if (c.Ports.Count > 0)
+            {
+                writer.WriteParagraph("**Ports:**");
+                WritePortsTable(writer, c.Ports);
+            }
+        }
+    }
 }

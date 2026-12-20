@@ -91,8 +91,9 @@ contextDecl
     : CONTEXT identifier IS BODY_BLOB
     ;
 
-// Package instantiation (as a design unit or a package item): accepted, not documented. The generic map is
-// checked so that a malformed one is reported rather than skipped.
+// Package instantiation. As a design unit it is documented as a package with the name of the uninstantiated
+// package and the generic map; as a package item it is accepted and not documented. The generic map is checked
+// so that a malformed one is reported rather than skipped.
 packageInstDecl
     : PACKAGE identifier IS NEW typeMark genericMapAspect? SEMI
     ;
@@ -192,6 +193,10 @@ packageItem
     : typeDecl
     | subtypeDecl
     | constantDecl
+    | signalDecl
+    | sharedVariableDecl
+    | aliasDecl
+    | attributeDecl
     | componentDecl
     | subprogramDecl
     | subprogramInstDecl
@@ -206,16 +211,22 @@ typeDecl
     ;
 
 // Everything between 'is' and the closing semicolon. Record and physical type definitions contain semicolons of
-// their own, so they are matched up to their typed 'end'. A protected type declaration is matched item by item
-// (its subprogram declarations are checked like those of a package, including their generic and parameter
-// lists), but the whole definition is still reported verbatim.
+// their own, so they are matched up to their typed 'end'; the elements of a record are matched one by one so
+// that they can be documented. A protected type declaration is matched item by item (its subprogram
+// declarations are checked like those of a package, including their generic and parameter lists), but the
+// whole definition is still reported verbatim.
 typeDefinition
-    : ( RECORD notEnd* END RECORD identifier?
+    : ( RECORD recordElement* END RECORD identifier?
       | UNITS notEnd* END UNITS identifier?
       | PROTECTED packageHeader? protectedItem* END PROTECTED identifier?
       | parenGroup
       | ~(SEMI | LPAREN | RPAREN | END | RECORD | UNITS | PROTECTED | BODY_BLOB)
       )+
+    ;
+
+// Element declaration of a record type: one or more names and their element subtype.
+recordElement
+    : identifierList COLON subtypeText SEMI
     ;
 
 // Item of a protected type declaration.
@@ -241,7 +252,7 @@ constantDecl
     : CONSTANT identifierList COLON subtypeText (VAR_ASSIGN valueText)? SEMI
     ;
 
-// Component declaration: only the name is documented, the clauses are checked.
+// Component declaration: documented with its generics and ports, like an entity.
 componentDecl
     : COMPONENT identifier IS? genericClause? portClause? END COMPONENT identifier? SEMI
     ;
@@ -282,9 +293,38 @@ signature
     : LBRACKET (typeMark (COMMA typeMark)*)? (RETURN typeMark)? RBRACKET
     ;
 
-// Declarations that may appear in a package but are not documented.
+// Shared variable declaration in a package; the default value is optional.
+sharedVariableDecl
+    : SHARED VARIABLE identifierList COLON subtypeText (VAR_ASSIGN valueText)? SEMI
+    ;
+
+// Alias declaration: an object alias with an optional subtype, or a non-object alias whose name may carry a
+// signature ('alias add is "+" [integer, integer return integer];').
+aliasDecl
+    : ALIAS aliasDesignator (COLON aliasSubtypeText)? IS valueText SEMI
+    ;
+
+aliasDesignator
+    : identifier
+    | STRING
+    | CHARACTER
+    ;
+
+// Subtype indication of an object alias, up to the 'is' that introduces the aliased name.
+aliasSubtypeText
+    : (parenGroup | ~(SEMI | LPAREN | RPAREN | IS | BODY_BLOB))+
+    ;
+
+// Attribute declaration ('attribute keep : boolean;'). An attribute specification ('attribute keep of s :
+// signal is true;') has 'of' after the name and is matched by otherDecl.
+attributeDecl
+    : ATTRIBUTE identifier COLON typeMark SEMI
+    ;
+
+// Declarations and specifications that may appear in a package but are not documented.
 otherDecl
-    : (SIGNAL | SHARED | VARIABLE | FILE | ALIAS | ATTRIBUTE | DISCONNECT | USE | GROUP) skipToSemi SEMI
+    : (VARIABLE | FILE | DISCONNECT | USE | GROUP) skipToSemi SEMI
+    | ATTRIBUTE identifier OF skipToSemi SEMI
     ;
 
 // ----------------------------------------------------------------------------------------------------------
@@ -351,7 +391,7 @@ returnText
       )+
     ;
 
-// Expression after ':=', up to the end of the declaration.
+// Expression after ':=', or the aliased name of an alias declaration, up to the end of the declaration.
 valueText
     : (parenGroup | ~(SEMI | LPAREN | RPAREN | BODY_BLOB))+
     ;

@@ -38,8 +38,9 @@ Gradual pages are addressed by file name (see *VhdlNames*) and carry no anchors 
   relative Markdown links.
 - `{entityName}.md` — entity detail page with optional tests list, generics table, ports table, and
   inline architecture list.
-- `{packageName}.md` — package detail page with optional tests list, types, constants, components, and
-  subprogram index.
+- `{packageName}.md` — package detail page with optional tests list, instantiated package, generics,
+  types, constants, other declarations, components, and subprogram index. A package instantiation
+  gets a page like any other package.
 - `{packageName}/{subprogramName}.md` — subprogram detail page with optional tests list, parameters
   table, optional returns section, and signature.
 
@@ -75,9 +76,9 @@ entity detail page.
   summary, details, optional file description (written by
   `VhdlEmitter.WriteFileDescription` from the `FileDoc` of the entity's file), optional
   Tests list (H2, written by `VhdlEmitter.WriteTests`),
-  optional Generics table (H2 Name/Type/Default/Description —
+  optional Generics table (H2, written by `VhdlEmitter.WriteGenericsTable` —
   section omitted when the entity has no generics), optional Ports table
-  (H2 Name/Direction/Type/Description — section omitted when the entity has no ports),
+  (H2, written by `VhdlEmitter.WritePortsTable` — section omitted when the entity has no ports),
   optional Architectures section (H2 — section omitted when no architectures implement
   the entity; when present, one bold entry per architecture formatted as
   ``**{name}** (`{fileName}`): {summary}`` with optional details paragraph, followed by
@@ -88,16 +89,15 @@ entity detail page.
 package detail page and calls `EmitSubprogramDetailPage` for each subprogram.
 
 - H1 package name, ``*Package declared in `{fileName}`*`` attribution paragraph,
-  summary, details, optional file description, optional Tests list (H2), Types paragraphs, Constants paragraphs,
-  Components as `**name** — summary` paragraphs, Subprograms section with links
-  to per-subprogram detail pages.
+  summary, details, optional file description, optional Tests list (H2), the members written by
+  `VhdlEmitter.WritePackageMembers` at H2 (instantiated package, Generics, Types, Constants, Other
+  Declarations, and Components), and the Subprograms section with links to per-subprogram detail pages.
 
 **VhdlEmitterGradualDisclosure.EmitSubprogramDetailPage** (private static): Writes
 one `{packageName}/{subprogramName}.md` detail file.
 
 - H1 subprogram name, kind attribution, summary, details, optional Tests list (H2),
-  Parameters table
-  (Name/Type/Description — type formatted by `VhdlEmitter.FormatParamType`),
+  Parameters table (H2, written by `VhdlEmitter.WriteParametersTable`),
   optional Returns paragraph (functions only), Signature fenced code block.
 
 ### Error Handling

@@ -54,8 +54,8 @@ examples:
     expect: "Error: File not found: 'rtl/top.vhd'"
 ---
 `{{tool}} vhdl` documents VHDL entities with their generics, ports, and
-architectures, and packages with their types, constants, components, and
-subprograms. It parses the source files itself; it needs no simulator or
+architectures, and packages (and package instances) with their generics,
+types, constants, components, and subprograms. It parses the source files itself; it needs no simulator or
 other tool. An entity gets a generics or ports table only when it has
 generics or ports.
 
@@ -96,8 +96,9 @@ and is listed under Tests for the entity, package, or subprogram.
 The first block with an `@file` line describes the file; it is shown with
 each entity and package of that file. The types, constants, signals, and
 labeled processes in an architecture are listed with it only when they have
-a `--!` comment.
-A port or generic is described only by
+a `--!` comment, and so are the signals, shared variables, aliases, and
+attributes of a package.
+A port, generic, or record field is described only by
 a `--!` comment at the end of its line; `@param` does not apply to it.
 Comment lines join into one paragraph; a blank `--!` line starts a new one.
 A line holding only a label such as `**Test Abstract**` stays its own paragraph.

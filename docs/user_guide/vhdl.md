@@ -19,7 +19,7 @@ clauses, generic packages with a generic map, package and subprogram instantiati
 lists, extended identifiers, and bit-string literals with a length or sign. Generic types may also carry
 a VHDL-2019 formal type definition (such as `type T is (<>)`, `type T is range <>`, or
 `type T is private`); it is accepted and not documented. Only constant generics are
-listed in the generics table.
+listed in the generics table, for entities, components, and generic packages alike.
 
 The bodies of entities, architectures, package bodies, configurations, and contexts are only scanned to
 find where each one ends, and every character in them must be valid VHDL. ApiMark follows the `end`
@@ -46,7 +46,9 @@ same way: parentheses nested more than 256 levels outside a body, or declaration
 declarations inside package declarations) nested beyond the parser's limit. Real code stays far below
 these limits.
 
-Types, default values, constant values and type definitions in the parsed parts are copied as written.
+Types, default values, constant values, type definitions and generic maps in the parsed parts are copied as
+written, without the comments inside them; a subprogram signature is shown exactly as written, comments
+included.
 Their characters are checked (as everywhere in the file), and so are their round parentheses, which must
 be balanced and nested at most 256 levels deep. They are not checked for expression syntax, so
 `constant c : integer := 1 ] 2;` is documented with the value `1 ] 2`.
@@ -143,7 +145,9 @@ Each entity gets its own page containing:
 - A generics table (name, type, default value, description), written only when the
   entity declares at least one generic
 - A ports table (name, direction, type, description), written only when the entity
-  declares at least one port
+  declares at least one port. The direction is `IN`, `OUT`, `INOUT`, `BUFFER`, or `LINKAGE`,
+  as written (`IN` when no mode is written). A Default column is added before the
+  description when at least one port has a default value
 - An inline list of all architectures declared for that entity, each followed by a list of
   its documented internals (see *Architecture Internals* below)
 
@@ -201,11 +205,46 @@ The architecture above is listed as:
 
 Each package gets its own page. The following member kinds are documented:
 
-- Type declarations
+- The generics of a generic package (`package p is generic (...)`), in a generics table
+  like an entity's
+- Type declarations. A record type is shown as `record`, followed by a table of its fields
+  (name, type, and the `--!` comment at the end of the field's line)
 - Constant declarations
-- Component declarations
+- Signal, shared variable, alias, and attribute declarations, listed under **Other
+  Declarations** only when they have a `--!` comment (like architecture internals); an
+  attribute specification (`attribute keep of s : signal is true;`) is not listed
+- Component declarations, each with its generics and ports tables (as for an entity)
+  after the bold labels **Generics:** and **Ports:**
 - Subprograms (procedures and functions) — subprograms get their own detail pages in
   gradual-disclosure format
+
+A package instantiation (`package inst_pkg is new work.gen_pkg generic map (N => 8);`)
+is documented as a package of its own: it is listed with the packages, and its page names the
+instantiated package and the generic map. A package instantiation inside a package is not
+documented.
+
+```vhdl
+package conf_pkg is
+  --! A bus transfer.
+  type transfer_t is record
+    addr : unsigned(7 downto 0);  --! Target address
+    data : std_logic_vector(7 downto 0);  --! Data byte
+  end record;
+end package conf_pkg;
+```
+
+The record type above is listed as:
+
+```markdown
+**transfer_t** — `record`
+
+A bus transfer.
+
+| Name | Type | Description |
+| --- | --- | --- |
+| addr | unsigned(7 downto 0) | Target address |
+| data | std_logic_vector(7 downto 0) | Data byte |
+```
 
 The file description of the package's file is shown after its description, as for entities.
 
@@ -213,7 +252,7 @@ The file description of the package's file is shown after its description, as fo
 
 ApiMark reads `--!` prefix block comments placed immediately before the construct they
 describe. Trailing inline `--!` comments are also supported for ports, generics, and
-component ports.
+record fields, including the generics and ports of components and generic packages.
 
 | Tag | Purpose |
 | --- | --- |
@@ -305,7 +344,8 @@ after the list to start a new paragraph.
 
 For subprogram parameters, object-class keywords (`SIGNAL`, `VARIABLE`, `CONSTANT`,
 `FILE`) are stripped from display and direction keywords (`IN`, `OUT`, `INOUT`,
-`BUFFER`) are prepended to the type name in the parameters table. Entity ports are
+`BUFFER`) are prepended to the type name in the parameters table, and a Default column is
+added when at least one parameter has a default value. Entity and component ports are
 shown with separate Direction and Type columns.
 
 ### Emphasis and Code Blocks
@@ -356,7 +396,7 @@ A hierarchy of Markdown files designed for incremental context loading.
 | --- | --- |
 | `api.md` | Root index — lists all entities and packages with one-line summaries |
 | `{entity-name}.md` | Entity page — tests, generics and ports tables, and inline architecture list |
-| `{package-name}.md` | Package page — tests, types, constants, components, and subprogram index |
+| `{package-name}.md` | Package page — tests, generics, types, constants, other declarations, components, subprograms |
 | `{package-name}/{subprogram-name}.md` | Subprogram detail page — tests, parameters table, returns, and signature |
 
 Tests, generics, ports, and parameters appear only when present, and returns only for functions.
@@ -385,7 +425,10 @@ All content is written to a single `api.md` file using a flat heading hierarchy:
 | H1 | Library name |
 | H2 | `Entities` and `Packages` groups |
 | H3 | Entity or package name |
-| H4 | Section (`Generics`, `Ports`, `Architectures`, `Types`, `Constants`, `Components`) or subprogram |
+| H4 | Section or subprogram |
+
+The H4 sections are `Generics`, `Ports`, `Architectures`, `Types`, `Constants`,
+`Other Declarations`, and `Components`.
 
 A subprogram is laid out like a C++ or .NET member: its signature as a `vhdl` code block, its description, a
 parameters table, and a `**Returns:**` paragraph for functions, with no headings below the subprogram heading.
@@ -452,7 +495,10 @@ apimark vhdl --source "src/**/*" --output docs/api \
 
 - **Public-interface-only scope.** The check covers entities (and their
   generics/ports), architectures (their own summary only), and packages (and
-  their exported types, constants, components, and subprogram declarations).
+  their generics, exported types with the fields of record types, constants,
+  components with their generics and ports, and subprogram declarations). A
+  package's signals, shared variables, aliases, and attributes are listed only
+  when documented, so they are never checked.
 - **Architecture internals are never checked.** The types, constants,
   signals, and processes inside an architecture body are an implementation
   detail: the documented ones are listed in the output (see *Architecture

@@ -129,4 +129,231 @@ public class VhdlEmitterTests
         Assert.False(VhdlEmitter.IdentifiersEqual(@"\bus\", "bus"));
         Assert.False(VhdlEmitter.IdentifiersEqual("bus", @"\bus\"));
     }
+
+    /// <summary>
+    ///     Validates that the ports table shows the LINKAGE direction and adds a Default column, with an empty
+    ///     cell for a port without a default value, when at least one port has a default value.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_WritePortsTable_PortWithDefault_AddsDefaultColumn()
+    {
+        // Arrange
+        using var writer = new InMemoryMarkdownWriter();
+        VhdlPortDoc[] ports =
+        [
+            new("lk", "LINKAGE", "std_logic", new VhdlDocComment("Linkage.", null, [])),
+            new("d", "IN", "std_logic_vector(7 downto 0)", null) { DefaultValue = "(others => '0')" },
+        ];
+
+        // Act
+        VhdlEmitter.WritePortsTable(writer, ports);
+
+        // Assert
+        var table = Assert.IsType<TableOperation>(Assert.Single(writer.Operations));
+        Assert.Equal(["Name", "Direction", "Type", "Default", "Description"], table.Headers);
+        Assert.Equal(["lk", "LINKAGE", "std_logic", string.Empty, "Linkage."], table.Rows[0]);
+        Assert.Equal("(others =\\> '0')", table.Rows[1][3]);
+    }
+
+    /// <summary>Validates that the ports table has no Default column when no port has a default value.</summary>
+    [Fact]
+    public void VhdlEmitter_WritePortsTable_NoDefaults_OmitsDefaultColumn()
+    {
+        // Arrange
+        using var writer = new InMemoryMarkdownWriter();
+
+        // Act
+        VhdlEmitter.WritePortsTable(writer, [new VhdlPortDoc("clk", "IN", "bit", null)]);
+
+        // Assert
+        var table = Assert.IsType<TableOperation>(Assert.Single(writer.Operations));
+        Assert.Equal(["Name", "Direction", "Type", "Description"], table.Headers);
+    }
+
+    /// <summary>
+    ///     Validates that the parameters table adds a Default column when a parameter has a default value, and
+    ///     leaves it out otherwise.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_WriteParametersTable_ParameterWithDefault_AddsDefaultColumn()
+    {
+        // Arrange
+        using var withDefaults = new InMemoryMarkdownWriter();
+        using var withoutDefaults = new InMemoryMarkdownWriter();
+        var doc = new VhdlDocComment("Proc.", null, [new VhdlParamDoc("c", "The bit.")]);
+        var procedure = new VhdlSubprogramDecl(
+            "p",
+            VhdlSubprogramKind.Procedure,
+            "procedure p (a : out integer; c : in bit := '0')",
+            [new VhdlParamDecl("a", "OUT", "integer"), new VhdlParamDecl("c", "IN", "bit") { DefaultValue = "'0'" }],
+            null,
+            doc);
+        var plain = procedure with { Parameters = [new VhdlParamDecl("a", "OUT", "integer")] };
+
+        // Act
+        VhdlEmitter.WriteParametersTable(withDefaults, procedure);
+        VhdlEmitter.WriteParametersTable(withoutDefaults, plain);
+
+        // Assert
+        var table = Assert.IsType<TableOperation>(Assert.Single(withDefaults.Operations));
+        Assert.Equal(["Name", "Type", "Default", "Description"], table.Headers);
+        Assert.Equal(["a", "OUT integer", string.Empty, VhdlEmitter.NoDescriptionPlaceholder], table.Rows[0]);
+        Assert.Equal(["c", "IN bit", "'0'", "The bit."], table.Rows[1]);
+        var plainTable = Assert.IsType<TableOperation>(Assert.Single(withoutDefaults.Operations));
+        Assert.Equal(["Name", "Type", "Description"], plainTable.Headers);
+    }
+
+    /// <summary>
+    ///     Validates that a record type is shown as <c>record</c> followed by a fields table with each field's
+    ///     escaped name, type, and inline description.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_WritePackageMembers_RecordType_WritesFieldsTable()
+    {
+        // Arrange
+        using var writer = new InMemoryMarkdownWriter();
+        var record = new VhdlTypeDecl("rec_t", "record\n  a : std_logic;\nend record", new VhdlDocComment("R", null, []))
+        {
+            Fields =
+            [
+                new VhdlRecordFieldDoc(@"\f*\", "std_logic", new VhdlDocComment("F1", null, [])),
+                new VhdlRecordFieldDoc("b", "unsigned(7 downto 0)", null),
+            ],
+        };
+        var pkg = new VhdlPackageDecl("p", null, [record], [], [], []);
+
+        // Act
+        VhdlEmitter.WritePackageMembers(writer, pkg, 2);
+
+        // Assert
+        Assert.Equal(
+            [
+                new HeadingOperation(2, "Types"),
+                new ParagraphOperation("**rec_t** — `record`"),
+                new ParagraphOperation("R"),
+            ],
+            writer.Operations.Take(3));
+        var table = Assert.IsType<TableOperation>(writer.Operations[3]);
+        Assert.Equal(["Name", "Type", "Description"], table.Headers);
+        Assert.Equal([@"\\f\*\\", "std_logic", "F1"], table.Rows[0]);
+        Assert.Equal(["b", "unsigned(7 downto 0)", VhdlEmitter.NoDescriptionPlaceholder], table.Rows[1]);
+    }
+
+    /// <summary>
+    ///     Validates that a component is written with its summary and its generics and ports tables, each after
+    ///     a bold label.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_WritePackageMembers_ComponentWithGenericsAndPorts_WritesLabeledTables()
+    {
+        // Arrange
+        using var writer = new InMemoryMarkdownWriter();
+        var component = new VhdlComponentDecl("comp", new VhdlDocComment("C", null, []))
+        {
+            Generics = [new VhdlGenericDoc("G", "integer", "1", new VhdlDocComment("D1", null, []))],
+            Ports = [new VhdlPortDoc("i", "IN", "std_logic", new VhdlDocComment("D2", null, []))],
+        };
+        var pkg = new VhdlPackageDecl("p", null, [], [], [component], []);
+
+        // Act
+        VhdlEmitter.WritePackageMembers(writer, pkg, 3);
+
+        // Assert
+        var operations = writer.Operations;
+        Assert.Equal(new HeadingOperation(3, "Components"), operations[0]);
+        Assert.Equal(new ParagraphOperation("**comp** — C"), operations[1]);
+        Assert.Equal(new ParagraphOperation("**Generics:**"), operations[2]);
+        Assert.Equal(["G", "integer", "1", "D1"], Assert.IsType<TableOperation>(operations[3]).Rows[0]);
+        Assert.Equal(new ParagraphOperation("**Ports:**"), operations[4]);
+        Assert.Equal(["i", "IN", "std_logic", "D2"], Assert.IsType<TableOperation>(operations[5]).Rows[0]);
+    }
+
+    /// <summary>
+    ///     Validates that a package instantiation is written as an Instantiates paragraph with the package name
+    ///     and generic map, and that the generics of a generic package get a Generics section.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_WritePackageMembers_InstantiationAndGenerics_Written()
+    {
+        // Arrange
+        using var instanceWriter = new InMemoryMarkdownWriter();
+        using var genericWriter = new InMemoryMarkdownWriter();
+        var instance = new VhdlPackageDecl("inst_pkg", null, [], [], [], [])
+        {
+            Instantiation = new VhdlPackageInstantiation("work.gen_pkg", "generic map (\n  N => 8)"),
+        };
+        var generic = new VhdlPackageDecl("gen_pkg", null, [], [], [], [])
+        {
+            Generics = [new VhdlGenericDoc("N", "natural", "4", new VhdlDocComment("D", null, []))],
+        };
+
+        // Act
+        VhdlEmitter.WritePackageMembers(instanceWriter, instance, 2);
+        VhdlEmitter.WritePackageMembers(genericWriter, generic, 2);
+
+        // Assert
+        Assert.Equal(
+            [new ParagraphOperation("Instantiates `work.gen_pkg` with `generic map ( N => 8)`.")],
+            instanceWriter.Operations);
+        Assert.Equal(new HeadingOperation(2, "Generics"), genericWriter.Operations[0]);
+        var table = Assert.IsType<TableOperation>(genericWriter.Operations[1]);
+        Assert.Equal(["N", "natural", "4", "D"], table.Rows[0]);
+    }
+
+    /// <summary>
+    ///     Validates that only the documented signals, shared variables, aliases, and attributes of a package are
+    ///     listed, with their kinds, types, and values, and with names escaped.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_FormatOtherDeclarations_DocumentedOnly_ListedWithKinds()
+    {
+        // Arrange
+        var doc = new VhdlDocComment("Documented.", null, []);
+        var pkg = new VhdlPackageDecl("p", null, [], [], [], [])
+        {
+            OtherDeclarations =
+            [
+                new VhdlOtherDecl(@"\s*\", VhdlOtherDeclKind.Signal, "std_logic", "'0'", doc),
+                new VhdlOtherDecl("hidden", VhdlOtherDeclKind.Signal, "bit", null, null),
+                new VhdlOtherDecl("shv", VhdlOtherDeclKind.SharedVariable, "integer", null, doc),
+                new VhdlOtherDecl("w", VhdlOtherDeclKind.Alias, null, "WIDTH", doc),
+                new VhdlOtherDecl("n", VhdlOtherDeclKind.Alias, "natural", "WIDTH", doc),
+                new VhdlOtherDecl("keep", VhdlOtherDeclKind.Attribute, "boolean", null, doc),
+            ],
+        };
+
+        // Act
+        var text = VhdlEmitter.FormatOtherDeclarations(pkg);
+
+        // Assert
+        Assert.Equal(
+            @"- **\\s\*\\** (signal `std_logic` = `'0'`): Documented." + "\n" +
+            "- **shv** (shared variable `integer`): Documented.\n" +
+            "- **w** (alias of `WIDTH`): Documented.\n" +
+            "- **n** (alias `natural` of `WIDTH`): Documented.\n" +
+            "- **keep** (attribute `boolean`): Documented.",
+            text);
+    }
+
+    /// <summary>
+    ///     Validates that a package whose signals, shared variables, aliases, and attributes are all undocumented
+    ///     gets no Other Declarations section.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_WritePackageMembers_UndocumentedOtherDeclarations_NoSection()
+    {
+        // Arrange
+        using var writer = new InMemoryMarkdownWriter();
+        var pkg = new VhdlPackageDecl("p", null, [], [], [], [])
+        {
+            OtherDeclarations = [new VhdlOtherDecl("s", VhdlOtherDeclKind.Signal, "bit", null, null)],
+        };
+
+        // Act
+        VhdlEmitter.WritePackageMembers(writer, pkg, 2);
+
+        // Assert
+        Assert.Null(VhdlEmitter.FormatOtherDeclarations(pkg));
+        Assert.Empty(writer.Operations);
+    }
 }

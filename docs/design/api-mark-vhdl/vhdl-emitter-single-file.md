@@ -49,9 +49,15 @@ order, and with compact members an entry is numbered past every heading id of th
   one H{depth+2} per package, with:
   - An optional file description paragraph.
   - H{depth+3} Tests — optional bulleted list of the package's `@test` descriptions.
-  - H{depth+3} Types — one paragraph per type declaration.
+  - For a package instantiation, a paragraph naming the instantiated package and its generic map.
+  - H{depth+3} Generics — the generics table of a generic package.
+  - H{depth+3} Types — one paragraph per type declaration; a record type is followed by its
+    fields table.
   - H{depth+3} Constants — one paragraph per constant declaration.
-  - H{depth+3} Components — one paragraph per component declaration.
+  - H{depth+3} Other Declarations — the list of documented signals, shared variables, aliases,
+    and attributes.
+  - H{depth+3} Components — one paragraph per component declaration, followed by its generics
+    and ports tables after bold labels.
   - H{depth+3} per subprogram, laid out like a C++ or .NET member: the signature as a
     fenced `vhdl` code block, the summary and details, an optional `**Tests:**` paragraph
     followed by a bulleted list (omitted when the subprogram doc has no `@test`
@@ -62,7 +68,7 @@ order, and with compact members an entry is numbered past every heading id of th
 - With `EmitConfig.CompactMembers`, the writer is wrapped in `CompactHeadingMarkdownWriter`
   with the maximum heading level `depth+2`: the group, entity, and package headings stay
   headings, and every H{depth+3} heading (the Tests, Generics, Ports, Architectures, Types,
-  Constants, and Components sections and each subprogram) is written as an
+  Constants, Other Declarations, and Components sections and each subprogram) is written as an
   `<a id="{id}"></a>**{text}**` entry. Without the option no wrapper is created.
 
 ### Key Methods
@@ -98,9 +104,10 @@ block within the single-file output.
 - H{depth+2} entity name, ``*Entity declared in `{fileName}`*`` attribution
   paragraph, summary, details, optional file description (written by
   `VhdlEmitter.WriteFileDescription` from the `FileDoc` of the entity's file), optional
-  Tests list (H{depth+3}, written by `VhdlEmitter.WriteTests`), optional Generics table (H{depth+3} — section
-  omitted when the entity has no generics), optional Ports table (H{depth+3} —
-  section omitted when the entity has no ports), optional Architectures sub-section
+  Tests list (H{depth+3}, written by `VhdlEmitter.WriteTests`), optional Generics table (H{depth+3}, written
+  by `VhdlEmitter.WriteGenericsTable` — section omitted when the entity has no generics), optional Ports
+  table (H{depth+3}, written by `VhdlEmitter.WritePortsTable` — section omitted when the entity has no
+  ports), optional Architectures sub-section
   (H{depth+3}, one bold paragraph
   per architecture formatted as ``**{name}** (`{fileName}`): {summary}`` with
   optional details, followed by the list of documented internals from
@@ -111,15 +118,16 @@ block within the single-file output.
 per-package block within the single-file output.
 
 - H{depth+2} package name, ``*Package declared in `{fileName}`*`` attribution paragraph, summary, details, optional file
-  description, optional Tests list (H{depth+3}), optional Types section (H{depth+3}), optional Constants section
-  (H{depth+3}), optional Components section (H{depth+3}), then calls `EmitSubprogramSection` for each subprogram.
+  description, optional Tests list (H{depth+3}), the members written by `VhdlEmitter.WritePackageMembers` at
+  H{depth+3} (instantiated package, Generics, Types, Constants, Other Declarations, and Components), then calls
+  `EmitSubprogramSection` for each subprogram.
 
 **VhdlEmitterSingleFile.EmitSubprogramSection** (private static): Writes the
 per-subprogram block within the single-file output.
 
 - H{depth+3} subprogram name, then the signature as a fenced `vhdl` code block, summary,
   details, the optional `**Tests:**` paragraph and bulleted list (no heading), the optional
-  parameters table (no heading), and the `**Returns:** {text}`
+  parameters table (no heading, written by `VhdlEmitter.WriteParametersTable`), and the `**Returns:** {text}`
   paragraph for functions (no heading; the placeholder when no return text is documented).
   The subprogram has no sub-headings, so it is the deepest heading, the same level as a C++
   or .NET member. The gradual-disclosure subprogram pages keep their own section headings,

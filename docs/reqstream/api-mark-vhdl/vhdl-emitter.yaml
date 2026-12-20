@@ -19,6 +19,8 @@ sections:
               - ApiMarkVhdl-VhdlEmitter-ImplementsIApiEmitter
               - ApiMarkVhdl-VhdlEmitter-RenderNamesLiterally
               - ApiMarkVhdl-VhdlEmitter-MatchIdentifiersAsVhdl
+              - ApiMarkVhdl-VhdlEmitter-RenderPackageMembers
+              - ApiMarkVhdl-VhdlEmitter-RenderDefaultColumns
             tests:
               - VhdlEmitter_Emit_GradualDisclosureFormat_ProducesMultipleOutputFiles
               - VhdlEmitter_Emit_SingleFileFormat_ProducesSingleOutputFile
@@ -66,3 +68,32 @@ sections:
               matching architectures to entities and @param descriptions to parameters must follow the same rule.
             tests:
               - VhdlEmitter_IdentifiersEqual_ExtendedAndBasic_FollowVhdlCaseRules
+          - id: ApiMarkVhdl-VhdlEmitter-RenderPackageMembers
+            title: >-
+              VhdlEmitter shall write, for both output formats, the members of a package: the instantiated package and
+              its generic map for a package instantiation, a generics table for a generic package, each type (a record
+              type as record followed by a table of its fields with name, type, and description), each constant, a list
+              of the documented signals, shared variables, aliases, and attributes, and each component with its
+              generics and ports tables.
+            justification: |
+              Both output formats lay out a package the same way, so the layout is written once. Record fields,
+              component generics and ports, and package generics are part of the package interface and are shown in
+              tables like an entity's; signals, shared variables, aliases, and attributes are listed only when
+              documented, like architecture internals.
+            tests:
+              - VhdlEmitter_WritePackageMembers_RecordType_WritesFieldsTable
+              - VhdlEmitter_WritePackageMembers_ComponentWithGenericsAndPorts_WritesLabeledTables
+              - VhdlEmitter_WritePackageMembers_InstantiationAndGenerics_Written
+              - VhdlEmitter_FormatOtherDeclarations_DocumentedOnly_ListedWithKinds
+              - VhdlEmitter_WritePackageMembers_UndocumentedOtherDeclarations_NoSection
+          - id: ApiMarkVhdl-VhdlEmitter-RenderDefaultColumns
+            title: >-
+              VhdlEmitter shall write a Default column in a ports or parameters table when at least one port or
+              parameter in it has a default value, with an empty cell for the others, and no Default column otherwise.
+            justification: |
+              A default value makes a port or parameter optional, so it must be visible in the table, but most ports
+              and parameters have none, so an always-present column would usually be empty.
+            tests:
+              - VhdlEmitter_WritePortsTable_PortWithDefault_AddsDefaultColumn
+              - VhdlEmitter_WritePortsTable_NoDefaults_OmitsDefaultColumn
+              - VhdlEmitter_WriteParametersTable_ParameterWithDefault_AddsDefaultColumn
