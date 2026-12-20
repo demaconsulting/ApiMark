@@ -168,6 +168,9 @@ checked operator methods those tests reference.
 - A `<see>`/`<seealso>` with an `href` and no `cref`, and an `<a href>`, render as a Markdown link labeled with their
   text (brackets escaped) or, without text, the escaped URL; spaces, parentheses, angle brackets, backslashes, and
   pipes of the URL are percent-encoded.
+- A backslash in a link label (an `href` label or a linked explicit `<see cref>` label) cannot escape the link's
+  closing bracket or unescape a bracket: a trailing odd run of backslashes gets one more, a bracket after an even run
+  gets one, and the author's escapes and the angle-bracket escapes are not doubled; an unlinked label is unchanged.
 - `GetSeeAlso` returns the top-level `<seealso>` references in document order, rendered like inline references,
   without empty ones, and resolved through `<inheritdoc/>`; `GetValue` returns the `<value>` text the same way.
 - The whitespace between two inline elements (code, references, emphasis) is kept as one space, or as a line break in
@@ -1127,3 +1130,18 @@ list, a multi-line `<code>` block, and a final `<para>`. Expected:
 documented in a referenced assembly's XML file as `Runs <c>a</c> <c>b</c>.`, read through an
 `ExternalXmlDocResolver`. Expected: ``Runs `a` `b`.``. Tested by
 `XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace`.
+
+**Link label ending in a backslash**: Arrange `<see href="https://example.com/u">a\</see>`,
+`<a href="https://example.com/d">C:\dir\</a>`, and a top-level `<seealso href="https://example.com/p">path\</seealso>`.
+Expected: `[a\\](https://example.com/u)`, `[C:\dir\\](https://example.com/d)`, and the see-also reference
+`[path\\](https://example.com/p)`. Tested by `XmlDocReader_GetSummary_HrefLabelEndingInBackslash_KeepsLinkValid`.
+
+**Backslash before a bracket in a link label**: Arrange the labels `x\\]y` and `\[a\] &lt;b&gt; c\\`. Expected:
+`[x\\\]y](https://example.com/a)` (the even run gets one more backslash before the bracket) and
+`[\[a\] \<b\> c\\](https://example.com/b)` (escaped brackets, angle-bracket escapes, and the even trailing run kept as
+they are). Tested by `XmlDocReader_GetSummary_HrefLabelBackslashBeforeBracket_EscapesBracketOnce`.
+
+**Linked cref label ending in a backslash**: Arrange `<see cref="T:ApiMark.DotNet.Fixtures.SampleClass">the [sample]
+class\</see>` read with a link context that emits the type, and without one. Expected:
+`[the \[sample\] class\\](SampleClass.md)` when linked and `the [sample] class\` when not. Tested by
+`XmlDocReader_GetSummary_LinkedCrefLabelEndingInBackslash_KeepsLinkValid`.

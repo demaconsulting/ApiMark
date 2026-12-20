@@ -725,7 +725,9 @@ Tag details:
   when the target has a page), and an `href` is a link. A `<seealso>` inside the text is shown where it is written.
 - `<see href="url">text</see>`, `<seealso href="url">text</seealso>`, and an HTML `<a href="url">text</a>` become the
   link `[text](url)`; without text the URL is the label. Spaces, parentheses, `<`, `>`, `\`, and `|` in the URL are
-  percent-encoded so the link stays valid, also in a table cell. A `cref` wins over an `href` on the same element.
+  percent-encoded so the link stays valid, also in a table cell. Square brackets in the text are escaped, and so is a
+  backslash at the end of the text (`a\` reads `[a\\](url)`), so the text cannot end the link early. A
+  `cref` wins over an `href` on the same element.
 - `<example>`: a `<code lang="xml">` attribute selects the fence language; without it, or with an invalid value, the
   fence uses `csharp`.
 - `<list>`: bullet (`type="bullet"`), numbered (`type="number"`), and table (`type="table"`) lists are supported;

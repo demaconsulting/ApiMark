@@ -261,6 +261,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-ProvideSeeAlsoReferences
           - ApiMarkDotNet-XmlDocReader-ProvideValueText
           - ApiMarkDotNet-XmlDocReader-KeepSpaceBetweenInlineElements
+          - ApiMarkDotNet-XmlDocReader-KeepLinkLabelsValid
           - ApiMarkDotNet-ExternalXmlDocResolver-PreserveWhitespace
           - ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughBaseChainAndGenericImplementations
           - ApiMarkDotNet-DotNetEmitter-ListStaticConstructorsAtAllTier

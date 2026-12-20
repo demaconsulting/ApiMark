@@ -547,3 +547,14 @@ sections:
               - XmlDocReader_GetRemarks_LineBreakBetweenInlineElements_KeepsLineBreak
               - XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine
               - XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace
+          - id: ApiMarkDotNet-XmlDocReader-KeepLinkLabelsValid
+            title: XmlDocReader shall escape the label of a Markdown link it writes from element text (an href reference, an HTML anchor, or an explicit see cref label that becomes a link) so that no backslash of the text escapes the link's closing bracket and every square bracket of the text stays escaped, without escaping a character twice.
+            justification: |
+              A label written with a trailing backslash, such as a Windows folder C:\dir\, produced
+              [C:\dir\](url), where the backslash escapes the closing bracket and the whole link shows
+              as broken text; a backslash before a bracket had the same effect on the bracket escape.
+            tests:
+              - XmlDocReader_GetSummary_HrefLabelEndingInBackslash_KeepsLinkValid
+              - XmlDocReader_GetSummary_HrefLabelBackslashBeforeBracket_EscapesBracketOnce
+              - XmlDocReader_GetSummary_LinkedCrefLabelEndingInBackslash_KeepsLinkValid
+              - XmlDocReader_GetSummary_SeeHrefTextWithBrackets_EscapesBrackets

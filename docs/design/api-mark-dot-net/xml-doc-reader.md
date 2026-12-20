@@ -645,9 +645,9 @@ are present, as for the compiler), and an HTML `<a>` with a non-blank `href` (ha
 `[label](destination)`:
 
 - *Label*: the element's text, escaped like a text node (`EscapeXmlText`), on one line,
-  with every `[` and `]` backslash-escaped so the label cannot end the link early or hold a
-  nested link. Without text the label is the trimmed URL escaped as a name
-  (`MarkdownEscaper.EscapeCompact`).
+  then escaped as a link label by `EscapeLinkLabel`, so the label cannot end the link early,
+  hold a nested link, or escape the link's closing bracket. Without text the label is the
+  trimmed URL escaped as a name (`MarkdownEscaper.EscapeCompact`).
 - *Destination*: the trimmed URL with `EncodeLinkDestination` percent-encoding (as the
   `%XX` of the character) every ASCII control character and space, `(`, `)`, `<`, `>`, `\`,
   and `|`, which would end the destination, start an escape, or split a table cell. Other
@@ -657,6 +657,21 @@ So `<see href="https://example.com/a(b) c"/>` reads
 `[https://example.com/a(b) c](https://example.com/a%28b%29%20c)` and
 `<a href="https://example.com/run">the run guide</a>` reads
 `[the run guide](https://example.com/run)`. An `<a>` without `href` keeps only its text.
+
+**EscapeLinkLabel** (private static): escapes text that is already escaped for prose so it
+can be the label of an inline link. A backslash escapes the next character only when it
+ends an odd run of backslashes (CommonMark), so the method tracks the length of the run
+before each character: a `[` or `]` after an even run (none included) gets a backslash, and
+an odd run at the end of the label gets one more, so `a\` reads `[a\\](url)` instead of
+`[a\](url)`, whose closing bracket would be escaped. Every other backslash is kept: a
+bracket the author escaped (`\[`) stays escaped once, and the backslash `EscapeXmlText`
+put before `<`, `>`, or a character reference is never doubled. It returns the same
+instance when the text holds no bracket or backslash. Used by `FormatHrefLink` and by
+`GetInlineReferenceText` for an explicit `<see cref>` label that becomes a link: the
+escaped label goes to `TryLinkifyCref`, and when no link is made (a result equal to the
+label) the unescaped prose text is returned, so unlinked output is unchanged. A cref label
+built by `FormatCref` is a code span, whose content cannot end the link, and needs no
+label escaping.
 
 #### Member and type-only cref inline code span wrapping
 

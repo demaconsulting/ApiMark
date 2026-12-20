@@ -5954,4 +5954,103 @@ public class XmlDocReaderTests
     }
 
     #endregion
+
+    #region Link labels with backslashes
+
+    /// <summary>
+    ///     Validates that a backslash written at the end of a <c>&lt;see href&gt;</c>,
+    ///     <c>&lt;a href&gt;</c>, or <c>&lt;seealso href&gt;</c> label gets a second backslash, so it
+    ///     cannot escape the closing bracket of the link.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HrefLabelEndingInBackslash_KeepsLinkValid()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see href="https://example.com/u">a\</see> and <a href="https://example.com/d">C:\dir\</a>.</summary>
+              <seealso href="https://example.com/p">path\</seealso>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var summary = reader.GetSummary("T:Foo.Bar");
+            var seeAlso = reader.GetSeeAlso("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"See [a\\](https://example.com/u) and [C:\dir\\](https://example.com/d).", summary);
+            Assert.Equal([@"[path\\](https://example.com/p)"], seeAlso);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a backslash before a bracket in a link label cannot unescape the bracket:
+    ///     an even run of backslashes gets one more before the bracket, while a bracket the author
+    ///     escaped, the backslash added before an angle bracket, and an even run at the end are kept
+    ///     without escaping anything twice.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HrefLabelBackslashBeforeBracket_EscapesBracketOnce()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary><see href="https://example.com/a">x\\]y</see> <see href="https://example.com/b">\[a\] &lt;b&gt; c\\</see></summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"[x\\\]y](https://example.com/a) [\[a\] \<b\> c\\](https://example.com/b)", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an explicit <c>&lt;see cref&gt;</c> label used as a link label has its
+    ///     brackets and trailing backslash escaped, while the same label left unlinked keeps its text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_LinkedCrefLabelEndingInBackslash_KeepsLinkValid()
+    {
+        // Arrange
+        var (assembly, context) = BuildFixtureLinkContext();
+        using (assembly)
+        {
+            var path = WriteXmlDoc("""
+                <member name="T:Foo.Bar">
+                  <summary>See <see cref="T:ApiMark.DotNet.Fixtures.SampleClass">the [sample] class\</see> now.</summary>
+                </member>
+                """);
+            try
+            {
+                // Act
+                var reader = new XmlDocReader(path);
+                var linked = reader.GetSummary("T:Foo.Bar", context);
+                var unlinked = reader.GetSummary("T:Foo.Bar", null);
+
+                // Assert
+                Assert.Equal(@"See [the \[sample\] class\\](SampleClass.md) now.", linked);
+                Assert.Equal(@"See the [sample] class\ now.", unlinked);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    #endregion
 }

@@ -2048,7 +2048,8 @@ public sealed partial class XmlDocReader
         // <see cref="ArgumentValidator">the validator</see>) would never become a clickable
         // link. TryLinkifyCref returns the label unchanged when there is no link context or the
         // cref does not resolve, preserving the existing fallback exactly. The label is author
-        // text, so its angle brackets and references are escaped like any other text node.
+        // text, so its angle brackets and references are escaped like any other text node; as a
+        // link label its brackets and a trailing backslash are escaped too (EscapeLinkLabel).
         var explicitText = NormalizeDocumentationText(EscapeXmlText(element.Value));
         if (explicitText.Length > 0)
         {
@@ -2062,9 +2063,16 @@ public sealed partial class XmlDocReader
             // (ShouldWrapInCodeSpan is false for constructors) — only FormatCref's classification
             // is needed here, not its formatted text, since the explicit label is always used.
             var (_, shouldLink) = FormatCref(explicitCref, targets: null);
-            return shouldLink
-                ? TryLinkifyCref(explicitCref, explicitText, linkContext)
-                : explicitText;
+            if (!shouldLink)
+            {
+                return explicitText;
+            }
+
+            // A link always adds its brackets and destination, so a result equal to the label
+            // means no link was made and the text is kept exactly as it reads in prose
+            var label = EscapeLinkLabel(explicitText);
+            var linked = TryLinkifyCref(explicitCref, label, linkContext);
+            return string.Equals(linked, label, StringComparison.Ordinal) ? explicitText : linked;
         }
 
         var cref = element.Attribute("cref")?.Value;
@@ -2150,8 +2158,9 @@ public sealed partial class XmlDocReader
     /// </summary>
     /// <remarks>
     ///     The label is the element's text, escaped like any text node (see <see cref="EscapeXmlText"/>)
-    ///     with every square bracket escaped too, so the label cannot close the link early or hold a
-    ///     nested link. Without text the label is the URL itself, escaped as a name (see
+    ///     and then as a link label (see <see cref="EscapeLinkLabel"/>), so it cannot close the link
+    ///     early, hold a nested link, or escape its own closing bracket with a trailing backslash.
+    ///     Without text the label is the URL itself, escaped as a name (see
     ///     <see cref="MarkdownEscaper.EscapeCompact"/>). The destination is the trimmed URL with the
     ///     characters that would end or break a Markdown link destination percent-encoded (see
     ///     <see cref="EncodeLinkDestination"/>), so the link stays valid in prose and in table cells.
@@ -2163,10 +2172,61 @@ public sealed partial class XmlDocReader
     {
         var url = href.Trim();
         var text = NormalizeSingleLine(EscapeXmlText(element.Value));
-        var label = text.Length > 0
-            ? text.Replace("[", "\\[", StringComparison.Ordinal).Replace("]", "\\]", StringComparison.Ordinal)
-            : MarkdownEscaper.EscapeCompact(url);
+        var label = text.Length > 0 ? EscapeLinkLabel(text) : MarkdownEscaper.EscapeCompact(url);
         return $"[{label}]({EncodeLinkDestination(url)})";
+    }
+
+    /// <summary>
+    ///     Escapes already escaped Markdown text for use as the label of an inline link, so the label
+    ///     ends exactly at the link's closing bracket.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Inside a label a square bracket would close the link early or open a nested link, and a
+    ///         backslash written last (<c>a\</c>) would escape the closing bracket the link adds,
+    ///         leaving <c>[a\](url)</c> as broken text. A backslash is counted as escaping the next
+    ///         character only when it ends an odd run of backslashes, as in CommonMark. Each square
+    ///         bracket that is not already escaped by such a run gets a backslash, and an odd run at the
+    ///         end of the label gets one more, so it shows as the backslashes written and the closing
+    ///         bracket stays unescaped.
+    ///     </para>
+    ///     <para>
+    ///         Every other backslash is kept as it is: a backslash the author wrote as a Markdown escape
+    ///         (<c>\[</c>, <c>\*</c>) still escapes its character, and the backslash
+    ///         <see cref="EscapeXmlText"/> put before an angle bracket or a character reference still
+    ///         escapes it, so nothing is escaped twice. Pure and thread-safe.
+    ///     </para>
+    /// </remarks>
+    /// <param name="text">The label text, already escaped for prose. Not null.</param>
+    /// <returns>The label text; the same instance when it holds no bracket or backslash.</returns>
+    private static string EscapeLinkLabel(string text)
+    {
+        if (text.AsSpan().IndexOfAny('[', ']', '\\') < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length + 8);
+        var backslashRun = 0;
+        foreach (var c in text)
+        {
+            // An even run (none included) leaves the bracket unescaped, so escape it
+            if (c is '[' or ']' && backslashRun % 2 == 0)
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+            backslashRun = c == '\\' ? backslashRun + 1 : 0;
+        }
+
+        // An odd run at the end would escape the closing bracket of the link
+        if (backslashRun % 2 == 1)
+        {
+            builder.Append('\\');
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
