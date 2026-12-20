@@ -507,7 +507,9 @@ A bare `<inheritdoc/>` finds its base member the way C# binds it: an override in
 that declares the method, property, or event, however many classes up (an override of `ToString` in `Derived : Base`
 inherits from `Object.ToString` when `Base` does not override it), and an implementation of a member of a constructed
 generic interface or base class (`Compare(string, string)` implementing `IComparer<string>`) inherits from the
-interface's or base class's member (`IComparer<T>.Compare(T, T)`).
+interface's or base class's member (`IComparer<T>.Compare(T, T)`). Interfaces inherited through other interfaces are
+searched too: an implementation of `M(string)` in `C : IDerived<string>`, where `IDerived<T> : IBase<T>`, inherits
+from `IBase<T>.M(T)`.
 
 Framework members are documented in the XML files of the .NET targeting pack, beside its reference assemblies. To
 inherit their documentation (`Object.ToString`, `IComparer<T>.Compare`, `IDisposable.Dispose`), pass the targeting

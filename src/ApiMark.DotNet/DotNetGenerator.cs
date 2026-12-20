@@ -1369,23 +1369,50 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     }
 
     /// <summary>
-    ///     Resolves the interfaces <paramref name="type"/> declares, each with the substitution that
-    ///     maps the interface's generic parameters to the type arguments it is implemented with.
+    ///     Resolves every interface <paramref name="type"/> implements — the interfaces it declares and,
+    ///     transitively, the interfaces those interfaces inherit — each with the substitution that maps
+    ///     the interface's generic parameters to the type arguments it is implemented with.
     /// </summary>
     /// <remarks>
-    ///     An interface whose assembly cannot be loaded (even with the configured reference-path
-    ///     search directories) is skipped.
+    ///     <para>
+    ///         The interface graph is walked breadth first, so the declared interfaces come first, in
+    ///         declaration order. An inherited interface's substitution is composed through the interfaces
+    ///         it is reached by (see <see cref="CreateSubstitution"/>): for <c>C : IDerived&lt;string&gt;</c>
+    ///         and <c>IDerived&lt;T&gt; : IBase&lt;T&gt;</c>, <c>IBase</c>'s parameter maps to
+    ///         <c>System.String</c>. The C# compiler usually lists the inherited interfaces of a type
+    ///         flattened in its own metadata as well; each constructed interface is visited once,
+    ///         identified by its comparable name in <paramref name="type"/>'s frame (see
+    ///         <see cref="GetComparableTypeName"/>), so the flattened and the inherited entry coincide.
+    ///     </para>
+    ///     <para>
+    ///         An interface whose assembly cannot be loaded (even with the configured reference-path
+    ///         search directories) is skipped together with the interfaces only it inherits.
+    ///     </para>
+    ///     <para>
+    ///         Widened from <see langword="private"/> to <see langword="internal"/> so that unit tests can
+    ///         verify the traversal on metadata that does not list the inherited interfaces flattened.
+    ///     </para>
     /// </remarks>
     /// <param name="type">The implementing type.</param>
-    /// <returns>The resolved interfaces with their substitutions, in declaration order.</returns>
-    private static IEnumerable<(TypeDefinition Interface, Func<GenericParameter, string?> Substitution)> ResolveInterfaces(TypeDefinition type)
+    /// <returns>The resolved interfaces with their substitutions, nearest first.</returns>
+    internal static IEnumerable<(TypeDefinition Interface, Func<GenericParameter, string?> Substitution)> ResolveInterfaces(TypeDefinition type)
     {
-        foreach (var interfaceType in type.Interfaces.Select(iface => iface.InterfaceType))
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<(TypeReference Reference, Func<GenericParameter, string?> Outer)>();
+        EnqueueInterfaces(pending, type, NoSubstitution);
+        while (pending.TryDequeue(out var entry))
         {
+            // The constructed interface named in the implementing type's frame identifies it, so an
+            // interface listed both directly and through a derived interface is visited once
+            if (!visited.Add(GetComparableTypeName(entry.Reference, entry.Outer)))
+            {
+                continue;
+            }
+
             TypeDefinition? ifaceType;
             try
             {
-                ifaceType = interfaceType.Resolve();
+                ifaceType = entry.Reference.Resolve();
             }
             catch (AssemblyResolutionException)
             {
@@ -1393,10 +1420,32 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                 continue;
             }
 
-            if (ifaceType != null)
+            if (ifaceType == null)
             {
-                yield return (ifaceType, CreateSubstitution(interfaceType, NoSubstitution));
+                continue;
             }
+
+            var substitution = CreateSubstitution(entry.Reference, entry.Outer);
+            yield return (ifaceType, substitution);
+            EnqueueInterfaces(pending, ifaceType, substitution);
+        }
+    }
+
+    /// <summary>
+    ///     Queues the interfaces <paramref name="type"/> declares, each paired with the substitution of
+    ///     the frame its reference is written in.
+    /// </summary>
+    /// <param name="pending">The queue of interface references still to visit.</param>
+    /// <param name="type">The type or interface whose declared interfaces to queue.</param>
+    /// <param name="outer">The substitution of <paramref name="type"/>'s generic parameters.</param>
+    private static void EnqueueInterfaces(
+        Queue<(TypeReference Reference, Func<GenericParameter, string?> Outer)> pending,
+        TypeDefinition type,
+        Func<GenericParameter, string?> outer)
+    {
+        foreach (var iface in type.Interfaces)
+        {
+            pending.Enqueue((iface.InterfaceType, outer));
         }
     }
 

@@ -3956,6 +3956,74 @@ public partial class DotNetGeneratorTests
     }
 
     /// <summary>
+    ///     Validates that a bare <c>&lt;inheritdoc/&gt;</c> on an implicit implementation of a method,
+    ///     property, and event of a generic interface reached only through another interface
+    ///     (<c>DocHierarchyImplementation : IDocHierarchyDerived&lt;string&gt;</c>, with
+    ///     <c>IDocHierarchyDerived&lt;T&gt; : IDocHierarchyBase&lt;T&gt;</c>) resolves to the root
+    ///     interface's open member.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ImplementationOfInheritedGenericInterface_InheritsDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(PageText(factory, "DocHierarchyImplementation/", "HandleValue"), t => t.Contains("Handles a value of the hierarchy root interface.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "DocHierarchyImplementation/", "LatestValue"), t => t.Contains("Gets the latest value of the hierarchy root interface.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "DocHierarchyImplementation/", "ValueReceived"), t => t.Contains("Occurs when the hierarchy root interface receives a value.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the interface search follows an interface's own inherited interfaces when the
+    ///     implementing type's metadata lists only the derived interface (not flattened by a compiler),
+    ///     composing the substitutions so the root interface's parameter maps to the implementing type's
+    ///     type argument.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_ResolveInterfaces_UnflattenedInterfaceHierarchy_ComposesSubstitutions()
+    {
+        // Arrange: a synthetic type implementing only IDocHierarchyDerived<string>
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var module = assembly.MainModule;
+        var derived = new GenericInstanceType(module.GetType("ApiMark.DotNet.Fixtures.DocElements.IDocHierarchyDerived`1"));
+        derived.GenericArguments.Add(module.TypeSystem.String);
+        var type = new TypeDefinition("Synthetic", "Unflattened", TypeAttributes.Public | TypeAttributes.Class, module.TypeSystem.Object);
+        type.Interfaces.Add(new InterfaceImplementation(derived));
+
+        // Act
+        var interfaces = DotNetGenerator.ResolveInterfaces(type).ToList();
+
+        // Assert: the derived interface, then its root reached through it, with T mapped to string
+        Assert.Equal(["IDocHierarchyDerived`1", "IDocHierarchyBase`1"], interfaces.Select(i => i.Interface.Name));
+        Assert.All(interfaces, i => Assert.Equal("System.String", i.Substitution(i.Interface.GenericParameters[0])));
+    }
+
+    /// <summary>
+    ///     Validates that an interface the compiler lists both directly (flattened) and through a derived
+    ///     interface is visited once.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_ResolveInterfaces_FlattenedInterfaceHierarchy_VisitsEachInterfaceOnce()
+    {
+        // Arrange
+        using var assembly = AssemblyDefinition.ReadAssembly(FixturePaths.GetFixtureDll());
+        var type = assembly.MainModule.GetType("ApiMark.DotNet.Fixtures.DocElements.DocHierarchyImplementation");
+
+        // Act
+        var names = DotNetGenerator.ResolveInterfaces(type).Select(i => i.Interface.Name).ToList();
+
+        // Assert
+        Assert.Equal(2, names.Count);
+        Assert.Contains("IDocHierarchyDerived`1", names);
+        Assert.Contains("IDocHierarchyBase`1", names);
+    }
+
+    /// <summary>
     ///     Validates that a bare <c>&lt;inheritdoc/&gt;</c> on an implicit implementation of a constructed
     ///     generic interface of a referenced assembly (<c>IExternalGenericInterface&lt;int&gt;</c>) resolves
     ///     from that assembly's XML documentation.

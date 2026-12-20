@@ -608,6 +608,21 @@ up. Expected: each page shows the base member's summary. Tested by
 `CompareItems(string, string)`. Expected: the summary of `IDocComparer<T>.CompareItems(T, T)`. Tested by
 `DotNetGenerator_Generate_ImplicitGenericInterfaceImplementation_InheritsDocumentation`.
 
+**Implementation of an interface inherited through another interface**: Arrange
+`DocHierarchyImplementation : IDocHierarchyDerived<string>`, where `IDocHierarchyDerived<T> : IDocHierarchyBase<T>`
+declares no members and the root declares the documented `HandleValue(T)`, `LatestValue`, and `ValueReceived`.
+Expected: each implementation's page shows the root interface member's summary. Tested by
+`DotNetGenerator_Generate_ImplementationOfInheritedGenericInterface_InheritsDocumentation`.
+
+**Interface search on unflattened metadata**: Arrange a synthetic type whose metadata lists only
+`IDocHierarchyDerived<string>`. Expected: `ResolveInterfaces` yields `IDocHierarchyDerived` and then
+`IDocHierarchyBase`, each with its parameter mapped to `System.String`. Tested by
+`DotNetGenerator_ResolveInterfaces_UnflattenedInterfaceHierarchy_ComposesSubstitutions`.
+
+**Interface search on flattened metadata**: Arrange the compiled `DocHierarchyImplementation`, whose metadata lists
+the root interface both directly and through the derived one. Expected: `ResolveInterfaces` yields each interface
+once. Tested by `DotNetGenerator_ResolveInterfaces_FlattenedInterfaceHierarchy_VisitsEachInterfaceOnce`.
+
 **Implicit implementation of an external generic interface**: Arrange `DocStringComparer`'s implementation of
 `IExternalGenericInterface<int>.Transform` with the external fixture as a reference path. Expected: the summary from
 the external fixture's XML documentation. Tested by

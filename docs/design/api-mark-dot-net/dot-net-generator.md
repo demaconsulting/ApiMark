@@ -406,7 +406,15 @@ lookups.
     base chain (`C : B<string>`, `B<T> : A<List<T>>` maps `A`'s parameter to `List<string>`). So an
     implicit implementation of `IComparer<string>.Compare(T, T)` matches `Compare(string, string)` and
     names the open member, ``M:System.Collections.Generic.IComparer`1.Compare(`0,`0)``; `ResolveInterfaces`
-    supplies each declared interface with its substitution to the interface matchers.
+    supplies every implemented interface with its substitution to the interface matchers. It walks the
+    interface graph breadth first — the declared interfaces, then the interfaces each of them inherits — and
+    composes each inherited interface's substitution through the interface it is reached by
+    (`C : IDerived<string>`, `IDerived<T> : IBase<T>` maps `IBase`'s parameter to `System.String`), so an
+    inherited interface is found even in metadata that does not list it flattened on the implementing type
+    (the C# compiler usually does). Each constructed interface is visited once, keyed by its
+    `GetComparableTypeName` in the implementing type's frame, so a flattened entry and the same interface
+    reached through a derived one coincide; an unresolvable interface is skipped with the interfaces only it
+    inherits.
   - Method targets are resolved using `FindMatchingMethodDefinition` (matches by name, generic arity, and parameter
     types through `ParameterTypesMatch`; an override target must be virtual) and `BuildMethodIdFromReference`
     (reconstructs the XML-doc ID, including the method's own `` ``N `` generic-arity suffix, mirroring

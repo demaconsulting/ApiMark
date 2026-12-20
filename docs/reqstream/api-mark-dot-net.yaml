@@ -264,6 +264,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-KeepLinkLabelsValid
           - ApiMarkDotNet-ExternalXmlDocResolver-PreserveWhitespace
           - ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughBaseChainAndGenericImplementations
+          - ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughInterfaceHierarchy
           - ApiMarkDotNet-DotNetEmitter-ListStaticConstructorsAtAllTier
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-DelegateParametersReturnsExceptions
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitSeeAlso

@@ -351,3 +351,14 @@ sections:
               - DotNetGenerator_Generate_OverrideOfGenericBaseMethod_InheritsDocumentation
               - DotNetGenerator_Generate_ImplicitGenericInterfaceImplementation_InheritsDocumentation
               - DotNetGenerator_Parse_ExternalGenericInterfaceImplementation_ResolvesWithReferencePaths
+          - id: ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughInterfaceHierarchy
+            title: DotNetGenerator shall resolve a bare inheritdoc on an implicit implementation of a method, property, or event to the member of any interface the implementing type inherits, directly or through other interfaces, comparing signatures with the type arguments substituted along the interface chain.
+            justification: |
+              A member of IBase<T> implemented through IDerived<string> : IBase<string> is documented by
+              IBase<T>'s member. Searching only the interfaces listed on the implementing type relies on
+              the compiler flattening the interface hierarchy into its metadata, and composing the
+              substitutions (IBase's T to IDerived's T to string) is what lets the signatures match.
+            tests:
+              - DotNetGenerator_Generate_ImplementationOfInheritedGenericInterface_InheritsDocumentation
+              - DotNetGenerator_ResolveInterfaces_UnflattenedInterfaceHierarchy_ComposesSubstitutions
+              - DotNetGenerator_ResolveInterfaces_FlattenedInterfaceHierarchy_VisitsEachInterfaceOnce

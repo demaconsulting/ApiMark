@@ -177,3 +177,43 @@ public class DocStringComparer : IDocComparer<string>, IExternalGenericInterface
     /// <inheritdoc/>
     public int Compare(string? x, string? y) => string.CompareOrdinal(x, y);
 }
+
+/// <summary>The root of a generic interface hierarchy declaring documented members.</summary>
+/// <typeparam name="T">The value type.</typeparam>
+public interface IDocHierarchyBase<T>
+{
+    /// <summary>Handles a value of the hierarchy root interface.</summary>
+    /// <param name="value">The value to handle.</param>
+    void HandleValue(T value);
+
+    /// <summary>Gets the latest value of the hierarchy root interface.</summary>
+    T LatestValue { get; }
+
+    /// <summary>Occurs when the hierarchy root interface receives a value.</summary>
+    event EventHandler<T>? ValueReceived;
+}
+
+/// <summary>Inherits the hierarchy root interface without declaring members of its own.</summary>
+/// <typeparam name="T">The value type.</typeparam>
+public interface IDocHierarchyDerived<T> : IDocHierarchyBase<T>
+{
+}
+
+/// <summary>Implements the root interface only through the derived interface, closed over <see cref="string"/>.</summary>
+public class DocHierarchyImplementation : IDocHierarchyDerived<string>
+{
+    /// <inheritdoc/>
+    public void HandleValue(string value)
+    {
+    }
+
+    /// <inheritdoc/>
+    public string LatestValue => string.Empty;
+
+    /// <inheritdoc/>
+    public event EventHandler<string>? ValueReceived
+    {
+        add { }
+        remove { }
+    }
+}
