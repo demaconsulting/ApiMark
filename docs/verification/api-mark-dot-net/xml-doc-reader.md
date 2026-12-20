@@ -167,6 +167,9 @@ checked operator methods those tests reference.
   pipes of the URL are percent-encoded.
 - `GetSeeAlso` returns the top-level `<seealso>` references in document order, rendered like inline references,
   without empty ones, and resolved through `<inheritdoc/>`; `GetValue` returns the `<value>` text the same way.
+- The whitespace between two inline elements (code, references, emphasis) is kept as one space, or as a line break in
+  multi-line text when it holds one, also in documentation inherited from a referenced assembly; the indentation
+  between paragraphs, lists, and code blocks adds no blank line.
 
 ### Test Scenarios
 
@@ -1084,3 +1087,22 @@ Expected: ``The number of `items`.`` and `null`. Tested by `XmlDocReader_GetValu
 **Value text through inheritdoc**: Arrange a property with a bare `<inheritdoc/>` whose chain names a base property
 with `<value>The base count.</value>`. Expected: `The base count.`. Tested by
 `XmlDocReader_GetValue_InheritDoc_ReturnsInherited`.
+
+**Space between inline elements**: Arrange a summary with `<c>a</c> <c>b</c>`, two adjacent `<see>` references
+(`langword` and `cref`) separated by a space, and a `<paramref>` and `<b>` separated by three spaces. Expected:
+`` `a` `b` and `null` `Baz` or `x` **y**. `` with one space between each pair. Tested by
+`XmlDocReader_GetSummary_SpaceBetweenInlineElements_KeepsSpace`.
+
+**Line break between inline elements**: Arrange remarks and a parameter description holding `<c>a</c>` and `<c>b</c>`
+on separate lines. Expected: remarks `` `a`\n`b` `` and the description `` `a` `b` ``. Tested by
+`XmlDocReader_GetRemarks_LineBreakBetweenInlineElements_KeepsLineBreak`.
+
+**Indentation between blocks adds no blank line**: Arrange indented remarks with two `<para>` elements, a bullet
+list, a multi-line `<code>` block, and a final `<para>`. Expected:
+``First.\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.``. Tested by
+`XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine`.
+
+**Space kept in inherited external documentation**: Arrange a member with a bare `<inheritdoc/>` whose base member is
+documented in a referenced assembly's XML file as `Runs <c>a</c> <c>b</c>.`, read through an
+`ExternalXmlDocResolver`. Expected: ``Runs `a` `b`.``. Tested by
+`XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace`.

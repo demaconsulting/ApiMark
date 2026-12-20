@@ -818,4 +818,37 @@ public class ExternalXmlDocResolverTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    /// <summary>
+    ///     Validates that the returned member keeps the whitespace between two inline elements, so
+    ///     the space the author wrote between them is not lost.
+    /// </summary>
+    [Fact]
+    public void ExternalXmlDocResolver_TryGetMember_SpaceBetweenInlineElements_KeepsWhitespace()
+    {
+        // Arrange
+        var dir = CreateTempDirectory();
+        try
+        {
+            var dllPath = Path.Join(dir, "Foo.dll");
+            File.WriteAllBytes(dllPath, []);
+            WriteXmlDoc(Path.ChangeExtension(dllPath, ".xml"), """
+                <member name="T:Foo.Bar">
+                    <summary><c>a</c> <c>b</c></summary>
+                </member>
+                """);
+            var sut = new ExternalXmlDocResolver([dllPath]);
+
+            // Act
+            var member = sut.TryGetMember("T:Foo.Bar");
+
+            // Assert
+            Assert.NotNull(member);
+            Assert.Equal("a b", member.Element("summary")?.Value);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

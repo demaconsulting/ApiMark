@@ -5672,4 +5672,158 @@ public class XmlDocReaderTests
     }
 
     #endregion
+
+    #region Whitespace between inline elements
+
+    /// <summary>
+    ///     Validates that the space between two inline code elements, and between two adjacent
+    ///     <c>&lt;see&gt;</c> references, is kept in the single-line summary.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SpaceBetweenInlineElements_KeepsSpace()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary><c>a</c> <c>b</c> and <see langword="null"/> <see cref="T:Foo.Baz"/> or <paramref name="x"/>   <b>y</b>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("`a` `b` and `null` `Baz` or `x` **y**.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a line break between two inline elements is kept in multi-line text and
+    ///     becomes one space in single-line text (a parameter description).
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_LineBreakBetweenInlineElements_KeepsLineBreak()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run(System.Int32)">
+              <remarks>
+                <c>a</c>
+                <c>b</c>
+              </remarks>
+              <param name="x"><c>a</c>
+                <c>b</c></param>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("`a`\n`b`", reader.GetRemarks("M:Foo.Bar.Run(System.Int32)"));
+            Assert.Equal("`a` `b`", Assert.Single(reader.GetParams("M:Foo.Bar.Run(System.Int32)")).Description);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the indentation between paragraphs, lists, and code blocks adds no blank
+    ///     line: consecutive <c>&lt;para&gt;</c> elements stay on consecutive lines, a list stays
+    ///     separated by one blank line, and the code block content is unchanged.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <remarks>
+                <para>First.</para>
+                <para>Second.</para>
+                <list type="bullet">
+                  <item><description>One.</description></item>
+                  <item><description>Two.</description></item>
+                </list>
+                <code>
+                if (x)
+                    y();
+                </code>
+                <para>Last.</para>
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(
+                "First.\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.",
+                remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the space between two inline elements of documentation inherited from a
+    ///     referenced assembly's XML file is kept too.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace()
+    {
+        // Arrange: the base member lives in a referenced assembly's XML documentation file
+        var dir = Path.Join(Path.GetTempPath(), "ApiMarkTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Derived.Run">
+              <inheritdoc/>
+            </member>
+            """);
+        try
+        {
+            var dllPath = Path.Join(dir, "Base.dll");
+            File.WriteAllBytes(dllPath, []);
+            File.WriteAllText(Path.ChangeExtension(dllPath, ".xml"), """
+                <?xml version="1.0"?>
+                <doc>
+                  <members>
+                    <member name="M:Ext.Base.Run">
+                      <summary>Runs <c>a</c> <c>b</c>.</summary>
+                    </member>
+                  </members>
+                </doc>
+                """);
+            var resolver = new ExternalXmlDocResolver([dllPath]);
+            var chain = new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["M:Foo.Derived.Run"] = new List<string> { "M:Ext.Base.Run" },
+            };
+
+            // Act
+            var summary = new XmlDocReader(path, chain, resolver.TryGetMember).GetSummary("M:Foo.Derived.Run");
+
+            // Assert
+            Assert.Equal("Runs `a` `b`.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    #endregion
 }

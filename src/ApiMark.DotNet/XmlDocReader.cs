@@ -229,8 +229,10 @@ public sealed partial class XmlDocReader
         // Build an index of member elements keyed by their 'name' attribute so
         // individual lookups are O(1) rather than scanning all descendants each call.
         // GroupBy before ToDictionary provides first-wins duplicate handling so a
-        // malformed XML doc file with repeated name attributes does not throw.
-        var doc = XDocument.Load(xmlDocPath);
+        // malformed XML doc file with repeated name attributes does not throw. Whitespace is
+        // preserved: a whitespace-only text node between two inline elements (<c>a</c> <c>b</c>)
+        // is the space the author wrote, and AppendTextNode decides what it contributes.
+        var doc = XDocument.Load(xmlDocPath, LoadOptions.PreserveWhitespace);
         _members = doc.Descendants("member")
             .Where(m => m.Attribute("name") != null)
             .GroupBy(m => m.Attribute("name")!.Value)
@@ -1133,7 +1135,7 @@ public sealed partial class XmlDocReader
             switch (node)
             {
                 case XText text:
-                    builder.Append(EscapeXmlText(text.Value));
+                    AppendTextNode(builder, text);
                     break;
                 case XElement element:
                     AppendElementText(builder, element, singleLine, codeBlocks, linkContext);
@@ -1162,12 +1164,38 @@ public sealed partial class XmlDocReader
         switch (node)
         {
             case XText text:
-                builder.Append(EscapeXmlText(text.Value));
+                AppendTextNode(builder, text);
                 break;
             case XElement element:
                 AppendElementText(builder, element, singleLine, codeBlocks, linkContext);
                 break;
         }
+    }
+
+    /// <summary>
+    ///     Appends the text of an XML text node to <paramref name="builder"/>, escaped with
+    ///     <see cref="EscapeXmlText"/>.
+    /// </summary>
+    /// <remarks>
+    ///     The documentation file is loaded with whitespace preserved, so the space between two inline
+    ///     elements (<c>&lt;c&gt;a&lt;/c&gt; &lt;c&gt;b&lt;/c&gt;</c>, two adjacent <c>&lt;see&gt;</c>
+    ///     references) arrives as a whitespace-only text node and is kept: the normalizers then turn
+    ///     it into one space, or into a line break when it holds one. Such a node adds nothing when the
+    ///     output already ends a line — after a <c>&lt;para&gt;</c>, a list, a <c>&lt;br/&gt;</c>, or a
+    ///     fenced code block — so the indentation between two paragraphs of the file never becomes an
+    ///     extra blank line. Text with any other character is always appended in full.
+    /// </remarks>
+    /// <param name="builder">The string builder that accumulates the output text.</param>
+    /// <param name="text">The text node to append.</param>
+    private static void AppendTextNode(StringBuilder builder, XText text)
+    {
+        var value = text.Value;
+        if (string.IsNullOrWhiteSpace(value) && builder.Length > 0 && builder[^1] == '\n')
+        {
+            return;
+        }
+
+        builder.Append(EscapeXmlText(value));
     }
 
     /// <summary>

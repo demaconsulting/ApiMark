@@ -266,6 +266,19 @@ followed by a fenced code block. `NormalizeSingleLine` is not changed by this,
 since it already discards every blank line as part of joining non-empty lines
 with spaces.
 
+**Whitespace between inline elements**: the constructor loads the file with
+`LoadOptions.PreserveWhitespace`, so a whitespace-only text node between two
+inline elements — the space in `<c>a</c> <c>b</c>`, or between two adjacent
+`<see>` references — reaches `AppendNodeText` instead of being dropped by the
+parser. `AppendTextNode` appends it like any text node, so the normalizers turn
+it into one space (a line break in multi-line text when it holds one, which
+`NormalizeSingleLine` again joins with a space): `` `a` `b` `` rather than one
+glued span. A whitespace-only node adds nothing when the output already ends
+with a line break — after a `<para>`, a list, a `<br/>`, or a fenced code block
+— so the indentation between the blocks of a doc comment never becomes an extra
+blank line and their rendering is unchanged. The content of `<c>` and `<code>`
+is read from the element value and is not affected.
+
 #### Single-line vs. multi-line list rendering
 
 `AppendNodeText`, `AppendElementText`, and `AppendListText` each accept a

@@ -746,6 +746,9 @@ exceptions that keep each page's headings and links correct:
   shows as `&amp;`. Every `<` and `>` of the text (and of a `<see>` label) is escaped, so raw HTML and `>` block
   quotes cannot be written in doc text. XML elements that are not doc tags, such as `<h2>`, keep only their text.
 
+The space or line break between two inline tags is kept: `<c>a</c> <c>b</c>` shows two code spans separated by a
+space, and two `<see>` references written side by side stay apart.
+
 Missing `<summary>` tags render as *No description provided.* in the output, except for a
 compiler-generated parameterless constructor, which gets a standard description (see *Members*). Missing
 `<param>` descriptions render as *No description provided.* in parameter tables.

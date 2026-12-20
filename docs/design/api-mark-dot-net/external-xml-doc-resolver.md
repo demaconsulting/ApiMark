@@ -150,7 +150,10 @@ up front would waste time and memory.
 **LoadMembers** (private static): Locates the XML documentation file for a
 reference assembly path via `ResolveXmlDocPath` and parses it into a member
 index, using the same first-wins `GroupBy`/`ToDictionary` duplicate-handling
-approach as `XmlDocReader`'s own constructor. Wraps `XDocument.Load` in a
+approach as `XmlDocReader`'s own constructor. Like that constructor it loads
+the file with `LoadOptions.PreserveWhitespace`, so the whitespace-only text
+node between two inline elements of an inherited comment (`<c>a</c> <c>b</c>`)
+is kept and `XmlDocReader` renders the space. Wraps `XDocument.Load` in a
 narrow `catch` for `IOException`, `UnauthorizedAccessException`, and
 `System.Xml.XmlException`, degrading to `null` on any of these — an
 unreadable or corrupt external XML doc file must not fail the whole

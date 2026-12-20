@@ -75,3 +75,10 @@ sections:
               - ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathNotConfigured_ReadsSiblingXml
               - ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathWithoutXml_FallsBackToConfiguredPaths
               - DotNetGenerator_Parse_DeclaringAssemblyInReferencePathFolder_ResolvesFromLoadedAssemblyXml
+          - id: ApiMarkDotNet-ExternalXmlDocResolver-PreserveWhitespace
+            title: ExternalXmlDocResolver shall return member elements that keep the whitespace-only text between their inline elements.
+            justification: |
+              Inherited documentation is rendered by XmlDocReader, which needs the space written
+              between two inline elements of the referenced assembly's comment to keep them apart.
+            tests:
+              - ExternalXmlDocResolver_TryGetMember_SpaceBetweenInlineElements_KeepsWhitespace

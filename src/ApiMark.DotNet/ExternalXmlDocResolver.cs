@@ -343,7 +343,9 @@ public sealed class ExternalXmlDocResolver
             // Index member elements keyed by their 'name' attribute, using the same
             // first-wins duplicate handling as XmlDocReader's own constructor so that a
             // malformed external XML doc file with repeated name attributes does not throw.
-            var doc = XDocument.Load(xmlDocPath);
+            // Whitespace is preserved, as XmlDocReader does, so the space between two inline
+            // elements of inherited documentation is kept.
+            var doc = XDocument.Load(xmlDocPath, LoadOptions.PreserveWhitespace);
             return doc.Descendants("member")
                 .Where(m => m.Attribute("name") != null)
                 .GroupBy(m => m.Attribute("name")!.Value)

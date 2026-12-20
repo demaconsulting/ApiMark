@@ -259,6 +259,8 @@ sections:
           - ApiMarkDotNet-XmlDocReader-RenderHrefLinks
           - ApiMarkDotNet-XmlDocReader-ProvideSeeAlsoReferences
           - ApiMarkDotNet-XmlDocReader-ProvideValueText
+          - ApiMarkDotNet-XmlDocReader-KeepSpaceBetweenInlineElements
+          - ApiMarkDotNet-ExternalXmlDocResolver-PreserveWhitespace
           - ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughBaseChainAndGenericImplementations
           - ApiMarkDotNet-DotNetEmitter-ListStaticConstructorsAtAllTier
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-DelegateParametersReturnsExceptions

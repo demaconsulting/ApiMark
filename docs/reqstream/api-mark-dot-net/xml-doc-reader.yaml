@@ -524,3 +524,15 @@ sections:
             tests:
               - XmlDocReader_GetValue_MemberWithValue_ReturnsText
               - XmlDocReader_GetValue_InheritDoc_ReturnsInherited
+          - id: ApiMarkDotNet-XmlDocReader-KeepSpaceBetweenInlineElements
+            title: XmlDocReader shall keep the whitespace written between two inline documentation elements, as one space or, in multi-line text, as the line break it holds, without adding a blank line between paragraphs, lists, and code blocks.
+            justification: |
+              The XML parser drops a whitespace-only text node by default, so two code spans written
+              as <c>a</c> <c>b</c> merged into one glued span and two adjacent see references ran
+              together. The indentation between block elements must still not change how paragraphs,
+              lists, and code blocks are separated.
+            tests:
+              - XmlDocReader_GetSummary_SpaceBetweenInlineElements_KeepsSpace
+              - XmlDocReader_GetRemarks_LineBreakBetweenInlineElements_KeepsLineBreak
+              - XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine
+              - XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace
