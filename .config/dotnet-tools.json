@@ -3,14 +3,14 @@
   "isRoot": true,
   "tools": {
     "dotnet-sonarscanner": {
-      "version": "12.1.0",
+      "version": "12.2.0",
       "commands": [
         "dotnet-sonarscanner"
       ],
       "rollForward": false
     },
     "demaconsulting.pandoctool": {
-      "version": "3.14.0",
+      "version": "3.15.0",
       "commands": [
         "pandoc"
       ],
@@ -24,28 +24,28 @@
       "rollForward": false
     },
     "demaconsulting.sarifmark": {
-      "version": "2.0.0",
+      "version": "2.0.1",
       "commands": [
         "sarifmark"
       ],
       "rollForward": false
     },
     "demaconsulting.sonarmark": {
-      "version": "2.0.0",
+      "version": "2.0.1",
       "commands": [
         "sonarmark"
       ],
       "rollForward": false
     },
     "demaconsulting.reqstream": {
-      "version": "2.0.0",
+      "version": "2.0.1",
       "commands": [
         "reqstream"
       ],
       "rollForward": false
     },
     "demaconsulting.buildmark": {
-      "version": "2.0.0",
+      "version": "2.0.1",
       "commands": [
         "buildmark"
       ],
@@ -59,42 +59,42 @@
       "rollForward": false
     },
     "demaconsulting.versionmark": {
-      "version": "2.0.0",
+      "version": "2.0.1",
       "commands": [
         "versionmark"
       ],
       "rollForward": false
     },
     "demaconsulting.reviewmark": {
-      "version": "2.0.0",
+      "version": "2.0.1",
       "commands": [
         "reviewmark"
       ],
       "rollForward": false
     },
     "demaconsulting.fileassert": {
-      "version": "0.6.0",
+      "version": "0.6.1",
       "commands": [
         "fileassert"
       ],
       "rollForward": false
     },
     "demaconsulting.textlint.tool": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "commands": [
         "textlint"
       ],
       "rollForward": false
     },
     "demaconsulting.lintmark": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "commands": [
         "lintmark"
       ],
       "rollForward": false
     },
     "demaconsulting.yamllint.tool": {
-      "version": "0.1.0",
+      "version": "0.1.2",
       "commands": [
         "yamllint"
       ],
