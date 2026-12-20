@@ -516,15 +516,16 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// </returns>
     internal static string BuildClassDeclaration(CppClass cls)
     {
+        // Attributes follow the class key, also in the typedef form of an unnamed record
         var baseClause = BuildBaseClause(cls.BaseTypes);
+        var attributes = BuildAttributeSpecifiers(cls.Attributes) is { } specifiers ? $" {specifiers}" : string.Empty;
         if (cls.IsTypedefNamed)
         {
-            return $"typedef {cls.ClassKey}{baseClause} {{ ... }} {cls.Name};";
+            return $"typedef {cls.ClassKey}{attributes}{baseClause} {{ ... }} {cls.Name};";
         }
 
-        // The final specifier tells readers the class cannot be used as a base class; attributes follow the class key
+        // The final specifier tells readers the class cannot be used as a base class
         var final = cls.IsFinal ? " final" : string.Empty;
-        var attributes = BuildAttributeSpecifiers(cls.Attributes) is { } specifiers ? $" {specifiers}" : string.Empty;
         return $"{cls.ClassKey}{attributes} {cls.Name}{final}{baseClause}";
     }
 
@@ -575,14 +576,15 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// </returns>
     internal static string BuildEnumDeclaration(CppEnum en)
     {
+        // Attributes follow the key, also in the typedef form of an unnamed enumeration
         var enumBase = string.IsNullOrEmpty(en.UnderlyingType) ? string.Empty : $" : {en.UnderlyingType}";
+        var attributes = BuildAttributeSpecifiers(en.Attributes) is { } specifiers ? $" {specifiers}" : string.Empty;
         if (en.IsTypedefNamed)
         {
-            return $"typedef enum{enumBase} {{ ... }} {en.Name};";
+            return $"typedef enum{attributes}{enumBase} {{ ... }} {en.Name};";
         }
 
         var key = string.IsNullOrEmpty(en.ScopedKeyword) ? "enum" : $"enum {en.ScopedKeyword}";
-        var attributes = BuildAttributeSpecifiers(en.Attributes) is { } specifiers ? $" {specifiers}" : string.Empty;
         return $"{key}{attributes} {en.Name}{enumBase}";
     }
 

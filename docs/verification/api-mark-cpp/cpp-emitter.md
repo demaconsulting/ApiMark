@@ -180,7 +180,9 @@ Tested by `CppEmitter_BuildMethodSignature_PlaceholderReturn_WrittenBeforeName`.
 g;`. Tested by `CppEmitter_BuildVariableDeclaration_ConstinitAndAttributes_Writes`.
 
 **Class and enumeration attributes**: Verifies `struct [[deprecated("use New")]] Old` and
-`enum class [[deprecated]] Mode`. Tested by `CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey`.
+`enum class [[deprecated]] Mode`. Tested by `CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey`. The typedef
+form keeps them too (`typedef struct [[deprecated]] { ... } point_t;`, `typedef enum [[deprecated("use Mode")]] { ... }
+mode_t;`). Tested by `CppEmitter_BuildClassDeclaration_TypedefNamedWithAttributes_KeepsAttributes`.
 
 **Deprecation note**: Verifies `> **Deprecated:** use \<g\>` (the message escaped) after the summary,
 `> **Deprecated**` without a message, and no note when the comment has a `@deprecated` section. Tested by

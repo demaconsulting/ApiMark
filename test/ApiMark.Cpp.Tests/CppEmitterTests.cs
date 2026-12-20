@@ -903,6 +903,27 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that the typedef form of an unnamed record or enumeration keeps its attributes after the key
+    ///     (<c>typedef struct [[deprecated]] { ... } point_t;</c>).
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildClassDeclaration_TypedefNamedWithAttributes_KeepsAttributes()
+    {
+        // Arrange
+        var cls = new CppClass("point_t", [], [], [], [], [], [], true, false, null, null)
+        {
+            ClassKey = "struct",
+            IsTypedefNamed = true,
+            Attributes = ["deprecated"],
+        };
+        var en = new CppEnum("mode_t", [], true, null, null) { IsTypedefNamed = true, Attributes = ["deprecated(\"use Mode\")"] };
+
+        // Act / Assert
+        Assert.Equal("typedef struct [[deprecated]] { ... } point_t;", CppEmitter.BuildClassDeclaration(cls));
+        Assert.Equal("typedef enum [[deprecated(\"use Mode\")]] { ... } mode_t;", CppEmitter.BuildEnumDeclaration(en));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes a placeholder return type
     ///     (<c>auto</c>, <c>decltype(auto)</c>, <c>const auto &amp;</c>) before the name, as declared.
     /// </summary>

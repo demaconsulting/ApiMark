@@ -256,6 +256,12 @@ struct Constant {
 /// @brief A record that is no longer supported.
 struct [[deprecated("use Specifiers")]] Retired {};
 
+/// @brief An unnamed record, named by a typedef, that is no longer supported.
+typedef struct [[deprecated("use Point")]] {
+    /// @brief The coordinate.
+    int x;
+} old_point_t;
+
 /// @brief An approximation of e at namespace scope.
 inline constexpr double e = 2.71828;
 

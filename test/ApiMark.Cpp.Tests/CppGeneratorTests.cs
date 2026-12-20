@@ -4305,6 +4305,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains("> **Deprecated**", GetPageTexts(deprecated, $"{Specifiers}/oldest"));
         Assert.EndsWith("\nstruct [[deprecated(\"use Specifiers\")]] Retired", GetSignature(deprecated, "fixtures.declarations/Retired"), StringComparison.Ordinal);
         Assert.Contains("> **Deprecated:** use Specifiers", GetPageTexts(deprecated, "fixtures.declarations/Retired"));
+        Assert.EndsWith("\ntypedef struct [[deprecated(\"use Point\")]] { ... } old_point_t;", GetSignature(deprecated, "fixtures.declarations/old_point_t"), StringComparison.Ordinal);
         Assert.False(_fixture.PublicFactory.Writers.ContainsKey($"{Specifiers}/legacy"));
     }
 

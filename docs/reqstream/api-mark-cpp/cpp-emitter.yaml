@@ -99,6 +99,7 @@ sections:
               - CppEmitter_BuildClassDeclaration_VirtualAndPackBases_RendersAsWritten
               - CppEmitter_BuildClassDeclaration_TypedefNamedRecord_WritesTypedefForm
               - CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey
+              - CppEmitter_BuildClassDeclaration_TypedefNamedWithAttributes_KeepsAttributes
           - id: ApiMarkCpp-CppEmitter-BuildEnumDeclaration
             title: >-
               CppEmitter shall render the declaration line of an enumeration as declared: enum, its scoped keyword
@@ -110,6 +111,7 @@ sections:
             tests:
               - CppEmitter_BuildEnumDeclaration_ScopedWithUnderlyingType_ReturnsEnumClassLine
               - CppEmitter_BuildClassDeclaration_Attributes_FollowClassKey
+              - CppEmitter_BuildClassDeclaration_TypedefNamedWithAttributes_KeepsAttributes
           - id: ApiMarkCpp-CppEmitter-BuildTypeSignatures
             title: >-
               CppEmitter shall build the signature block of a class as the qualified-name comment, the #include
