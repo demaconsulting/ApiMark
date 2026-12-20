@@ -85,6 +85,22 @@ users to control the exact compiler version used for parsing.
   wraps it in a `ConstantExpr` with the computed `"value"`, clang 18 may give an `ImplicitCastExpr` without one, so
   `ClangAstParser` reads the text through the range. A `NamespaceDecl` reports `"isInline"` (also for
   `namespace a::inline b`). All of these were verified identical in clang 18 and 22.
+- **Function declaration heads** — a `ParmVarDecl` reports `"explicitObjectParameter": true` for a C++23 parameter
+  declared with `this` (also inside a member `FunctionTemplateDecl`). A function reports `"explicitlyDefaulted"`
+  (`"default"`, or `"deleted"` when a written `= default` is implicitly deleted) and `"explicitlyDeleted"` for a written
+  `= delete`; `"inline"` is `isInlineSpecified()`, true only for a written `inline`, but `"constexpr"` is
+  `isConstexpr()`, also true for a defaulted member that is only implicitly constexpr (`Widget() = default`, a
+  defaulted `operator<=>`), and `"immediate"` also marks an escalated function, so `ClangAstParser` reads `constexpr`
+  and `consteval` from the source between `"range"."begin"` and `"loc"`. The `"type"."qualType"` of a function with a
+  placeholder return type is the deduced type (`int ()` for `auto deduced()`), read as declared from the same source
+  span. A requires-clause is an expression child of the template node (after the template parameters) or of the
+  function node (between the parameters and the body) whose range covers the constraint but not the `requires`
+  keyword. The `TemplateTypeParmDecl` clang invents for each `auto` parameter of an abbreviated function template
+  (`x:auto`) is `"isImplicit": true`. A namespace-scope explicit specialization of a function template is a
+  `FunctionDecl` with `TemplateArgument` children whose `"range"."begin"` is the `template` of `template <>` and whose
+  `"loc"` is the name, followed in the source by the argument list. All of these were verified identical in clang 18
+  and 22, except that a declaration's `"range"."begin"` is at a leading `[[attribute]]` in clang 22 and after it in
+  clang 18, so the source scans skip attributes.
 - **Unnamed-entity and member-pointer spellings** — clang names a lambda's closure type and an unnamed type after
   its source location, with the absolute path of the header: `ns::(lambda at C:\src\p.hpp:18:19)`; clang 18 writes
   `(unnamed struct at ...)` where clang 22 writes `(unnamed at ...)`. clang 18 also writes the class of a member

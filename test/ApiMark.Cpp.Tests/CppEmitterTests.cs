@@ -697,6 +697,146 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes <c>this</c> before an explicit object
+    ///     parameter (deducing <c>this</c>), and that <see cref="CppEmitter.BuildParameterTypeList"/> keeps it, so the
+    ///     parameter is not read as an argument.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_ExplicitObjectParameter_WritesThis()
+    {
+        // Arrange
+        var get = MakeFunction("get", "auto &&", new CppParameter("self", "Self &&") { IsExplicitObject = true }) with
+        {
+            TemplateParams = [new CppTemplateParam("Self") { Declaration = "typename Self" }],
+        };
+        var val = MakeFunction("val", "int", new CppParameter("d", "D") { IsExplicitObject = true }, new CppParameter("x", "int"));
+
+        // Act / Assert
+        Assert.Equal("template <typename Self>\nauto && get(this Self &&self)", CppEmitter.BuildFunctionDeclaration(get));
+        Assert.Equal("int val(this D d, int x)", CppEmitter.BuildMethodSignature(val));
+        Assert.Equal("this Self &&", CppEmitter.BuildParameterTypeList(get));
+        Assert.Equal("this D, int", CppEmitter.BuildParameterTypeList(val));
+    }
+
+    /// <summary>
+    ///     Validates that a requires-clause after the template header is written on the header line of a function,
+    ///     class, alias, and variable template, and that a trailing requires-clause follows the whole declarator,
+    ///     after a trailing return type and before <c>= delete</c>.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFunctionDeclaration_RequiresClauses_WritesLeadingAndTrailing()
+    {
+        // Arrange
+        IReadOnlyList<CppTemplateParam> typeT = [new CppTemplateParam("T") { Declaration = "typename T" }];
+        var copy = MakeFunction("copy", "T", new CppParameter("v", "const T &")) with { TemplateParams = typeT, RequiresClause = "std::copyable<T>" };
+        var sink = MakeFunction("sink", "void", new CppParameter(string.Empty, "T")) with { TemplateParams = typeT, TrailingRequiresClause = "(sizeof(T) > 1)" };
+        var next = MakeFunction("next", "T", new CppParameter("x", "T")) with
+        {
+            TemplateParams = typeT,
+            HasTrailingReturn = true,
+            TrailingRequiresClause = "Small<T>",
+            IsDeleted = true,
+        };
+        var box = new CppClass("Box", [], typeT, [], [], [], [], false, false, null, null) { ClassKey = "struct", RequiresClause = "Sized<T>" };
+        var alias = new CppTypeAlias("BoxOf", "Box<T>", false, null, null) { TemplateParams = typeT, RequiresClause = "Sized<T>" };
+        var variable = new CppVariable("is_boxable", "const bool", typeT, true, false, null, "true", false, null, null) { RequiresClause = "Sized<T>" };
+
+        // Act / Assert
+        Assert.Equal("template <typename T> requires std::copyable<T>\nT copy(const T &v)", CppEmitter.BuildFunctionDeclaration(copy));
+        Assert.Equal("template <typename T>\nvoid sink(T) requires (sizeof(T) > 1)", CppEmitter.BuildFunctionDeclaration(sink));
+        Assert.Equal("template <typename T>\nauto next(T x) -> T requires Small<T> = delete", CppEmitter.BuildFunctionDeclaration(next));
+        Assert.Equal("// ns::Box<T>\ntemplate <typename T> requires Sized<T>\nstruct Box", CppEmitter.BuildClassSignature(box, "ns::Box<T>", null));
+        Assert.Equal("template <typename T> requires Sized<T>\nusing BoxOf = Box<T>", CppEmitter.BuildTypeAliasDeclaration(alias));
+        Assert.Equal("template <typename T> requires Sized<T>\nconstexpr bool is_boxable = true;", CppEmitter.BuildVariableDeclaration(variable));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildFunctionDeclaration"/> writes an explicit specialization of a
+    ///     function template with <c>template &lt;&gt;</c> and its template arguments after the name, also with a
+    ///     declared name, and with no arguments when they are deduced.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildFunctionDeclaration_ExplicitSpecialization_WritesTemplateEmptyHeaderAndArguments()
+    {
+        // Arrange
+        var maxOf = MakeFunction("max_of", "const int &", new CppParameter("a", "const int &"), new CppParameter("b", "const int &")) with
+        {
+            IsSpecialization = true,
+            TemplateArguments = "<int>",
+            IsConstexpr = true,
+            Qualifiers = "noexcept",
+        };
+        var deduced = MakeFunction("print", "void", new CppParameter("v", "int")) with { IsSpecialization = true };
+
+        // Act / Assert
+        Assert.Equal(
+            "template <>\nconstexpr const int & max_of<int>(const int &a, const int &b) noexcept",
+            CppEmitter.BuildFunctionDeclaration(maxOf));
+        Assert.Equal(
+            "template <>\nconstexpr const int & ns::max_of<int>(const int &a, const int &b) noexcept",
+            CppEmitter.BuildFunctionDeclaration(maxOf, "ns::max_of"));
+        Assert.Equal("template <>\nvoid print(int v)", CppEmitter.BuildFunctionDeclaration(deduced));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes <c>= default</c> after the whole
+    ///     declarator of an explicitly defaulted function, as it writes <c>= delete</c>.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_Defaulted_AppendsEqualsDefault()
+    {
+        // Arrange
+        static CppFunction Constructor(params CppParameter[] parameters) =>
+            new("Widget", "void", parameters, CppAccessibility.Public, false, false, true, false, false, false, null, null);
+        var defaultConstructor = Constructor() with { IsDefaulted = true };
+        var move = Constructor(new CppParameter(string.Empty, "Widget &&")) with { IsDefaulted = true, Qualifiers = "noexcept" };
+        var compare = MakeFunction("operator<=>", "auto", new CppParameter(string.Empty, "const Widget &")) with { Qualifiers = "const", IsDefaulted = true };
+
+        // Act / Assert
+        Assert.Equal("Widget() = default", CppEmitter.BuildMethodSignature(defaultConstructor));
+        Assert.Equal("Widget(Widget &&) noexcept = default", CppEmitter.BuildMethodSignature(move));
+        Assert.Equal("auto operator<=>(const Widget &) const = default", CppEmitter.BuildMethodSignature(compare));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes the function specifiers in one order:
+    ///     <c>static</c> or <c>virtual</c>, the explicit specifier, <c>inline</c>, then <c>constexpr</c> or
+    ///     <c>consteval</c>, also on a constructor.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_Specifiers_WritesCanonicalOrder()
+    {
+        // Arrange
+        var twice = MakeFunction("twice", "int", new CppParameter("v", "int")) with { IsStatic = true, IsConstexpr = true };
+        var answer = MakeFunction("answer", "int") with { IsStatic = true, IsConsteval = true, IsConstexpr = true };
+        var count = MakeFunction("count", "int") with { IsInline = true, IsConstexpr = true, Qualifiers = "const" };
+        var constructor = new CppFunction("Widget", "void", [new CppParameter("v", "int")], CppAccessibility.Public, false, false, true, false, false, false, null, null)
+        {
+            ExplicitSpecifier = "explicit",
+            IsConstexpr = true,
+        };
+
+        // Act / Assert
+        Assert.Equal("static constexpr int twice(int v)", CppEmitter.BuildMethodSignature(twice));
+        Assert.Equal("static consteval int answer()", CppEmitter.BuildMethodSignature(answer));
+        Assert.Equal("inline constexpr int count() const", CppEmitter.BuildMethodSignature(count));
+        Assert.Equal("explicit constexpr Widget(int v)", CppEmitter.BuildMethodSignature(constructor));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes a placeholder return type
+    ///     (<c>auto</c>, <c>decltype(auto)</c>, <c>const auto &amp;</c>) before the name, as declared.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_PlaceholderReturn_WrittenBeforeName()
+    {
+        // Act / Assert
+        Assert.Equal("auto deduced() const", CppEmitter.BuildMethodSignature(MakeFunction("deduced", "auto") with { Qualifiers = "const" }));
+        Assert.Equal("decltype(auto) forward(int &x)", CppEmitter.BuildMethodSignature(MakeFunction("forward", "decltype(auto)", new CppParameter("x", "int &"))));
+        Assert.Equal("const auto & first()", CppEmitter.BuildMethodSignature(MakeFunction("first", "const auto &")));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildVariableDeclaration"/> writes <c>template &lt;&gt;</c> before an
     ///     explicit variable template specialization and the own parameters before a partial one.
     /// </summary>

@@ -76,14 +76,17 @@ sections:
           - id: Clang-AstDump-ExposesDeclarationSourceRanges
             title: >-
               Clang shall report, for each declaration in the JSON AST, the byte offsets and token
-              lengths of its name and of the first and last tokens of its source range (for a constructor or
-              conversion function, from its first decl-specifier), and of each default-argument and enumerator
-              initializer expression, using the macro expansion location when a token comes from a macro.
+              lengths of its name and of the first and last tokens of its source range (for a function, from its
+              first decl-specifier, or from template <> for an explicit specialization), and of each
+              default-argument, enumerator initializer, and requires-clause constraint expression, using the macro
+              expansion location when a token comes from a macro.
             justification: |
-              Clang exposes the constraint expression of a C++20 concept, a default argument, and an enumerator
-              initializer only as an expression tree (or its computed value), so ClangAstParser recovers the template
-              header and constraint, each default argument, and each enumerator initializer as written from the header
-              text, and a using-declaration of a dependent base as written.
+              Clang exposes the constraint expression of a C++20 concept, a default argument, an enumerator
+              initializer, and a requires-clause only as an expression tree (or its computed value), and a placeholder
+              return type and the constexpr and consteval specifiers only as deduced or implied, so ClangAstParser
+              recovers the template header and constraint, each default argument, each enumerator initializer, each
+              requires-clause, the specifiers, and the placeholder return type as written from the header text, and
+              a using-declaration of a dependent base as written.
               That needs exact byte offsets for the declaration's name and range and for the expression.
             tests:
               - ClangAstParser_Parse_ConceptFixture_RecordsTemplateHeaderAsWritten
@@ -96,20 +99,36 @@ sections:
               - ClangAstParser_Parse_MacroSuppliedDefaultArgument_FallsBackToValue
               - ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier
               - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
+              - ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten
+              - ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared
+              - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten
+              - ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments
           - id: Clang-AstDump-ExposesDeclarationDetails
             title: >-
               Clang shall report in the JSON AST the class key of each record (tagUsed), the type, written access
               (writtenAccess, none when not written), virtual, and pack expansion of each base specifier, the scoped
               keyword (scopedEnumTag) and fixed underlying type (fixedUnderlyingType) of each enumeration, the
-              initializer expression of each enumerator, and whether each namespace is inline (isInline).
+              initializer expression of each enumerator, whether each namespace is inline (isInline), whether each
+              parameter is an explicit object parameter (explicitObjectParameter), whether each function is declared
+              inline (inline), = default (explicitlyDefaulted), or = delete (explicitlyDeleted), the template
+              arguments of an explicit specialization of a function template, the requires-clause constraint of each
+              template and function as an expression child, and the template parameters it invents for an abbreviated
+              function template as implicit (isImplicit).
             justification: |
-              ClangAstParser shows class and enumeration declaration lines as declared and marks inline namespaces,
-              which needs these details of the declaration as written rather than as clang resolved them (the access
-              in effect, the computed enumerator value).
+              ClangAstParser shows class, enumeration, and function declarations as declared and marks inline
+              namespaces, which needs these details of the declaration as written rather than as clang resolved them
+              (the access in effect, the computed enumerator value, the invented template parameters).
             tests:
               - ClangAstParser_Parse_ClassKeysAndBases_ReturnsWrittenAccessVirtualAndPack
               - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
               - ClangAstParser_Parse_InlineNamespace_MarkedInline
+              - ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter
+              - ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten
+              - ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters
+              - ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments
+              - ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted
+              - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
           - id: Clang-AcceptsTargetSelection
             title: Clang shall parse headers for the target named by a --target argument, including that target's builtins.
             justification: |

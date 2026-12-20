@@ -96,6 +96,11 @@ typedef-named, a base to no written access, an enumeration to unscoped with no u
 initializer, and a namespace to not inline, and that supplied values (a protected virtual pack base, `0x10`, `union`,
 inline) are stored. Tested by `CppTypeDeclarationDetails_Defaults_AreUndeclared`.
 
+**Function head details default to undeclared**: Verifies that a function defaults to not `inline`, `constexpr`,
+`consteval`, defaulted, or a specialization, with no template arguments and no requires-clauses, a parameter to not an
+explicit object parameter, and a class, alias, and variable to no requires-clause, and that supplied values are
+stored. Tested by `CppFunction_HeadDetails_DefaultToUndeclared`.
+
 **CppField.IsDeprecated flag**: Verifies that a `CppField` constructed with `IsDeprecated = false`
 reports that value correctly from the `IsDeprecated` property. Tested by
 `CppField_Construction_SetsCoreProperties`.

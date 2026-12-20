@@ -201,7 +201,10 @@ constructs.
 - **Template parameters** — every class, function, alias, variable, and concept template shows its template
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
-  each named parameter's `@tparam` description
+  each named parameter's `@tparam` description. A requires-clause after the template parameters is shown on the
+  header line as written (`template <typename T> requires std::copyable<T>`), for function, class, alias, and
+  variable templates. An abbreviated function template (`void abbreviated(Numeric auto x)`) has no template header
+  and no *Template Parameters* rows for its `auto` parameters, as declared
 - **Classes, structs, and unions** — with base classes, template parameters, and `final` specifier. Every type page and
   single-file section shows the type's declaration line as declared, after the `#include` and the template header:
   the class key (`struct Point`, `union Value`), `final`, and the direct bases with the access and `virtual` written in
@@ -233,8 +236,16 @@ constructs.
   `operator size_type() const`). Every signature is shown as declared: default arguments as written, the
   C-style variadic `...`, parameter packs (`Args &&... args`), the qualifiers after the parameter list (`const`,
   `&&`, `noexcept`), `static`, `virtual`, `explicit` and `explicit(condition)` (C++20) as written on constructors and
-  conversion functions (an inherited constructor keeps the base constructor's), `override`, `final`, `= 0`, and
-  `= delete`. An `explicit` that a macro produces (`#define MY_EXPLICIT explicit`) is not shown. A function that
+  conversion functions (an inherited constructor keeps the base constructor's), `inline`, `constexpr`, and `consteval`
+  where they are written (a defaulted constructor that is only implicitly `constexpr` is not shown `constexpr`), the
+  `this` of a C++23 explicit object parameter (`auto && get(this Self &&self)`), a placeholder return type as declared
+  (`auto`, `decltype(auto)`, `const auto &`, and `auto operator<=>(const Widget &) const = default`, not the type the
+  compiler deduces), a trailing requires-clause (`void sink(T value) requires (sizeof(T) > 1)`), `override`, `final`,
+  `= 0`, `= delete`, and `= default`. An `explicit`, `constexpr`, or `consteval` that a macro produces
+  (`#define MY_EXPLICIT explicit`) is not shown. An explicit specialization of a function template is shown with
+  `template <>` and its template arguments after the name
+  (`constexpr const int & max_of<int>(const int &a, const int &b) noexcept`), on the page of the template's
+  overloads. A function that
   returns a function pointer, member-function pointer, or array reference has its name and parameters inside the
   return type's declarator (`void (*get_handler(int id))(int)`, `int (&row())[3]`), and its *Returns* section shows
   the return type (`void (*)(int)`); a function declared with a trailing return type is shown in that form

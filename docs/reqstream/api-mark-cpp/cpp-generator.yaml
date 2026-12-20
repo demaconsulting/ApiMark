@@ -354,6 +354,93 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-MarkInlineNamespaces
             tests:
               - CppGenerator_Generate_InlineNamespace_MarkedInline
+          - id: ApiMarkCpp-CppGenerator-RenderExplicitObjectParameters
+            title: >-
+              CppGenerator shall show a C++23 explicit object parameter with this, in the signatures and headings of
+              both output formats (auto && get(this Self &&self)).
+            justification: |
+              A member that deduces this was shown as a function taking an argument (auto && get(Self &&self)),
+              which reads as a different API.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseExplicitObjectParameters
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+              - ApiMarkCpp-CppEmitter-BuildParameterTypeLists
+            tests:
+              - CppGenerator_Generate_ExplicitObjectParameters_ShownInBothFormats
+          - id: ApiMarkCpp-CppGenerator-RenderRequiresClauses
+            title: >-
+              CppGenerator shall show, in both output formats, the requires-clause of each function, class, alias,
+              and variable template on its template header line, and the trailing requires-clause of each function
+              after its declarator, as written.
+            justification: |
+              Requires-clauses were dropped, so a constrained template read as accepting every type.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseRequiresClauses
+              - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_RequiresClauses_ShownAsWritten
+          - id: ApiMarkCpp-CppGenerator-OmitImplicitTemplateParameters
+            title: >-
+              CppGenerator shall show an abbreviated function template (void f(Numeric auto x)) without a template
+              header and Template Parameters rows for its auto parameters, in both output formats.
+            justification: |
+              The template parameters clang invents for the auto parameters produced an invalid template <auto x>
+              header and a Template Parameters row x:auto that the header never declares.
+            children:
+              - ApiMarkCpp-ClangAstParser-OmitImplicitTemplateParameters
+            tests:
+              - CppGenerator_Generate_AbbreviatedFunctionTemplate_NoInventedTemplateHeader
+          - id: ApiMarkCpp-CppGenerator-RenderFunctionTemplateSpecializations
+            title: >-
+              CppGenerator shall show an explicit specialization of a function template with template <> and its
+              template arguments after the name, in both output formats
+              (template <> constexpr const int & max_of<int>(const int &a, const int &b) noexcept).
+            justification: |
+              An explicit specialization was shown as an overload of the primary template, which reads as a
+              different API.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseFunctionTemplateSpecializations
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_FunctionTemplateSpecialization_ShowsTemplateArguments
+          - id: ApiMarkCpp-CppGenerator-RenderDefaultedFunctions
+            title: CppGenerator shall show = default after the declarator of each explicitly defaulted function, in both output formats.
+            justification: |
+              = delete was shown but = default was not (Widget() instead of Widget() = default), so a defaulted
+              member read as user-provided.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseDefaultedFunctions
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_DefaultedFunctions_ShowEqualsDefault
+          - id: ApiMarkCpp-CppGenerator-RenderDeclaredReturnTypes
+            title: >-
+              CppGenerator shall show a placeholder return type (auto, decltype(auto), const auto &, and the auto of a
+              defaulted operator<=>) as declared, not as deduced, in both output formats.
+            justification: |
+              The deduced type (int deduced(), int & dd(int &x), std::strong_ordering operator<=>(...)) is not what
+              the header declares and changes with the function body.
+            children:
+              - ApiMarkCpp-ClangAstParser-ReadDeclaredReturnTypes
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_DeducedReturnTypes_ShownAsDeclared
+          - id: ApiMarkCpp-CppGenerator-RenderFunctionSpecifiers
+            title: >-
+              CppGenerator shall show the inline, constexpr, and consteval specifiers of each function where they are
+              declared, after static or virtual and the explicit specifier, in both output formats, and not where
+              they are only implied.
+            justification: |
+              constexpr and consteval tell callers whether a function can be used in constant expressions or only
+              there (static consteval int ce() was shown as static int ce()); showing an implied constexpr (a
+              defaulted constructor) would claim more than the header declares.
+            children:
+              - ApiMarkCpp-ClangAstParser-ParseFunctionSpecifiers
+              - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
+            tests:
+              - CppGenerator_Generate_FunctionSpecifiers_ShownAsDeclared
+              - CppGenerator_Generate_FunctionTemplateSpecialization_ShowsTemplateArguments
           - id: ApiMarkCpp-CppGenerator-EmitIntraDocLinksInTableCells
             title: CppGenerator shall emit Markdown links in type and parameter type table cells when the referenced type is documented in the same library.
             justification: |

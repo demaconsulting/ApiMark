@@ -129,6 +129,65 @@ enum class Phase {
     Start,
 };
 
+/// @brief A record whose member functions are shown as declared.
+struct Defaults {
+    /// @brief Creates a default record; implicitly constexpr, but not declared so.
+    Defaults() = default;
+
+    /// @brief Moves a record.
+    Defaults(Defaults &&) noexcept = default;
+
+    /// @brief Copy assignment is not allowed.
+    Defaults &operator=(const Defaults &) = delete;
+
+    /// @brief Returns the answer; the return type is deduced.
+    /// @return The answer.
+    auto deduced() const { return 42; }
+
+    /// @brief Returns its argument; decltype(auto) keeps the reference.
+    /// @param x The argument.
+    /// @return The argument.
+    decltype(auto) forward(int &x) const { return (x); }
+
+    /// @brief Returns its argument as a constant reference.
+    /// @param x The argument.
+    /// @return The argument.
+    const auto &first(const int &x) const { return x; }
+
+    /// @brief Doubles a value at compile time.
+    /// @param v The value.
+    /// @return Twice the value.
+    static constexpr int twice(int v) { return 2 * v; }
+
+    /// @brief Counts the records.
+    /// @return The count.
+    inline int count() const;
+};
+
+/// @brief Returns the greater of two values.
+/// @tparam T The value type.
+/// @param a The first value.
+/// @param b The second value.
+/// @return The greater value.
+template <typename T>
+constexpr const T &max_of(const T &a, const T &b) noexcept { return a < b ? b : a; }
+
+/// @brief Returns the greater of two integers.
+/// @param a The first integer.
+/// @param b The second integer.
+/// @return The greater integer.
+template <>
+constexpr const int &max_of<int>(const int &a, const int &b) noexcept { return a < b ? b : a; }
+
+/// @brief Returns the answer; the return type is deduced.
+/// @return The answer.
+inline auto deduced() { return 42; }
+
+/// @brief Returns its argument; decltype(auto) keeps the reference.
+/// @param x The argument.
+/// @return The argument.
+inline decltype(auto) forward_ref(int &x) { return (x); }
+
 /// @brief The first version of the API.
 inline namespace v1 {
 

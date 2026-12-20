@@ -317,13 +317,15 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///       <item><c>static</c> or <c>virtual</c> leads (mutually exclusive; <c>static</c> wins; never on a constructor).</item>
     ///       <item>
     ///         <see cref="CppFunction.ExplicitSpecifier"/> (<c>explicit</c> or <c>explicit(expression)</c>, as written,
-    ///         on a constructor or conversion function) follows <c>static</c> or <c>virtual</c> and precedes the
-    ///         declarator, as in <c>virtual explicit operator int() const</c>.
+    ///         on a constructor or conversion function) follows <c>static</c> or <c>virtual</c>, then <c>inline</c>,
+    ///         then <c>constexpr</c> or <c>consteval</c>, all before the declarator, as in
+    ///         <c>virtual explicit operator int() const</c> or <c>static constexpr int cf(int a)</c>.
     ///       </item>
     ///       <item>
-    ///         The parameters, each written with <see cref="BuildParameterDeclarator"/> and its default argument as
-    ///         written, then <c>...</c> for a C-style variadic function, then <see cref="CppFunction.Qualifiers"/>
-    ///         (cv, ref, exception specification) follow the name.
+    ///         The name, then the template arguments of an explicit specialization (<c>max_of&lt;int&gt;</c>), then the
+    ///         parameters, each written with <see cref="BuildParameterDeclarator"/> (<c>this</c> before an explicit
+    ///         object parameter) and its default argument as written, then <c>...</c> for a C-style variadic function,
+    ///         then <see cref="CppFunction.Qualifiers"/> (cv, ref, exception specification).
     ///       </item>
     ///       <item>
     ///         A return type with a declarator group (a pointer or reference to a function or array, or a member
@@ -331,9 +333,12 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///         <c>void (*get(int id) const noexcept)(int)</c> or <c>int (&amp;row() &amp;&amp;)[3]</c>; any other
     ///         return type precedes them. A trailing-return declaration is written in the trailing form, as declared:
     ///         <c>auto get(int id) const -&gt; void (*)(int)</c>. Constructors and conversion functions have no
-    ///         return type.
+    ///         return type. A placeholder return type (<c>auto</c>, <c>decltype(auto)</c>) is shown as declared.
     ///       </item>
-    ///       <item><c>override</c>, <c>final</c>, <c>= 0</c>, and <c>= delete</c> follow the whole declarator.</item>
+    ///       <item>
+    ///         The trailing requires-clause (<c>requires (sizeof(T) &gt; 1)</c>), <c>override</c>, <c>final</c>, and
+    ///         <c>= 0</c>, <c>= delete</c>, or <c>= default</c> follow the whole declarator.
+    ///       </item>
     ///     </list>
     ///     Stateless and thread-safe.
     /// </remarks>
@@ -347,7 +352,38 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     <c>void (*get_handler(int id))(int)</c>, <c>Circle(double radius)</c> for a constructor, or
     ///     <c>explicit operator bool() const</c> for an explicit conversion function.
     /// </returns>
-    internal static string BuildMethodSignature(CppFunction fn, string? declaredName = null)
+    internal static string BuildMethodSignature(CppFunction fn, string? declaredName = null) =>
+        BuildSignaturePrefix(fn) + BuildFunctionDeclarator(fn, declaredName) + BuildSignatureSuffix(fn);
+
+    /// <summary>
+    ///     Builds the decl-specifiers a signature starts with, each followed by a space: <c>static</c> or
+    ///     <c>virtual</c>, the explicit specifier, <c>inline</c>, then <c>constexpr</c> or <c>consteval</c>.
+    /// </summary>
+    /// <param name="fn">The function.</param>
+    /// <returns>The specifiers, such as <c>static constexpr </c>, or an empty string when there are none.</returns>
+    private static string BuildSignaturePrefix(CppFunction fn)
+    {
+        // Constructors have no storage qualifier; static and virtual are mutually exclusive, and static wins
+        string?[] specifiers =
+        [
+            fn.IsStatic && !fn.IsConstructor ? "static" : null,
+            fn.IsVirtual && !fn.IsStatic && !fn.IsConstructor ? "virtual" : null,
+            fn.ExplicitSpecifier.Length > 0 ? fn.ExplicitSpecifier : null,
+            fn.IsInline ? "inline" : null,
+            fn.IsConstexpr && !fn.IsConsteval ? "constexpr" : null,
+            fn.IsConsteval ? "consteval" : null,
+        ];
+        return string.Concat(specifiers.OfType<string>().Select(specifier => specifier + " "));
+    }
+
+    /// <summary>
+    ///     Builds the declarator of a signature with its return type: the name, the template arguments of an explicit
+    ///     specialization, the parameters, and the qualifiers, placed relative to the return type.
+    /// </summary>
+    /// <param name="fn">The function.</param>
+    /// <param name="declaredName">The name to declare, or <see langword="null"/> to use <see cref="CppFunction.Name"/>.</param>
+    /// <returns>The return type and declarator, such as <c>void (*get(int id))(int)</c>.</returns>
+    private static string BuildFunctionDeclarator(CppFunction fn, string? declaredName)
     {
         // The parameter list: each declarator with its default argument, then "..." for a variadic function
         var paramParts = fn.Parameters
@@ -361,75 +397,47 @@ internal sealed partial class CppEmitter : IApiEmitter
         }
 
         // The name, parameters, and qualifiers form the function declarator the return type wraps
-        var core = $"{declaredName ?? fn.Name}({string.Join(", ", paramParts)})";
+        var core = $"{declaredName ?? fn.Name}{fn.TemplateArguments}({string.Join(", ", paramParts)})";
         if (fn.Qualifiers.Length > 0)
         {
             core = $"{core} {fn.Qualifiers}";
-        }
-
-        var sb = new System.Text.StringBuilder();
-
-        // Constructors have no return type or storage qualifier prefix; static and virtual are
-        // mutually exclusive, and static takes priority
-        if (!fn.IsConstructor)
-        {
-            if (fn.IsStatic)
-            {
-                sb.Append("static ");
-            }
-            else if (fn.IsVirtual)
-            {
-                sb.Append("virtual ");
-            }
-        }
-
-        // The explicit specifier is a decl-specifier: after static or virtual, before the declarator
-        if (fn.ExplicitSpecifier.Length > 0)
-        {
-            sb.Append(fn.ExplicitSpecifier).Append(' ');
         }
 
         // Place the function declarator relative to the return type
         var returnTypeName = SimplifyTypeName(fn.ReturnTypeName);
         if (fn.IsConstructor || fn.IsConversion)
         {
-            sb.Append(core);
-        }
-        else if (fn.HasTrailingReturn)
-        {
-            sb.Append("auto ").Append(core).Append(" -> ").Append(returnTypeName);
-        }
-        else if (FindDeclaratorGroupEnd(returnTypeName) >= 0)
-        {
-            sb.Append(BuildDeclarator(returnTypeName, core));
-        }
-        else
-        {
-            sb.Append(returnTypeName).Append(' ').Append(core);
+            return core;
         }
 
-        // The override and final specifiers, then the pure or deleted specifier, follow the whole declarator
-        if (fn.IsOverride)
+        if (fn.HasTrailingReturn)
         {
-            sb.Append(" override");
+            return $"auto {core} -> {returnTypeName}";
         }
 
-        if (fn.IsFinal)
-        {
-            sb.Append(" final");
-        }
+        return FindDeclaratorGroupEnd(returnTypeName) >= 0
+            ? BuildDeclarator(returnTypeName, core)
+            : $"{returnTypeName} {core}";
+    }
 
-        if (fn.IsPure)
-        {
-            sb.Append(" = 0");
-        }
-
-        if (fn.IsDeleted)
-        {
-            sb.Append(" = delete");
-        }
-
-        return sb.ToString();
+    /// <summary>
+    ///     Builds what follows the whole declarator of a signature, each part after a space: the trailing
+    ///     requires-clause, <c>override</c>, <c>final</c>, then <c>= 0</c>, <c>= delete</c>, or <c>= default</c>.
+    /// </summary>
+    /// <param name="fn">The function.</param>
+    /// <returns>The suffix, such as <c> requires (sizeof(T) &gt; 1)</c> or <c> override = 0</c>, or an empty string.</returns>
+    private static string BuildSignatureSuffix(CppFunction fn)
+    {
+        string?[] parts =
+        [
+            fn.TrailingRequiresClause == null ? null : $"requires {fn.TrailingRequiresClause}",
+            fn.IsOverride ? "override" : null,
+            fn.IsFinal ? "final" : null,
+            fn.IsPure ? "= 0" : null,
+            fn.IsDeleted ? "= delete" : null,
+            fn.IsDefaulted ? "= default" : null,
+        ];
+        return string.Concat(parts.OfType<string>().Select(part => " " + part));
     }
 
     /// <summary>
@@ -447,12 +455,14 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     function, or <see langword="null"/> to use <see cref="CppFunction.Name"/>.
     /// </param>
     /// <returns>
-    ///     A declaration such as <c>template &lt;typename T&gt;\nT as() const</c>, or <see cref="BuildMethodSignature"/>
-    ///     alone for a function that is not a template.
+    ///     A declaration such as <c>template &lt;typename T&gt;\nT as() const</c>,
+    ///     <c>template &lt;typename T&gt; requires std::copyable&lt;T&gt;\nT copy(const T &amp;v)</c>,
+    ///     <c>template &lt;&gt;\nconst int &amp;max_of&lt;int&gt;(...)</c> for an explicit specialization, or
+    ///     <see cref="BuildMethodSignature"/> alone for a function that is not a template.
     /// </returns>
     internal static string BuildFunctionDeclaration(CppFunction fn, string? declaredName = null)
     {
-        var templateHeader = BuildTemplateHeader(fn.TemplateParams, isSpecialization: false);
+        var templateHeader = BuildTemplateHeader(fn.TemplateParams, fn.IsSpecialization, fn.RequiresClause);
         var signature = BuildMethodSignature(fn, declaredName);
         return templateHeader.Length > 0 ? $"{templateHeader}\n{signature}" : signature;
     }
@@ -464,13 +474,14 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <remarks>
     ///     Shared by every heading and overload link of both output formats so they list the same types; a C-style
     ///     variadic function ends the list with <c>...</c>, so <c>log(const char *)</c> and
-    ///     <c>log(const char *, ...)</c> stay distinguishable. Stateless and thread-safe.
+    ///     <c>log(const char *, ...)</c> stay distinguishable, and an explicit object parameter keeps its <c>this</c>
+    ///     (<c>get(this Self &amp;&amp;)</c>), so it is not read as an argument. Stateless and thread-safe.
     /// </remarks>
     /// <param name="fn">The function whose parameter types to list.</param>
     /// <returns>The simplified parameter types separated by <c>", "</c>; empty for a function without parameters.</returns>
     internal static string BuildParameterTypeList(CppFunction fn)
     {
-        var types = fn.Parameters.Select(p => SimplifyTypeName(p.TypeName));
+        var types = fn.Parameters.Select(p => p.IsExplicitObject ? $"this {SimplifyTypeName(p.TypeName)}" : SimplifyTypeName(p.TypeName));
         return string.Join(", ", fn.IsVariadic ? types.Append("...") : types);
     }
 
@@ -737,7 +748,7 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     for an explicit specialization, or an empty string for non-template classes.
     /// </returns>
     internal static string BuildTemplateDeclaration(CppClass cls) =>
-        BuildTemplateHeader(cls.TemplateParams, cls.IsSpecialization);
+        BuildTemplateHeader(cls.TemplateParams, cls.IsSpecialization, cls.RequiresClause);
 
     /// <summary>
     ///     Builds the declaration of a C++20 concept for display in a signature block: the
@@ -762,15 +773,17 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <remarks>
     ///     Shared by every templated declaration (classes, functions, aliases, and variables) so each
     ///     shows its template header the same way. An explicit specialization has no parameters and
-    ///     shows <c>template &lt;&gt;</c>.
+    ///     shows <c>template &lt;&gt;</c>. A requires-clause after the template parameters is written on the
+    ///     header line, as <c>template &lt;typename T&gt; requires std::copyable&lt;T&gt;</c>.
     /// </remarks>
     /// <param name="templateParams">The template parameters, in declaration order.</param>
     /// <param name="isSpecialization">Whether the declaration is an explicit or partial specialization.</param>
+    /// <param name="requiresClause">The constraint of the requires-clause, or <see langword="null"/> when there is none.</param>
     /// <returns>
     ///     A header such as <c>template &lt;typename T&gt;</c>, <c>template &lt;&gt;</c> for an explicit
     ///     specialization, or an empty string for a declaration that is not a template.
     /// </returns>
-    internal static string BuildTemplateHeader(IReadOnlyList<CppTemplateParam> templateParams, bool isSpecialization)
+    internal static string BuildTemplateHeader(IReadOnlyList<CppTemplateParam> templateParams, bool isSpecialization, string? requiresClause = null)
     {
         if (templateParams.Count == 0)
         {
@@ -778,7 +791,8 @@ internal sealed partial class CppEmitter : IApiEmitter
         }
 
         // Each parameter is shown as declared; one without a recorded declaration shows typename
-        return $"template <{string.Join(", ", templateParams.Select(tp => tp.Declaration ?? $"typename {tp.Name}".TrimEnd()))}>";
+        var header = $"template <{string.Join(", ", templateParams.Select(tp => tp.Declaration ?? $"typename {tp.Name}".TrimEnd()))}>";
+        return requiresClause == null ? header : $"{header} requires {requiresClause}";
     }
 
     /// <summary>
@@ -793,7 +807,7 @@ internal sealed partial class CppEmitter : IApiEmitter
     /// <returns>A declaration such as <c>template &lt;typename T&gt;\nusing vec_t = std::vector&lt;T&gt;</c>, without a trailing semicolon.</returns>
     internal static string BuildTypeAliasDeclaration(CppTypeAlias alias)
     {
-        var templateHeader = BuildTemplateHeader(alias.TemplateParams, isSpecialization: false);
+        var templateHeader = BuildTemplateHeader(alias.TemplateParams, isSpecialization: false, alias.RequiresClause);
         var declaration = $"using {alias.Name} = {SimplifyTypeName(alias.UnderlyingTypeName)}";
         return templateHeader.Length > 0 ? $"{templateHeader}\n{declaration}" : declaration;
     }
@@ -814,7 +828,7 @@ internal sealed partial class CppEmitter : IApiEmitter
     internal static string BuildVariableDeclaration(CppVariable variable)
     {
         var sb = new System.Text.StringBuilder();
-        var templateHeader = BuildTemplateHeader(variable.TemplateParams, variable.IsSpecialization);
+        var templateHeader = BuildTemplateHeader(variable.TemplateParams, variable.IsSpecialization, variable.RequiresClause);
         if (templateHeader.Length > 0)
         {
             sb.Append(templateHeader).Append('\n');
@@ -886,11 +900,21 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     type alone, which is already valid as written. A parameter pack keeps clang's spelling with the
     ///     ellipsis before the name (<c>Args &amp;&amp;... args</c>), except that a pack whose type has a declarator
     ///     group takes the ellipsis inside the group, where C++ requires it (clang's <c>Ts (*)(int)...</c> declares
-    ///     <c>Ts (*...callbacks)(int)</c>).
+    ///     <c>Ts (*...callbacks)(int)</c>). An explicit object parameter starts with <c>this</c>
+    ///     (<c>this Self &amp;&amp;self</c>).
     /// </remarks>
     /// <param name="parameter">The parameter to produce a declarator for.</param>
     /// <returns>The declarator, such as <c>int count</c> or <c>void (*cb)(int)</c>, or the type when unnamed.</returns>
     internal static string BuildParameterDeclarator(CppParameter parameter)
+    {
+        var declarator = BuildParameterDeclaratorCore(parameter);
+        return parameter.IsExplicitObject ? $"this {declarator}" : declarator;
+    }
+
+    /// <summary>Builds the declarator of a function parameter without the <c>this</c> of an explicit object parameter.</summary>
+    /// <param name="parameter">The parameter.</param>
+    /// <returns>The declarator, or the type when unnamed.</returns>
+    private static string BuildParameterDeclaratorCore(CppParameter parameter)
     {
         var typeName = SimplifyTypeName(parameter.TypeName);
 

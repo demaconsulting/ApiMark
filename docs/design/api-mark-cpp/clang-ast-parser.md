@@ -402,7 +402,8 @@ to a member function a macro declares together with a hidden helper (for example
   (`Selector<Box<N<2>>`) reads like nested template-ids and does not close. So the closing `>` is accepted only when
   the text after it, past whitespace and comments, continues the declaration (`ContinuesSpecializationDeclaration`): a
   class head goes on only with `final`, a base clause (`:` but not `::`), `{`, or `;` (attributes go before the name),
-  and a variable with `=`, `{`, `(`, `[`, `;`, `__attribute__`, or `alignas`. A list closed too early is followed by
+  a variable with `=`, `{`, `(`, `[`, `;`, `__attribute__`, or `alignas`, and a function (an explicit specialization of
+  a function template, `GetSpecializationKind`) only with its parameter list `(`. A list closed too early is followed by
   the rest of the arguments (`>`, `,`, or `::`), so it, like a list that does not close, is not read and falls back as
   described below: `Selector<Box < int > >` is named `Selector<ns::Box<int>>`, and the partial specialization
   `Selector<Box < T * > >` is named `Selector<ns::Box<T *>>` (clang 18 drops the namespace of a partial
@@ -429,8 +430,8 @@ to a member function a macro declares together with a hidden helper (for example
   marks `isNested`; the author wrote it for `b`, so a block whose children include an `isNested` namespace
   (`HasNestedNamespaceDefinition`) does not take it. The streaming pruner keeps the `inner` of every namespace, so its
   `FullComment` is in the pruned document.
-- **WalkClassTemplate** — collects template parameters before delegating the
-  primary `CXXRecordDecl`.
+- **WalkClassTemplate** — collects template parameters and the requires-clause (`ReadLeadingRequiresClause`) before
+  building the primary `CXXRecordDecl` (`BuildClass`), which takes the clause as `CppClass.RequiresClause`.
 
 #### Declaration parsers
 
@@ -455,7 +456,8 @@ to a member function a macro declares together with a hidden helper (for example
   `ClassTemplatePartialSpecializationDecl` child of a class body is built by `BuildClassSpecialization` and added to the
   nested classes when the access is public; implicit instantiations appear only inside the `ClassTemplateDecl`.
 - **ParseMemberFunctionTemplate** — a `FunctionTemplateDecl` in a class body is a member function template,
-  constructor template, or conversion template. Its template parameters come from `CollectTemplateParams`, and the
+  constructor template, or conversion template. Its template parameters come from `CollectTemplateParams`, its
+  requires-clause from `ReadLeadingRequiresClause`, and the
   templated member is the **first** `CXXMethodDecl`, `CXXConstructorDecl`, or `CXXConversionDecl` child, built by
   `ParseMethod` with the current access; the instantiations clang lists after it are skipped. clang 22 marks them
   with `TemplateInstantiationPattern`, but clang 18 and Apple clang do not, so the position decides, as in
@@ -523,11 +525,14 @@ to a member function a macro declares together with a hidden helper (for example
   the `Sections` of every field flattened out of it as a `CppDocSection` labeled `Anonymous union` or
   `Anonymous struct` (from `tagUsed`); a field without a comment gets one with only that section, so its summary,
   which documentation coverage checks, stays missing.
-- **HandleClassTemplate** — parses public nested class templates.
+- **HandleClassTemplate** — parses public nested class templates, with their requires-clause, like `WalkClassTemplate`.
 - **HandleTypeAliasInClass / HandleTypeAliasTemplateInClass** — parse public class-scoped aliases and alias
   templates through `BuildTypeAlias` / `BuildTypeAliasTemplate`.
-- **ParseFreeFunction** — unwraps `FunctionTemplateDecl` when needed and builds
-  namespace-level `CppFunction` records.
+- **ParseFreeFunction** — unwraps `FunctionTemplateDecl` when needed (`ParseFreeFunctionTemplate`, which passes the
+  template's parameters and requires-clause as a `TemplateHead`) and builds namespace-level `CppFunction` records; the
+  declaration parts clang normalizes are applied by `ApplyDeclarationAsWritten`, and a `FunctionDecl` that is not in a
+  template is checked for an explicit specialization (`ApplyExplicitSpecialization`, both in the source text readers
+  below).
 - **AddOrMerge** — adds a namespace-scope function, variable, enum, or type alias to its
   namespace builder and records its position in `_entityIndex`, or, when the entity already has an
   entry, replaces that entry with the result of the kind's merge method. **Design decision**: one
@@ -555,8 +560,8 @@ to a member function a macro declares together with a hidden helper (for example
 #### Source text readers (`ClangAstParser.SourceText.cs`)
 
 Readers that recover parts of a declaration as written from the source ranges clang reports, where the JSON holds only
-a normalized or computed form. The offsets are the same in clang 18 and 22; the computed values are not, so the text is
-preferred and the AST value is only the fallback (header unreadable, text from a macro).
+a normalized, computed, or implied form. The offsets are the same in clang 18 and 22; the computed values are not, so
+the text is preferred and the AST value is only the fallback (header unreadable, text from a macro).
 
 - **ReadEnumeratorInitializer** — the initializer of an `EnumConstantDecl` is its one child that is not the doc comment
   or an attribute (`IsInitializerExpression`), whatever its kind: clang 22 wraps it in a `ConstantExpr` holding the
@@ -572,6 +577,44 @@ preferred and the AST value is only the fallback (header unreadable, text from a
   type (whitespace runs collapsed), and a `{` or `;` right after the name means none is written (`null`). When the
   header cannot be read there, or the text holds a comment or preprocessor line, the reported type is used. `null`
   when clang reports no fixed underlying type.
+- **ApplyDeclarationAsWritten** — applied to every function `ParseMethod` and `ParseFreeFunction` build: `IsInline`
+  from the JSON `inline` property (`isInlineSpecified()`, true only for a written `inline`, also one a macro produces);
+  `IsConstexpr` and `IsConsteval` from the declaration head (`ReadFunctionHead`), because clang's `constexpr`
+  (`isConstexpr()`) is also true for a defaulted member that is only implicitly constexpr (`Widget() = default`,
+  defaulted `operator<=>`) and its `immediate` also marks a `constexpr` function that escalates to an immediate one;
+  `IsDefaulted` when `explicitlyDefaulted` is present (`"default"`, or `"deleted"` for a written `= default` that is
+  implicitly deleted) and `explicitlyDeleted` is not; `TrailingRequiresClause` (`ReadTrailingRequiresClause`); and the
+  placeholder return type of the head in place of clang's deduced type (`int ()` for `auto deduced()`), except for a
+  constructor, a conversion function, or a trailing-return declaration. **Design decision**: a specifier is shown only
+  where it is written, so a header that cannot be read, or a specifier a macro produces, shows none (as for
+  `explicit`), rather than one clang implies.
+- **ApplyExplicitSpecialization** — a namespace-scope `FunctionDecl` with `TemplateArgument` children is an explicit
+  specialization of a function template (its `range.begin` is the `template` of `template <>`; clang 22 also lists it,
+  without a range, inside the primary `FunctionTemplateDecl`, whose first `FunctionDecl` alone is parsed): it is marked
+  `IsSpecialization`, and its `TemplateArguments` are the list written after the name (`ReadTemplateArgumentText`, with
+  `(` as the follower), else clang's arguments (`BuildTemplateArgumentFallback`), else `null` when no `<` follows the
+  name (the arguments are deduced).
+- **ReadFunctionHead / TokenizeDeclarationHead** — the head of a function declaration is the text from `range.begin`
+  to `loc` (the name, or the `operator` keyword). It is tokenized (identifiers, literals, `::`, `&&`, `->`, single
+  punctuation, each with its parenthesis depth; whitespace and comments dropped) without the parts that are never
+  decl-specifiers or the type: a standard attribute (`[[...]]`), the keyword and argument list of `__attribute__`,
+  `__declspec`, and `alignas`, the condition of `explicit(...)`, and a leading template header (`template <>` of an
+  explicit specialization). clang 22 starts the range at a leading `[[attribute]]` and clang 18 after it, so dropping
+  attributes makes both versions read the same tokens. When `range.begin` is in a macro it is the macro use, whose name
+  and argument list are dropped (`API_EXPORT auto f()`). The decl-specifier keywords outside any group are the
+  specifiers; the remaining tokens are a placeholder return type when `FormatPlaceholderType` accepts them: they hold
+  `auto` or `decltype(auto)` (`MergeDecltypeAuto`), and no other group, literal, `->`, or trailing `::` (a qualified
+  name), so a declarator group (`auto (*f())(int)`) keeps clang's type. The tokens are joined the way clang spells a
+  type (`NeedsSpaceBetween`): `const auto &`, `auto &&`, `decltype(auto)`, `std::integral auto`. A name in a macro or
+  a header that cannot be read gives no head.
+- **ReadLeadingRequiresClause / ReadTrailingRequiresClause / ReadRequiresConstraint** — clang reports a
+  requires-clause as an expression child of the template node (after its template parameters) or of the function node
+  (between the parameters and the body), whose range covers the constraint but not the `requires` keyword, the same in
+  clang 18 and 22. The candidates are the children that are not declarations, statements, attributes, comments,
+  template arguments, or constructor initializers (`IsConstraintCandidate`); the first whose text the `requires` keyword
+  precedes in the header (`IsPrecededByKeyword`) is the constraint. Its text runs over the range, through the
+  arguments of a function-like macro at the end, and a constraint over several lines is joined to one line unless that
+  would change its meaning (`CanJoinDefaultArgumentLines`), which gives `/* ... */`.
 - **ParseTypeAlias / ParseTypeAliasTemplate** — build namespace-level `CppTypeAlias` records from
   `TypeAliasDecl`, `TypedefDecl` (a `typedef` declares the same thing as a `using` alias, so both
   share one record), and `TypeAliasTemplateDecl` nodes, through the shared builders:
@@ -579,7 +622,7 @@ preferred and the AST value is only the fallback (header unreadable, text from a
     own, else the enclosing template's, else the use-site comment). Implicit nodes are skipped, so
     clang's builtin typedefs (`__int128_t`, `__builtin_va_list`, …) never appear; they also have
     reserved names and no file.
-  - **BuildTypeAliasTemplate** — collects the template parameters, then builds the first inner
+  - **BuildTypeAliasTemplate** — collects the template parameters and the requires-clause, then builds the first inner
     `TypeAliasDecl` with them.
 - **ParseVariable** — builds namespace-level `CppVariable` records from `VarDecl` nodes:
   the type from `type.qualType` (which already holds the implied `const` of a `constexpr`
@@ -589,9 +632,9 @@ preferred and the AST value is only the fallback (header unreadable, text from a
   `ExtractVariableLiteralValue`. A `VarDecl` with `parentDeclContextId` is the out-of-line definition
   of a static data member (`inline int Host::count = 0;`), which is already a field of its
   class, so it is skipped, as are implicit and reserved-name variables.
-- **ParseVariableTemplate** — collects the parameters of a `VarTemplateDecl` and passes its
-  first `VarDecl` to `ParseVariable`; later children are references to the specializations and instantiations,
-  which are walked at namespace scope (`ParseVariableSpecialization`).
+- **ParseVariableTemplate** — collects the parameters and the requires-clause of a `VarTemplateDecl` and builds its
+  first `VarDecl` with `BuildVariable` (merged like `ParseVariable`); later children are references to the
+  specializations and instantiations, which are walked at namespace scope (`ParseVariableSpecialization`).
 - **CollectTemplateParams / TryParseTemplateParam** — read the `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
   `TemplateTemplateParmDecl` children of a template declaration as `CppTemplateParam` records, in declaration order, for
   class templates (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which
@@ -601,7 +644,10 @@ preferred and the AST value is only the fallback (header unreadable, text from a
   begin through the end token, whitespace runs collapsed), which covers the parameter exactly as written, default
   included (`typename... Ts`, `unsigned long N = 4`, `Integral I = int`, `template <typename> class C = Box`). When an
   endpoint is in a macro or another file, a declaration is rebuilt without the default (`tagUsed` or the type, `...` for
-  a pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name.
+  a pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name. A parameter marked
+  `isImplicit` is skipped: clang invents one (`x:auto`) for each `auto` parameter of an abbreviated function template
+  (`void f(Numeric auto x)`), which has no template header, so it would otherwise show `template <auto x>` and a
+  Template Parameters row `x:auto` (the same in clang 18 and 22).
 - **ParseConcept** — builds namespace-level `CppConcept` records for C++20
   `ConceptDecl` nodes (concepts may only be declared at namespace scope): template
   parameter names from `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
@@ -639,7 +685,8 @@ preferred and the AST value is only the fallback (header unreadable, text from a
   `IsFinal` from `OverrideAttr` and `FinalAttr` children through `ProcessFunctionBodyChild`, which collects the
   parameters, doc comment, deprecation, and these specifiers into a per-declaration `FunctionBodyState`.
   For a constructor or conversion function, `ExplicitSpecifier` comes from `ReadExplicitSpecifier`, and a conversion
-  is named by `GetConversionName` (both below).
+  is named by `GetConversionName` (both below). The specifiers, `= default`, the trailing requires-clause, and a
+  placeholder return type are applied by `ApplyDeclarationAsWritten`.
   Destructors and implicit members are skipped, and so are special members a macro generates
   (`IsMacroGeneratedSpecialMember`).
 - **ReadExplicitSpecifier / FindExplicitKeyword** — clang's JSON AST has no explicit-specifier field on a
@@ -734,7 +781,9 @@ preferred and the AST value is only the fallback (header unreadable, text from a
   misrepresenting non-ASCII code points). Returns `null` when the `value` property
   is absent or not a JSON number.
 - **ParseParameter / ReadDefaultArgumentText** — `ParseParameter` builds a `CppParameter` from a `ParmVarDecl`
-  (name and `type.qualType`). A parameter with `init` has a default argument, its first `inner` child, which is
+  (name and `type.qualType`, and `IsExplicitObject` from `explicitObjectParameter`, which clang 18 and 22 set for a
+  C++23 parameter declared with `this`, also inside a member function template). A parameter with `init` has a
+  default argument, its first `inner` child, which is
   shown as written in the header: `ReadDefaultArgumentText` slices the header bytes between the expression's
   `range.begin` and `range.end` (`TryGetEndpoint`, so a macro token is located by its expansion location and an
   endpoint in another file is rejected), extending an end inside a macro through its argument list

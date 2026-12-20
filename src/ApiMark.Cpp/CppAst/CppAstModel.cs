@@ -178,7 +178,15 @@ public record CppEnumValue(string Name, CppDocComment? Doc)
 ///     <c>"/* ... */"</c> when the default is longer than 64 characters or cannot be represented; or
 ///     <see langword="null"/> when no default is declared. A parameter with a default is never shown as required.
 /// </param>
-public record CppParameter(string Name, string TypeName, string? DefaultValue = null);
+public record CppParameter(string Name, string TypeName, string? DefaultValue = null)
+{
+    /// <summary>
+    ///     Gets a value indicating whether the parameter is a C++23 explicit object parameter, declared with
+    ///     <c>this</c> (<c>auto &amp;&amp;get(this Self &amp;&amp;self)</c>), which binds the object the member is called on
+    ///     rather than an argument.
+    /// </summary>
+    public bool IsExplicitObject { get; init; }
+}
 
 /// <summary>Represents a field (data member) of a C++ class or struct.</summary>
 /// <param name="Name">The field name.</param>
@@ -227,6 +235,8 @@ public record CppField(
 ///     <c>"const char *"</c>, <c>"void (*)(int)"</c> for a function returning a function pointer, or
 ///     <c>"int (&amp;)[3]"</c> for one returning a reference to an array. For a declaration with a trailing
 ///     return type (see <see cref="HasTrailingReturn"/>) it is the declared trailing type, not <c>auto</c>.
+///     For a declared placeholder return type it is the placeholder as written (<c>"auto"</c>,
+///     <c>"decltype(auto)"</c>, <c>"const auto &amp;"</c>), not the type clang deduced from the body.
 ///     For constructors this is always <c>"void"</c>; for a conversion function it is the conversion type.
 /// </param>
 /// <param name="Parameters">Ordered list of declared parameters (excludes the implicit variadic <c>...</c>).</param>
@@ -316,6 +326,56 @@ public record CppFunction(
     ///     macro produces is not seen and leaves this empty.
     /// </remarks>
     public string ExplicitSpecifier { get; init; } = string.Empty;
+
+    /// <summary>Gets a value indicating whether the function is declared with the <c>inline</c> specifier.</summary>
+    /// <remarks>A function defined in its class body is implicitly inline, but only a written <c>inline</c> counts.</remarks>
+    public bool IsInline { get; init; }
+
+    /// <summary>Gets a value indicating whether the function is declared with the <c>constexpr</c> specifier.</summary>
+    /// <remarks>
+    ///     Only a written <c>constexpr</c> counts: a defaulted special member or comparison that is implicitly
+    ///     <c>constexpr</c> (<c>Widget() = default;</c>) is not marked. A <c>constexpr</c> that a macro produces is not
+    ///     seen.
+    /// </remarks>
+    public bool IsConstexpr { get; init; }
+
+    /// <summary>Gets a value indicating whether the function is declared with the C++20 <c>consteval</c> specifier.</summary>
+    /// <remarks>
+    ///     Only a written <c>consteval</c> counts, not a <c>constexpr</c> function template that becomes an immediate
+    ///     function because it calls one.
+    /// </remarks>
+    public bool IsConsteval { get; init; }
+
+    /// <summary>Gets a value indicating whether the function is explicitly defaulted (declared <c>= default</c>).</summary>
+    public bool IsDefaulted { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether the function is an explicit specialization of a function template
+    ///     (<c>template &lt;&gt; const int &amp;max_of&lt;int&gt;(const int &amp;a, const int &amp;b)</c>), so its
+    ///     template header is <c>template &lt;&gt;</c>.
+    /// </summary>
+    public bool IsSpecialization { get; init; }
+
+    /// <summary>
+    ///     Gets the template argument list written after the name of an explicit specialization, with whitespace runs
+    ///     collapsed (<c>&lt;int&gt;</c>), clang's arguments when the text cannot be read, or <see langword="null"/> when
+    ///     none is written (the arguments are deduced) or the function is not a specialization.
+    /// </summary>
+    public string? TemplateArguments { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of a function template, as written
+    ///     on one line (<c>std::copyable&lt;T&gt;</c> for <c>template &lt;typename T&gt; requires std::copyable&lt;T&gt;</c>),
+    ///     or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the trailing requires-clause after the declarator, as written on one line
+    ///     (<c>(sizeof(T) &gt; 1)</c> for <c>void sink(T) requires (sizeof(T) &gt; 1)</c>), or <see langword="null"/>
+    ///     when there is none.
+    /// </summary>
+    public string? TrailingRequiresClause { get; init; }
 }
 
 /// <summary>Represents a C++ class or struct declaration.</summary>
@@ -394,6 +454,12 @@ public record CppClass(
     ///     declaration line shows the typedef form.
     /// </summary>
     public bool IsTypedefNamed { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of a class template, as written on
+    ///     one line (<c>std::copyable&lt;T&gt;</c>), or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
 }
 
 /// <summary>
@@ -479,6 +545,12 @@ public record CppTypeAlias(
 {
     /// <summary>Gets the template parameters of an alias template; empty for a plain alias or <c>typedef</c>.</summary>
     public IReadOnlyList<CppTemplateParam> TemplateParams { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of an alias template, as written on
+    ///     one line, or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
 }
 
 /// <summary>Represents a C++20 <c>concept</c> declaration in a C++ namespace.</summary>
@@ -554,6 +626,12 @@ public record CppVariable(
     ///     <see cref="TemplateParams"/> holds a partial specialization's own parameters.
     /// </summary>
     public bool IsSpecialization { get; init; }
+
+    /// <summary>
+    ///     Gets the constraint of the requires-clause after the template header of a variable template, as written on
+    ///     one line, or <see langword="null"/> when there is none.
+    /// </summary>
+    public string? RequiresClause { get; init; }
 }
 
 /// <summary>

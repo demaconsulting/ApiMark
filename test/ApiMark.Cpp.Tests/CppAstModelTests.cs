@@ -322,6 +322,51 @@ public class CppAstModelTests
         Assert.Equal("explicit(true)", declared.ExplicitSpecifier);
     }
 
+    /// <summary>
+    ///     Validates that the declaration-head details of a function (specifiers, <c>= default</c>, explicit
+    ///     specialization, requires-clauses), of a parameter (explicit object parameter), and the requires-clauses of
+    ///     class, alias, and variable templates default to undeclared, and that each can be set.
+    /// </summary>
+    [Fact]
+    public void CppFunction_HeadDetails_DefaultToUndeclared()
+    {
+        // Arrange / Act
+        var fn = new CppFunction("get", "int", [], CppAccessibility.Public, false, false, false, false, false, false, null, null);
+        var declared = fn with
+        {
+            IsInline = true,
+            IsConstexpr = true,
+            IsConsteval = true,
+            IsDefaulted = true,
+            IsSpecialization = true,
+            TemplateArguments = "<int>",
+            RequiresClause = "Sized<T>",
+            TrailingRequiresClause = "(sizeof(T) > 1)",
+        };
+        var parameter = new CppParameter("self", "Self &&");
+        var cls = new CppClass("Box", [], [], [], [], [], [], false, false, null, null);
+        var alias = new CppTypeAlias("BoxOf", "Box<T>", false, null, null);
+        var variable = new CppVariable("v", "const bool", [], true, false, null, "true", false, null, null);
+
+        // Assert: the defaults
+        Assert.False(fn.IsInline || fn.IsConstexpr || fn.IsConsteval || fn.IsDefaulted || fn.IsSpecialization);
+        Assert.Null(fn.TemplateArguments);
+        Assert.Null(fn.RequiresClause);
+        Assert.Null(fn.TrailingRequiresClause);
+        Assert.False(parameter.IsExplicitObject);
+        Assert.Null(cls.RequiresClause);
+        Assert.Null(alias.RequiresClause);
+        Assert.Null(variable.RequiresClause);
+
+        // Assert: the set values
+        Assert.True(declared.IsInline && declared.IsConstexpr && declared.IsConsteval && declared.IsDefaulted && declared.IsSpecialization);
+        Assert.Equal("<int>", declared.TemplateArguments);
+        Assert.Equal("Sized<T>", declared.RequiresClause);
+        Assert.Equal("(sizeof(T) > 1)", declared.TrailingRequiresClause);
+        Assert.True((parameter with { IsExplicitObject = true }).IsExplicitObject);
+        Assert.Equal("Sized<T>", (cls with { RequiresClause = "Sized<T>" }).RequiresClause);
+    }
+
     /// <summary>Validates that <see cref="CppClass"/> stores core properties correctly.</summary>
     [Fact]
     public void CppClass_Construction_SetsCoreProperties()

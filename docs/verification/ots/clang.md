@@ -36,6 +36,19 @@ enumeration, an enumerator initializer whose range covers it exactly (whether cl
 `ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers`, and
 `ClangAstParser_Parse_InlineNamespace_MarkedInline`.
 
+**Function declaration details are reported**: Verifies that clang marks explicit object parameters, reports
+`= default` and `= delete` as written, reports a requires-clause as an expression child whose range covers the
+constraint, marks the template parameters of an abbreviated function template implicit, lists the template arguments
+of a function template's explicit specialization, and reports the source span from a function's first decl-specifier
+(or `template <>`) to its name, from which the specifiers and a placeholder return type are read the same in clang 18
+and 22. Tested by `ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter`,
+`ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten`,
+`ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters`,
+`ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments`,
+`ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted`, `ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared`,
+`ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly`, and
+`ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten`.
+
 **Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen comment data is
 available on parsed declarations so ClangAstParser can render `@brief` descriptions as paragraphs in the output, that
 block commands such as `@throws` carry their exception type (as a command argument in clang 22, as text in clang 18),

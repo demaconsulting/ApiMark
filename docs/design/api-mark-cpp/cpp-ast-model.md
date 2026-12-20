@@ -59,6 +59,14 @@ The members of the larger model types are:
   (a conversion function, written without a return type, whose `Name` is `operator` followed by its conversion type
   as declared, such as `operator T *` or `operator size_type`), and `ExplicitSpecifier` (default empty; `explicit`, or
   `explicit(expression)` for a C++20 conditional one, as written on a constructor or conversion function).
+- `CppFunction`: also the declaration-head details, init properties defaulting to undeclared: `IsInline`,
+  `IsConstexpr`, and `IsConsteval` (only where written, never implied: a defaulted constructor that is implicitly
+  constexpr is not marked), `IsDefaulted` (`= default`), `IsSpecialization` and `TemplateArguments` (an explicit
+  specialization of a function template and the argument list written after its name, such as `<int>`, or `null`
+  when deduced), `RequiresClause` (the constraint after the template header) and `TrailingRequiresClause` (the
+  constraint after the declarator), both as written on one line without the `requires` keyword.
+- `CppParameter`: also `IsExplicitObject` (init property, default `false`) for a C++23 explicit object parameter
+  declared with `this`.
 - `CppClass`: also `Enums` (init property, default empty) for public nested enums, and `IsSpecialization` (init
   property) for an explicit or partial class template specialization, whose `Name` then holds the template
   arguments as written (`traits<int>`, `traits<T *>`).
@@ -78,7 +86,9 @@ The members of the larger model types are:
   enumerator has none.
 - `CppNamespaceDecl`: also `IsInline` (init property, default `false`) for a namespace declared `inline` in any of
   its declarations.
-- `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template.
+- `CppTypeAlias`: also `TemplateParams` (init property, default empty) for an alias template, and `RequiresClause`
+  (init property, default `null`) for the constraint of its requires-clause; `CppClass` and `CppVariable` have the
+  same `RequiresClause` for a class or variable template.
 - `CppVariable`: also `IsSpecialization` (init property, default `false`) for an explicit or partial variable template
   specialization, whose `Name` holds its template arguments as written (`size_v<int>`); an init property rather than a
   constructor parameter, so existing callers of the public record keep compiling.
@@ -93,7 +103,9 @@ operations remain visible in generated documentation.
 
 `CppFunction.ReturnTypeName` is the return type as an abstract declarator, the way clang spells a type
 (`int`, `void (*)(int)` for a function returning a function pointer, `int (&)[3]` for one returning an array
-reference); emitters put the function's name, parameters, and qualifiers inside its declarator group.
+reference); emitters put the function's name, parameters, and qualifiers inside its declarator group. For a
+placeholder return type it is the placeholder as declared (`auto`, `decltype(auto)`, `const auto &`), not the type
+clang deduced from the body.
 `CppFunction.IsVirtual` is `true` only where the `virtual` keyword is written; an override that omits it has
 `IsOverride` instead.
 

@@ -835,6 +835,44 @@ expansion `Bs`. Tested by `ClangAstParser_Parse_ClassKeysAndBases_ReturnsWritten
 **Inline namespaces**: Verifies that `fixtures::declarations::v1` is marked inline and `fixtures::declarations` is not.
 Tested by `ClangAstParser_Parse_InlineNamespace_MarkedInline`.
 
+**Explicit object parameters**: Verifies, in a C++23 inline header, that the `this` parameter of the member function
+template `get` and of `val` is marked an explicit object parameter, `get` keeps its `auto &&` return type, and the
+ordinary parameter of `plain` is not marked; skipped when the installed clang rejects the header. Tested by
+`ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter`.
+
+**Requires-clauses as written**: Verifies that in `DeclarationCpp20Fixtures.h` the leading requires-clauses of `copy`,
+`same_size` (written over two lines, returned as `Sized<T> && Sized<U>`), the class template `Box`, the alias template
+`BoxOf`, and the variable template `is_boxable`, and the trailing requires-clauses of `sink` and the member `Box::put`,
+are returned as written, each only where it is written. Tested by
+`ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten`.
+
+**Abbreviated function templates**: Verifies that `abbreviated(Sized auto x)` and the member `Box::take` have no
+template parameters, the parameter type `Sized auto`, and that `mixed` keeps only its written parameter `T`. Tested by
+`ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters`.
+
+**Function template explicit specializations**: Verifies that `max_of<int>` is marked a specialization with the
+arguments `<int>`, no template parameters, `constexpr`, and the return type `const int &`, and that the primary
+`max_of` has no arguments and the parameter `T`. Tested by
+`ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments`.
+
+**Defaulted functions**: Verifies that the `= default` constructors of `Defaults` and the defaulted comparison
+operators of `Ordered` are marked defaulted and not `constexpr` (clang reports them `constexpr`), and the deleted
+assignment is deleted and not defaulted. Tested by `ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted`.
+
+**Declared return types**: Verifies that `auto deduced()`, `decltype(auto) forward(int &x)`, `const auto &first(...)`,
+the free `deduced` and `forward_ref`, and the defaulted `auto operator<=>` return their placeholder as declared, and
+`twice` keeps `int`. Tested by `ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared`.
+
+**Function specifiers as written**: Verifies that `twice` is `static constexpr`, `count` is `inline` only, a member
+defined in its class is not `inline`, `max_of` is `constexpr`, the free `deduced` is `inline` only, and `answer` is
+`consteval` and not `constexpr`. Tested by `ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly`.
+
+**Function heads with attributes and macros**: Verifies that the placeholder return type and the `constexpr` and
+`inline` specifiers are read past a leading `[[nodiscard]]`, an empty macro, an empty function-like macro, a GNU
+`__attribute__`, and a `[[deprecated("use constexpr auto")]]` whose argument names keywords, that an `inline` a macro
+produces is seen, and that `auto` in a comment does not count. Tested by
+`ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten`.
+
 **Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial
 specialization `inner<T*>` (parameter `T`). Tested by

@@ -44,12 +44,15 @@ words:
   - arities
   - bicc
   - bodyless
+  - boxable
   - casefold
   - casetwin
   - cctor
   - cdecl
   - CODEDOC
+  - consteval
   - Constexpr
+  - constinit
   - cout
   - cppreference
   - Crefs

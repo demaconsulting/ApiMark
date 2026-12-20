@@ -157,6 +157,37 @@ the nested `Widget::Kind` show `enum class Mode : unsigned char`, `enum Flags : 
 namespace `fixtures::declarations::v1` start with the inline-namespace note, and that its enclosing namespace has none.
 Tested by `CppGenerator_Generate_InlineNamespace_MarkedInline`.
 
+**Requires-clauses in both formats**: Verifies that `copy`, `same_size`, `Box`, `BoxOf`, and `is_boxable` show their
+requires-clause on the template header line and `sink` and `Box::put` their trailing requires-clause, on the gradual
+pages and in the single file. Tested by `CppGenerator_Generate_RequiresClauses_ShownAsWritten`.
+
+**Abbreviated function templates in both formats**: Verifies that `abbreviated(Sized auto x)` and `Box::take` show no
+template header and no Template Parameters section, that no signature holds an invented `<auto` parameter, and that
+`mixed` shows only `template <typename T>` and one Template Parameters row. Tested by
+`CppGenerator_Generate_AbbreviatedFunctionTemplate_NoInventedTemplateHeader`.
+
+**Function template explicit specializations in both formats**: Verifies that `max_of` shows the primary template and
+`template <>` then `constexpr const int & max_of<int>(const int &a, const int &b) noexcept` on its page and in the
+single file. Tested by `CppGenerator_Generate_FunctionTemplateSpecialization_ShowsTemplateArguments`.
+
+**Defaulted functions in both formats**: Verifies `Defaults() = default`, `Defaults(Defaults &&) noexcept = default`,
+the deleted assignment, and `bool operator==(const Ordered &) const = default`. Tested by
+`CppGenerator_Generate_DefaultedFunctions_ShowEqualsDefault`.
+
+**Declared return types in both formats**: Verifies `auto deduced() const`, `decltype(auto) forward(int &x) const`,
+`const auto & first(const int &x) const`, the free `inline auto deduced()` and `inline decltype(auto)
+forward_ref(int &x)`, and `auto operator<=>(const Ordered &) const = default`. Tested by
+`CppGenerator_Generate_DeducedReturnTypes_ShownAsDeclared`.
+
+**Function specifiers in both formats**: Verifies `static constexpr int twice(int v)`, `inline int count() const`, and
+`consteval int answer()`, and that no defaulted constructor is shown `constexpr`. Tested by
+`CppGenerator_Generate_FunctionSpecifiers_ShownAsDeclared`.
+
+**Explicit object parameters in both formats**: Verifies, from a C++23 header of its own, `template <typename Self>`
+then `auto && get(this Self &&self)` and `int val(this Widget w)` on the member pages and in the single file, and the
+single-file heading `val(this Widget)`; skipped when the installed clang rejects the header. Tested by
+`CppGenerator_Generate_ExplicitObjectParameters_ShownInBothFormats`.
+
 **Union members appear under Public visibility**: Verifies that a union's field and method
 declared before any access specifier receive member pages and are listed on the union's type
 page under `Public` visibility. Tested by

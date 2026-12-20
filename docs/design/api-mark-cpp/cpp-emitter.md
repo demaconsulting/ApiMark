@@ -177,14 +177,21 @@ supplies non-null values).
   | --- | --- | --- |
   | `static` or `virtual` | first (never on a constructor) | `static void (*shared(int x = 4))(int)` |
   | `ExplicitSpecifier` | after `static`/`virtual`, before the declarator | `explicit(sizeof(T) > 4) Box(T value)` |
-  | Parameters and defaults, then `...` | after the name | `log(const char *fmt, int level = 0, ...)` |
+  | `inline`, then `constexpr` or `consteval` | after the explicit specifier | `static constexpr int twice(int v)` |
+  | `TemplateArguments` | after the name | `max_of<int>(const int &a, const int &b)` |
+  | Parameters and defaults, then `...` | after the name (`this` first if explicit object) | `get(this Self &&s)` |
   | `Qualifiers` | after the parameter list | `int value() const` |
   | Declarator-group return type | wraps the name and parameters | `int (&row() &&)[3]` |
   | Trailing return | `auto` first, `-> R` last | `auto get(int id) const -> void (*)(int)` |
   | Constructor or conversion | no return type; `explicit` as written | `explicit operator bool() const noexcept` |
-  | `override`, `final`, `= 0`, `= delete` | after the declarator | `void (*pick(int id) const)(int) override` |
+  | Trailing requires-clause | after the declarator | `void sink(T value) requires (sizeof(T) > 1)` |
+  | `override`, `final`, then `= 0`, `= delete`, or `= default` | last | `Widget(Widget &&) = default` |
 
   Parameters are written with `BuildParameterDeclarator` and each default as written; `static` wins over `virtual`.
+  The method is split into `BuildSignaturePrefix` (the specifiers), `BuildFunctionDeclarator` (return type and
+  declarator), and `BuildSignatureSuffix` (what follows the declarator), each building its parts from a list, so it
+  stays small as parts are added. A placeholder return type (`auto`, `decltype(auto)`) is in `ReturnTypeName` as
+  declared and precedes the name like any other type.
 
   A return type with a declarator group is one where `FindDeclaratorGroupEnd` finds a pointer, reference, or
   member-pointer group outside template arguments (`void (*)(int)`, `void (Target::*)(int)`, `int (&)[3]`,
@@ -200,14 +207,18 @@ supplies non-null values).
   with the pointer type it is adjusted to, so `int values[4]` reads `int *values`. A parameter pack keeps clang's
   spelling (`Args &&... args`), except that a pack whose element type has a declarator group (clang's
   `Ts (*)(int)...`) takes the ellipsis before the name inside the group, where C++ requires it
-  (`Ts (*...callbacks)(int)`). Used by `BuildMethodSignature`; headings and the Type column of Parameters tables
-  show the type alone, which is valid as written.
+  (`Ts (*...callbacks)(int)`). An explicit object parameter starts with `this` (`this Self &&self`). Used by
+  `BuildMethodSignature`; headings and the Type column of Parameters tables show the type alone, which is valid as
+  written.
 - **BuildParameterTypeList** — the simplified parameter types separated by `, `, ending with `...` for a C-style
-  variadic function (`const char *, int, ...`). Shared by every heading, overload link text, and compact-member
+  variadic function (`const char *, int, ...`), and with `this` before an explicit object parameter
+  (`this Self &&`), so it is not read as an argument. Shared by every heading, overload link text, and compact-member
   entry of both formats (and `WriteCombinedMemberPage` headings), so a variadic overload is distinguishable.
-- **BuildFunctionDeclaration** — the template header of a function template (`BuildTemplateHeader`) on its own
-  line, then `BuildMethodSignature` with the optional declared name; just the signature for a function that is not
-  a template. Shared by the free-function pages and sections and the class member pages and sections of both
+- **BuildFunctionDeclaration** — the template header of a function template (`BuildTemplateHeader`, with the
+  requires-clause; `template <>` for an explicit specialization) on its own line, then `BuildMethodSignature` with the
+  optional declared name; just the signature for a function that is not a template (an abbreviated function template,
+  whose invented template parameters the parser drops, has none). Shared by the free-function pages and sections and
+  the class member pages and sections of both
   formats, so member function templates and constructor templates show their header the same way free function
   templates do.
 - **BuildClassDeclaration** — renders the declaration line of a class as declared: the class key (`CppClass.ClassKey`:
@@ -235,7 +246,7 @@ supplies non-null values).
   heading by both formats.
 - **BuildTemplateParamDisplay** — renders `<T, U, Ts...>` (named parameters, `...` after a pack) for
   headings and qualified names; empty for a specialization, whose name already holds its arguments.
-- **BuildTemplateDeclaration** — delegates to `BuildTemplateHeader` with the class's parameters
+- **BuildTemplateDeclaration** — delegates to `BuildTemplateHeader` with the class's parameters and requires-clause
   (`template <>` for an explicit specialization).
 - **BuildConceptDeclaration** — renders a C++20 concept as its template header and
   `concept Name = constraint;` on the next line (`...` when the constraint is
@@ -243,7 +254,8 @@ supplies non-null values).
 - **BuildTemplateHeader** — renders `template <...>` from a parameter list, each parameter shown by its
   `Declaration` as written (or `typename Name` without one), `template <>` for
   an explicit specialization, or an empty string for a declaration that is not a template;
-  shared by every templated declaration.
+  shared by every templated declaration. A requires-clause (`RequiresClause` of a function, class, alias, or variable
+  template) follows on the same line: `template <typename T> requires std::copyable<T>`.
 - **WriteTemplateParametersSection** — writes the "Template Parameters" table (`Parameter`, `Description`)
   of a templated declaration: one row per named parameter with its `@tparam` text or the no-description
   placeholder; nothing when no parameter is named. Gradual-disclosure pages pass a heading level (2, or the

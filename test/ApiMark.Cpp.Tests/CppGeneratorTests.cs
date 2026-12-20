@@ -4029,4 +4029,222 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Equal(note, Assert.IsType<ParagraphOperation>(singleFile[heading + 1]).Text);
         Assert.DoesNotContain(_fixture.PublicFactory.Writers["fixtures.declarations"].Operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith("Inline namespace", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Asserts that a declaration ends a signature block of a gradual page and of the single file.
+    /// </summary>
+    /// <param name="gradual">The gradual-disclosure factory.</param>
+    /// <param name="page">The page key of the gradual page.</param>
+    /// <param name="singleFile">The single-file factory.</param>
+    /// <param name="declaration">The declaration the gradual signature block ends with (after the comment and include lines).</param>
+    /// <param name="singleFileDeclaration">
+    ///     The declaration in the single file, where free functions are namespace-qualified, or <see langword="null"/> when
+    ///     it is the same as <paramref name="declaration"/>.
+    /// </param>
+    private static void AssertDeclarationInBothFormats(
+        InMemoryMarkdownWriterFactory gradual,
+        string page,
+        InMemoryMarkdownWriterFactory singleFile,
+        string declaration,
+        string? singleFileDeclaration = null)
+    {
+        Assert.True(gradual.Writers.TryGetValue(page, out var writer), $"Expected page '{page}'");
+        Assert.Contains(writer.Operations.OfType<SignatureOperation>(), s => s.Code.EndsWith("\n" + declaration, StringComparison.Ordinal));
+        var expected = singleFileDeclaration ?? declaration;
+        Assert.Contains(GetSingleFileSignatures(singleFile), s => s == expected || s.EndsWith("\n" + expected, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the requires-clauses of function, class, alias, and variable templates are shown on the
+    ///     template header line, and trailing requires-clauses after the declarator, as written, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_RequiresClauses_ShownAsWritten()
+    {
+        // Arrange
+        var gradual = _fixture.Cpp20PublicFactory;
+        var single = _fixture.Cpp20SingleFileFactory;
+        const string Ns = "fixtures::declarations::";
+
+        // Act / Assert: leading requires-clauses
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/copy", single, "template <typename T> requires Sized<T>\nT copy(const T &v)", $"template <typename T> requires Sized<T>\nT {Ns}copy(const T &v)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/same_size", single, "template <typename T, typename U> requires Sized<T> && Sized<U>\nbool same_size(const T &a, const U &b)", $"template <typename T, typename U> requires Sized<T> && Sized<U>\nbool {Ns}same_size(const T &a, const U &b)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Box", single, "template <typename T> requires Sized<T>\nstruct Box");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/BoxOf", single, "template <typename T> requires Sized<T>\nusing BoxOf = Box<T>", "template <typename T> requires Sized<T>\nusing BoxOf = Box<T>;");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/is_boxable", single, "template <typename T> requires Sized<T>\nconstexpr bool is_boxable = true;");
+
+        // Act / Assert: trailing requires-clauses
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/sink", single, "template <typename T>\nvoid sink(T value) requires (sizeof(T) > 1)", $"template <typename T>\nvoid {Ns}sink(T value) requires (sizeof(T) > 1)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Box/put", single, "template <typename U>\nvoid put(U value) requires (sizeof(U) > 1)");
+    }
+
+    /// <summary>
+    ///     Validates that an abbreviated function template shows no invented template header and no Template
+    ///     Parameters row for its <c>auto</c> parameters, while a written template parameter still shows, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_AbbreviatedFunctionTemplate_NoInventedTemplateHeader()
+    {
+        // Arrange
+        var gradual = _fixture.Cpp20PublicFactory;
+        var single = _fixture.Cpp20SingleFileFactory;
+
+        // Act
+        var abbreviatedPage = gradual.Writers["fixtures.declarations/abbreviated"].Operations;
+        var mixedRows = gradual.Writers["fixtures.declarations/mixed"].Operations.OfType<TableOperation>().First().Rows;
+
+        // Assert: no template header and no Template Parameters section for the invented parameters
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/abbreviated", single, "#include \"fixtures/DeclarationCpp20Fixtures.h\"\ninline void abbreviated(Sized auto x)", "inline void fixtures::declarations::abbreviated(Sized auto x)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Box/take", single, "void take(Sized auto value)");
+        Assert.DoesNotContain(abbreviatedPage.OfType<HeadingOperation>(), h => h.Text == "Template Parameters");
+        Assert.DoesNotContain(GetSingleFileSignatures(single), s => s.Contains("<auto", StringComparison.Ordinal));
+
+        // Assert: the written template parameter of a mixed function stays, alone
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/mixed", single, "template <typename T>\nvoid mixed(T first, Sized auto second)", "template <typename T>\nvoid fixtures::declarations::mixed(T first, Sized auto second)");
+        Assert.Equal("T", Assert.Single(mixedRows)[0]);
+    }
+
+    /// <summary>
+    ///     Validates that an explicit specialization of a function template shows <c>template &lt;&gt;</c>, its
+    ///     specifiers, and its template arguments after the name, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionTemplateSpecialization_ShowsTemplateArguments()
+    {
+        // Act / Assert
+        AssertDeclarationInBothFormats(
+            _fixture.PublicFactory,
+            "fixtures.declarations/max_of",
+            _fixture.PublicSingleFileFactory,
+            "template <>\nconstexpr const int & max_of<int>(const int &a, const int &b) noexcept",
+            "template <>\nconstexpr const int & fixtures::declarations::max_of<int>(const int &a, const int &b) noexcept");
+        AssertDeclarationInBothFormats(
+            _fixture.PublicFactory,
+            "fixtures.declarations/max_of",
+            _fixture.PublicSingleFileFactory,
+            "template <typename T>\nconstexpr const T & max_of(const T &a, const T &b) noexcept",
+            "template <typename T>\nconstexpr const T & fixtures::declarations::max_of(const T &a, const T &b) noexcept");
+    }
+
+    /// <summary>Validates that explicitly defaulted functions show <c>= default</c> in both formats, as deleted ones show <c>= delete</c>.</summary>
+    [Fact]
+    public void CppGenerator_Generate_DefaultedFunctions_ShowEqualsDefault()
+    {
+        // Arrange
+        const string Defaults = "fixtures.declarations/Defaults";
+
+        // Act / Assert
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, $"{Defaults}/Defaults", _fixture.PublicSingleFileFactory, "Defaults() = default");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, $"{Defaults}/Defaults", _fixture.PublicSingleFileFactory, "Defaults(Defaults &&) noexcept = default");
+        AssertDeclarationInBothFormats(_fixture.PublicFactory, $"{Defaults}/operators", _fixture.PublicSingleFileFactory, "Defaults & operator=(const Defaults &) = delete");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/Ordered/operators", _fixture.Cpp20SingleFileFactory, "bool operator==(const Ordered &) const = default");
+    }
+
+    /// <summary>
+    ///     Validates that placeholder return types (<c>auto</c>, <c>decltype(auto)</c>, <c>const auto &amp;</c>, and a
+    ///     defaulted <c>auto operator&lt;=&gt;</c>) are shown as declared, not as deduced, in both formats.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_DeducedReturnTypes_ShownAsDeclared()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+
+        // Act / Assert
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/deduced", single, "auto deduced() const");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/forward", single, "decltype(auto) forward(int &x) const");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/first", single, "const auto & first(const int &x) const");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/deduced", single, "inline auto deduced()", "inline auto fixtures::declarations::deduced()");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/forward_ref", single, "inline decltype(auto) forward_ref(int &x)", "inline decltype(auto) fixtures::declarations::forward_ref(int &x)");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/Ordered/operators", _fixture.Cpp20SingleFileFactory, "auto operator<=>(const Ordered &) const = default");
+    }
+
+    /// <summary>
+    ///     Validates that the <c>inline</c>, <c>constexpr</c>, and <c>consteval</c> specifiers of functions are shown
+    ///     as declared in both formats, and not where they are only implied.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_FunctionSpecifiers_ShownAsDeclared()
+    {
+        // Arrange
+        var gradual = _fixture.PublicFactory;
+        var single = _fixture.PublicSingleFileFactory;
+
+        // Act / Assert
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/twice", single, "static constexpr int twice(int v)");
+        AssertDeclarationInBothFormats(gradual, "fixtures.declarations/Defaults/count", single, "inline int count() const");
+        AssertDeclarationInBothFormats(_fixture.Cpp20PublicFactory, "fixtures.declarations/answer", _fixture.Cpp20SingleFileFactory, "consteval int answer()", "consteval int fixtures::declarations::answer()");
+        Assert.DoesNotContain(GetSingleFileSignatures(single), s => s.Contains("constexpr Defaults(", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a C++23 explicit object parameter (deducing <c>this</c>) is shown with <c>this</c> in the
+    ///     signatures and headings of both formats.
+    /// </summary>
+    /// <remarks>
+    ///     Explicit object parameters need clang 18 or later; the test is skipped when the installed clang (such as an
+    ///     older Apple clang) rejects the header.
+    /// </remarks>
+    [Fact]
+    public void CppGenerator_Generate_ExplicitObjectParameters_ShownInBothFormats()
+    {
+        // Arrange: a C++23 header of its own, since the shared fixture roots are parsed as C++17 and C++20
+        var includeDir = Path.Join(Path.GetTempPath(), "ApiMarkCppDeducingThis_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(includeDir);
+        try
+        {
+            File.WriteAllText(
+                Path.Join(includeDir, "deducing.h"),
+                """
+                #pragma once
+                namespace deducing {
+                /// @brief A widget whose members deduce this.
+                struct Widget {
+                    /// @brief Returns the object.
+                    /// @tparam Self The object type.
+                    /// @param self The object.
+                    /// @return The object.
+                    template <typename Self>
+                    auto &&get(this Self &&self) { return self; }
+                    /// @brief Returns one.
+                    /// @param w The object.
+                    /// @return One.
+                    int val(this Widget w) { return 1; }
+                };
+                }
+                """);
+            var options = new CppGeneratorOptions { LibraryName = "Deducing", PublicIncludeRoots = [includeDir], CppStandard = "c++2b" };
+            IApiEmitter? parsed = null;
+            try
+            {
+                parsed = new CppGenerator(options).Parse(new InMemoryContext());
+            }
+            catch (InvalidOperationException)
+            {
+                // clang rejected the standard or the header; skipped below
+            }
+
+            if (parsed == null)
+            {
+                Assert.Skip("The installed clang does not support explicit object parameters.");
+            }
+
+            var gradual = new InMemoryMarkdownWriterFactory();
+            var single = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            parsed.Emit(gradual, new EmitConfig(), new InMemoryContext());
+            parsed.Emit(single, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+            // Assert
+            AssertDeclarationInBothFormats(gradual, "deducing/Widget/get", single, "template <typename Self>\nauto && get(this Self &&self)");
+            AssertDeclarationInBothFormats(gradual, "deducing/Widget/val", single, "int val(this Widget w)");
+            Assert.Contains(single.Writers["api"].Operations.OfType<HeadingOperation>(), h => h.Text == @"val(this Widget)");
+        }
+        finally
+        {
+            Directory.Delete(includeDir, recursive: true);
+        }
+    }
 }

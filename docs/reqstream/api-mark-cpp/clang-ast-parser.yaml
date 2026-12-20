@@ -14,7 +14,7 @@ sections:
               resolved C++ AST. Delegating parse to ClangAstParser keeps the I/O and
               JSON-deserialization logic isolated from the higher-level generation
               logic, making each unit independently testable.
-            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput, ApiMarkCpp-ClangAstParser-ParseDocCommentSections, ApiMarkCpp-ClangAstParser-ParseDetailedDescription, ApiMarkCpp-ClangAstParser-RenderInlineMarkup, ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments, ApiMarkCpp-ClangAstParser-OmitSourceLocationsFromTypes, ApiMarkCpp-ClangAstParser-NormalizeMemberPointerScopes, ApiMarkCpp-ClangAstParser-JoinSplitLineText, ApiMarkCpp-ClangAstParser-KeepClangFilesInScratchFolder, ApiMarkCpp-ClangAstParser-ParseClassKeysAndBaseSpecifiers, ApiMarkCpp-ClangAstParser-ParseEnumDeclarationsAndInitializers, ApiMarkCpp-ClangAstParser-ParseInlineNamespaces]
+            children: [ApiMarkCpp-ClangAstParser-ParseHeaders, ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller, ApiMarkCpp-ClangAstParser-ParseConstexprLiteralFieldValue, ApiMarkCpp-ClangAstParser-ConfigurableTimeout, ApiMarkCpp-ClangAstParser-RenderInlineEmphasis, ApiMarkCpp-ClangAstParser-CodeBlockLanguage, ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey, ApiMarkCpp-ClangAstParser-ParseConcepts, ApiMarkCpp-ClangAstParser-PassAdditionalCompilerArguments, ApiMarkCpp-ClangAstParser-AttributeMacroExpansionsToUseSite, ApiMarkCpp-ClangAstParser-OmitReservedIdentifiers, ApiMarkCpp-ClangAstParser-OmitMacroGeneratedSpecialMembers, ApiMarkCpp-ClangAstParser-DocumentMacroDeclarationsFromUseSiteComment, ApiMarkCpp-ClangAstParser-ParseNamespaceVariables, ApiMarkCpp-ClangAstParser-ParseTypedefsAndAliasTemplates, ApiMarkCpp-ClangAstParser-WalkLinkageSpecifications, ApiMarkCpp-ClangAstParser-ParseClassScopeEnumsTypedefsAndAnonymousFields, ApiMarkCpp-ClangAstParser-ParseClassTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseTemplateParametersAsWritten, ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers, ApiMarkCpp-ClangAstParser-PreserveDetailsLists, ApiMarkCpp-ClangAstParser-OmitCallingConventions, ApiMarkCpp-ClangAstParser-ReadDefaultArgumentsAsWritten, ApiMarkCpp-ClangAstParser-SplitFunctionTypes, ApiMarkCpp-ClangAstParser-ParseVirtualSpecifiers, ApiMarkCpp-ClangAstParser-ParseConversionFunctions, ApiMarkCpp-ClangAstParser-ParseExplicitSpecifiers, ApiMarkCpp-ClangAstParser-NameConversionFunctionsAsDeclared, ApiMarkCpp-ClangAstParser-MergeRedeclarations, ApiMarkCpp-ClangAstParser-ParseMemberFunctionTemplates, ApiMarkCpp-ClangAstParser-ParseTypedefNamedRecords, ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseTypeUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseInheritedConstructors, ApiMarkCpp-ClangAstParser-ParseDependentUsingDeclarations, ApiMarkCpp-ClangAstParser-ParseLargeAstOutput, ApiMarkCpp-ClangAstParser-ParseDocCommentSections, ApiMarkCpp-ClangAstParser-ParseDetailedDescription, ApiMarkCpp-ClangAstParser-RenderInlineMarkup, ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments, ApiMarkCpp-ClangAstParser-OmitSourceLocationsFromTypes, ApiMarkCpp-ClangAstParser-NormalizeMemberPointerScopes, ApiMarkCpp-ClangAstParser-JoinSplitLineText, ApiMarkCpp-ClangAstParser-KeepClangFilesInScratchFolder, ApiMarkCpp-ClangAstParser-ParseClassKeysAndBaseSpecifiers, ApiMarkCpp-ClangAstParser-ParseEnumDeclarationsAndInitializers, ApiMarkCpp-ClangAstParser-ParseInlineNamespaces, ApiMarkCpp-ClangAstParser-ParseExplicitObjectParameters, ApiMarkCpp-ClangAstParser-ParseRequiresClauses, ApiMarkCpp-ClangAstParser-OmitImplicitTemplateParameters, ApiMarkCpp-ClangAstParser-ParseFunctionTemplateSpecializations, ApiMarkCpp-ClangAstParser-ParseDefaultedFunctions, ApiMarkCpp-ClangAstParser-ReadDeclaredReturnTypes, ApiMarkCpp-ClangAstParser-ParseFunctionSpecifiers]
             tests: [ClangAstParser_Parse_FixtureHeaders_ReturnsNonEmptyNamespaces]
           - id: ApiMarkCpp-ClangAstParser-ParseHeaders
             title: >-
@@ -705,6 +705,93 @@ sections:
               - Clang-AstDump-ExposesDeclarationDetails
             tests:
               - ClangAstParser_Parse_InlineNamespace_MarkedInline
+          - id: ApiMarkCpp-ClangAstParser-ParseExplicitObjectParameters
+            title: ClangAstParser shall mark each C++23 explicit object parameter (declared with this) of a function as one.
+            justification: |
+              A member that deduces this (auto &&get(this Self &&self)) was shown as a function taking an argument
+              (get(Self &&self)), which reads as a different API.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+            tests:
+              - ClangAstParser_Parse_ExplicitObjectParameter_MarksParameter
+          - id: ApiMarkCpp-ClangAstParser-ParseRequiresClauses
+            title: >-
+              ClangAstParser shall return the requires-clause after the template header of each function, class,
+              alias, and variable template, and the trailing requires-clause of each function, as written on one
+              line, only when the requires keyword precedes the constraint in the header.
+            justification: |
+              A requires-clause states which template arguments a template accepts; without it a constrained
+              template read as accepting every type. clang reports only the constraint expression, not the
+              requires keyword, so the text is read from the header and checked against the keyword.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_RequiresClauses_ReturnsLeadingAndTrailingAsWritten
+          - id: ApiMarkCpp-ClangAstParser-OmitImplicitTemplateParameters
+            title: >-
+              ClangAstParser shall not return, as template parameters, the parameters clang invents for the auto
+              parameters of an abbreviated function template (marked isImplicit).
+            justification: |
+              An abbreviated function template (void f(Numeric auto x)) has no template header; the invented
+              parameter (x:auto) produced an invalid template <auto x> header and a Template Parameters row x:auto.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+            tests:
+              - ClangAstParser_Parse_AbbreviatedFunctionTemplate_OmitsImplicitTemplateParameters
+          - id: ApiMarkCpp-ClangAstParser-ParseFunctionTemplateSpecializations
+            title: >-
+              ClangAstParser shall mark a namespace-scope explicit specialization of a function template as one,
+              with the template argument list written after its name (clang's arguments when the text cannot be
+              read, none when the arguments are deduced).
+            justification: |
+              An explicit specialization (template <> const int &max_of<int>(...)) was shown as an overload of the
+              primary template, which reads as a different API.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_FunctionTemplateSpecialization_ReturnsTemplateArguments
+          - id: ApiMarkCpp-ClangAstParser-ParseDefaultedFunctions
+            title: >-
+              ClangAstParser shall mark each function declared = default as defaulted, also when the defaulted
+              function is implicitly deleted, and never a function declared = delete or one the compiler declares.
+            justification: |
+              = delete was shown but = default was not, so readers could not tell a defaulted special member or
+              comparison from a user-provided one.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+            tests:
+              - ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted
+          - id: ApiMarkCpp-ClangAstParser-ReadDeclaredReturnTypes
+            title: >-
+              ClangAstParser shall return a placeholder return type written before a function's name (auto,
+              decltype(auto), const auto &, a constrained auto) as declared rather than the type clang deduced, the
+              same with clang 18 and 22 and past leading attributes, attribute specifiers, and a macro use.
+            justification: |
+              clang reports the type deduced from the body (int for auto deduced(), std::strong_ordering for a
+              defaulted auto operator<=>), which is not what the header declares and can change with the body.
+            children:
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_DeducedReturnTypes_ReturnedAsDeclared
+              - ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten
+          - id: ApiMarkCpp-ClangAstParser-ParseFunctionSpecifiers
+            title: >-
+              ClangAstParser shall return the inline, constexpr, and consteval specifiers of each function only
+              where they are written, not where they are implied (a defaulted constructor that is implicitly
+              constexpr, a function defined in its class, a constexpr function that escalates to an immediate one).
+            justification: |
+              The specifiers tell callers whether a function can be used in constant expressions or only there;
+              clang's constexpr flag is also true for implicitly constexpr defaulted members, and its immediate flag
+              for escalated functions, so constexpr and consteval are read from the header.
+            children:
+              - Clang-AstDump-ExposesDeclarationDetails
+              - Clang-AstDump-ExposesDeclarationSourceRanges
+            tests:
+              - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
+              - ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted
+              - ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten
           - id: ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations
             title: >-
               ClangAstParser shall return each owned explicit and partial specialization of a

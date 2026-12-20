@@ -163,21 +163,19 @@ the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
 
 ## What is documented
 
-Namespaces (with `extern "C"` blocks; file scope is `(global namespace)`);
-defined classes, structs, and
-unions (also `typedef`-named ones); class templates and their explicit
-and partial specializations, also in a class; enums; `using` and
-`typedef` aliases and alias templates; concepts (C++20); and functions,
-variables, and their templates and specializations. In a class:
-constructors, methods, operators, and their templates, fields (anonymous
-union members too), static data members, public nested types and
-aliases, base members and types named by `using Base::f;` (dependent
-ones as written), and inherited constructors. Union members are
-public by default. Template parameters and signatures are shown as
-declared, as are type heads (`struct Crtp : Base<Crtp>`,
-`enum class Mode : unsigned char`) and enum values (`On = 0x10`); an
-inline namespace is marked as such. A default over 64 characters is
-`/* ... */`; a longer `constexpr`
+Namespaces (file scope is `(global namespace)`); classes, structs, and
+unions (also `typedef`-named); class templates and their specializations,
+also in a class; enums; aliases and alias templates; concepts (C++20);
+and functions, variables, and their templates and specializations. In a
+class: constructors, methods, operators, and their templates, fields
+(anonymous union members too), static data members, public nested types
+and aliases, names brought in by `using Base::f;`, and inherited
+constructors. Signatures are shown
+as declared, with their template, type, and function heads
+(`struct Crtp : Base<Crtp>`, `enum class Mode : unsigned char`,
+`requires`, `this`, `constexpr`, `= default`, `auto`) and enum values
+(`On = 0x10`); inline namespaces are marked. A default over 64
+characters is `/* ... */`; a longer `constexpr`
 value is omitted. Calling conventions are left out; a redeclaration shares
 one entry.
 

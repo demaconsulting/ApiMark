@@ -132,7 +132,8 @@ sections:
           - id: ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
             title: >-
               CppEmitter shall render the template header of a templated declaration (template <> for
-              an explicit specialization), the using declaration of a type alias (a typedef in the
+              an explicit specialization, and the requires-clause after the template parameters on the header
+              line, as written), the using declaration of a type alias (a typedef in the
               equivalent using form), the declaration of a namespace-scope variable as written,
               with its storage class, inline, and constexpr qualifiers and its value, and the
               declaration of a class field with its name inside its declarator and its value, also when a
@@ -162,6 +163,7 @@ sections:
               - CppEmitter_BuildTemplateHeader_DeclaredParameters_ShownAsWritten
               - CppEmitter_BuildDeclarator_ComparisonTemplateArguments_NameAtDeclaratorPosition
               - CppEmitter_BuildFieldDeclaration_ComparisonTemplateArgumentArrays_NameBeforeBounds
+              - CppEmitter_BuildFunctionDeclaration_RequiresClauses_WritesLeadingAndTrailing
           - id: ApiMarkCpp-CppEmitter-BuildParameterDeclarators
             title: >-
               CppEmitter shall render each named parameter of a function signature with its name inside the
@@ -193,14 +195,19 @@ sections:
               array bounds, such as TBox<int[N > 1 ? 1 : 2]>, or a character or
               string literal, such as Box<'('>); in the trailing
               form when declared with a trailing return type; without a return type for a constructor or
-              conversion function; with static or virtual first, then the explicit specifier as written, and
-              override, final, = 0, and = delete last; and with a given declared name such as a namespace-qualified
+              conversion function; with a placeholder return type (auto, decltype(auto)) as declared; with this
+              before an explicit object parameter; with the template arguments of an explicit specialization after
+              the name and template <> before it; with static or virtual first, then the explicit specifier as
+              written, then inline, then constexpr or consteval; with the trailing requires-clause, override, final,
+              and = 0, = delete, or = default last; and with a given declared name such as a namespace-qualified
               one.
             justification: |
               Every page, section, and compact member of both output formats shows a function signature, so one
               builder keeps them identical. A signature such as void (*)(int) get_handler(int id) is not valid C++,
-              and one without its defaults, variadic ellipsis, qualifiers, or explicit specifier misstates how the
-              function is called.
+              and one without its defaults, variadic ellipsis, qualifiers, specifiers, this, requires-clause,
+              specialization arguments, or = default misstates how the function is called or reads as another
+              function (an overload instead of a specialization, a function taking an argument instead of one that
+              deduces this).
             tests:
               - CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator
               - CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions
@@ -211,15 +218,24 @@ sections:
               - CppEmitter_BuildDeclarator_ParenthesizedTemplateArgument_InsertsNameAtDeclaratorPosition
               - CppEmitter_BuildMethodSignature_LiteralTemplateArgumentReturn_NameInsideReturnDeclarator
               - CppEmitter_BuildFunctionDeclaration_ComparisonTemplateArgumentReturns_NameInsideReturnDeclarator
+              - CppEmitter_BuildMethodSignature_ExplicitObjectParameter_WritesThis
+              - CppEmitter_BuildFunctionDeclaration_RequiresClauses_WritesLeadingAndTrailing
+              - CppEmitter_BuildFunctionDeclaration_ExplicitSpecialization_WritesTemplateEmptyHeaderAndArguments
+              - CppEmitter_BuildMethodSignature_Defaulted_AppendsEqualsDefault
+              - CppEmitter_BuildMethodSignature_Specifiers_WritesCanonicalOrder
+              - CppEmitter_BuildMethodSignature_PlaceholderReturn_WrittenBeforeName
           - id: ApiMarkCpp-CppEmitter-BuildParameterTypeLists
             title: >-
               CppEmitter shall render the parameter-type list shown after a function name in headings and overload
-              link texts with the simplified parameter types, ending with ... for a C-style variadic function.
+              link texts with the simplified parameter types, this before an explicit object parameter, ending with
+              ... for a C-style variadic function.
             justification: |
               Headings and link texts tell overloads apart by their parameter types; without the ellipsis a
-              variadic overload reads the same as a non-variadic one.
+              variadic overload reads the same as a non-variadic one, and without this an explicit object parameter
+              reads as an argument.
             tests:
               - CppEmitter_BuildParameterTypeList_Variadic_EndsWithEllipsis
+              - CppEmitter_BuildMethodSignature_ExplicitObjectParameter_WritesThis
           - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
             title: >-
               CppEmitter shall write a Template Parameters table listing each named template parameter

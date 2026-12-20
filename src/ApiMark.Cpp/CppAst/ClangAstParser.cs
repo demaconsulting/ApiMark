@@ -1998,7 +1998,7 @@ internal sealed partial class ClangAstParser
 
                 case "FunctionDecl":
                 case "FunctionTemplateDecl":
-                    ParseFreeFunction(node, nsQualName, [], TrackRedeclaration(node));
+                    ParseFreeFunction(node, nsQualName, TemplateHead.None, TrackRedeclaration(node));
                     break;
 
                 case "ConceptDecl":
@@ -2097,7 +2097,7 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Processes a <c>ClassTemplateDecl</c> node by extracting the template type
-    ///     parameters and delegating the inner <c>CXXRecordDecl</c> to <see cref="ParseClass"/>.
+    ///     parameters and the requires-clause and building the inner <c>CXXRecordDecl</c> with <see cref="BuildClass"/>.
     /// </summary>
     /// <param name="node">The <c>ClassTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -2108,8 +2108,9 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Collect the template parameters from the wrapper before reaching the record
+        // Collect the template parameters and the requires-clause from the wrapper before reaching the record
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var parsedDefinition = false;
 
         foreach (var child in inner.EnumerateArray())
@@ -2121,7 +2122,11 @@ internal sealed partial class ClangAstParser
                      child.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
             {
                 // Process only the primary template definition; skip partial specializations
-                ParseClass(child, nsQualName, templateParams);
+                if (BuildClass(child, nsQualName, templateParams) is { } cls)
+                {
+                    GetNsBuilder(nsQualName).Classes.Add(cls with { RequiresClause = requiresClause });
+                }
+
                 parsedDefinition = true;
             }
         }
@@ -2463,7 +2468,7 @@ internal sealed partial class ClangAstParser
             {
                 // A closer of an enclosing group ended the list, or the list closed early because a template-id was
                 // read as a less-than: the text is not the whole template argument list
-                if (current != (byte)'>' || !ContinuesSpecializationDeclaration(source, tokenEnd, IsVariableSpecialization(node)))
+                if (current != (byte)'>' || !ContinuesSpecializationDeclaration(source, tokenEnd, GetSpecializationKind(node)))
                 {
                     return null;
                 }
@@ -2506,11 +2511,36 @@ internal sealed partial class ClangAstParser
         return index < source.Length && source[index] == (byte)'<' ? index : -1;
     }
 
-    /// <summary>Returns whether a specialization node declares a variable rather than a class.</summary>
+    /// <summary>The kind of declaration a specialization's template argument list belongs to, which decides what may follow it.</summary>
+    private enum SpecializationKind
+    {
+        /// <summary>A class template specialization.</summary>
+        Class,
+
+        /// <summary>A variable template specialization.</summary>
+        Variable,
+
+        /// <summary>An explicit specialization of a function template.</summary>
+        Function,
+    }
+
+    /// <summary>Returns the kind of declaration a specialization node declares.</summary>
     /// <param name="node">The specialization JSON node.</param>
-    /// <returns><see langword="true"/> for a <c>VarTemplateSpecializationDecl</c> or <c>VarTemplatePartialSpecializationDecl</c>.</returns>
-    private static bool IsVariableSpecialization(JsonElement node) =>
-        GetKind(node).StartsWith("VarTemplate", StringComparison.Ordinal);
+    /// <returns>
+    ///     <see cref="SpecializationKind.Variable"/> for a <c>VarTemplateSpecializationDecl</c> or
+    ///     <c>VarTemplatePartialSpecializationDecl</c>, <see cref="SpecializationKind.Function"/> for a
+    ///     <c>FunctionDecl</c>, and <see cref="SpecializationKind.Class"/> otherwise.
+    /// </returns>
+    private static SpecializationKind GetSpecializationKind(JsonElement node)
+    {
+        var kind = GetKind(node);
+        if (kind.StartsWith("VarTemplate", StringComparison.Ordinal))
+        {
+            return SpecializationKind.Variable;
+        }
+
+        return kind == "FunctionDecl" ? SpecializationKind.Function : SpecializationKind.Class;
+    }
 
     /// <summary>
     ///     Returns whether the header text after the closing <c>&gt;</c> of a specialization's template argument list
@@ -2521,15 +2551,16 @@ internal sealed partial class ClangAstParser
     ///     (<c>:</c>, but not <c>::</c>), the body (<c>{</c>), or the end of a declaration (<c>;</c>) can follow the
     ///     name; attributes go before the name (<c>struct [[deprecated]] S&lt;int&gt;</c>). After a variable's name
     ///     come its initializer (<c>=</c>, <c>{</c>, or <c>(</c>), an array bound or an attribute (<c>[</c>), a GNU or
-    ///     alignment attribute (<c>__attribute__</c>, <c>alignas</c>), or <c>;</c>. A template argument list closed
+    ///     alignment attribute (<c>__attribute__</c>, <c>alignas</c>), or <c>;</c>. After a function's name comes its
+    ///     parameter list (<c>(</c>). A template argument list closed
     ///     too early is followed by the rest of the arguments, such as <c>&gt;</c>, <c>,</c>, or <c>::</c>, which
     ///     never continue a declaration.
     /// </remarks>
     /// <param name="source">The header bytes.</param>
     /// <param name="index">The offset just after the closing <c>&gt;</c>.</param>
-    /// <param name="isVariable">Whether the specialization declares a variable rather than a class.</param>
+    /// <param name="kind">The kind of declaration the specialization declares.</param>
     /// <returns><see langword="true"/> when the text continues the declaration.</returns>
-    private static bool ContinuesSpecializationDeclaration(byte[] source, int index, bool isVariable)
+    private static bool ContinuesSpecializationDeclaration(byte[] source, int index, SpecializationKind kind)
     {
         // Skip the whitespace and comments after the '>'
         while (true)
@@ -2550,12 +2581,17 @@ internal sealed partial class ClangAstParser
 
         var current = source[index];
         var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+        if (kind == SpecializationKind.Function)
+        {
+            return current == (byte)'(';
+        }
+
         if (current is (byte)'{' or (byte)';')
         {
             return true;
         }
 
-        return isVariable
+        return kind == SpecializationKind.Variable
             ? StartsVariableDefinitionTail(source, index, current, next)
             : (current == (byte)':' && next != (byte)':') ||
               StartsWithKeyword(source, index, "final"u8);
@@ -3520,6 +3556,7 @@ internal sealed partial class ClangAstParser
         }
 
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var templateDoc = ReadOwnDoc(node);
         if (refreshOrigin)
         {
@@ -3527,7 +3564,7 @@ internal sealed partial class ClangAstParser
         }
 
         return ParseMethod(templated, accessibility, className) is { } method
-            ? method with { TemplateParams = templateParams, Doc = method.Doc ?? templateDoc }
+            ? method with { TemplateParams = templateParams, RequiresClause = requiresClause, Doc = method.Doc ?? templateDoc }
             : null;
     }
 
@@ -3903,8 +3940,9 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        // Gather the template parameters before reaching the CXXRecordDecl child
+        // Gather the template parameters and the requires-clause before reaching the CXXRecordDecl child
         var tmplParams = CollectTemplateParams(tmplInner);
+        var requiresClause = ReadLeadingRequiresClause(tmplInner);
         var tmplParsed = false;
         foreach (var tmplChild in tmplInner.EnumerateArray())
         {
@@ -3918,7 +3956,7 @@ internal sealed partial class ClangAstParser
                 var nestedCls = BuildClass(tmplChild, $"{nsQualName}::{name}", tmplParams);
                 if (nestedCls != null)
                 {
-                    nestedClasses.Add(nestedCls);
+                    nestedClasses.Add(nestedCls with { RequiresClause = requiresClause });
                 }
 
                 tmplParsed = true;
@@ -4012,19 +4050,20 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     For <c>FunctionTemplateDecl</c>, the method unwraps the inner <c>FunctionDecl</c>
-    ///     and processes it with the template's parameters. A function declared and then defined
+    ///     and processes it with the template's parameters and requires-clause. A function declared and then defined
     ///     (<c>void f(); void f() {}</c>, or the prototype and definition head that CppUnitTest.h's
     ///     <c>TEST_MODULE_INITIALIZE</c> expands to) is one entity, so its declarations share one entry
-    ///     (see <see cref="AddOrMerge"/> and <see cref="MergeFunction"/>).
+    ///     (see <see cref="AddOrMerge"/> and <see cref="MergeFunction"/>). A namespace-scope <c>FunctionDecl</c>
+    ///     with template arguments is an explicit specialization (see <see cref="ApplyExplicitSpecialization"/>).
     /// </remarks>
     /// <param name="node">The <c>FunctionDecl</c> or <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
-    /// <param name="templateParams">The parameters of the enclosing function template; empty otherwise.</param>
+    /// <param name="templateHead">The template head of the enclosing function template; <see cref="TemplateHead.None"/> otherwise.</param>
     /// <param name="canonicalId">
     ///     The id of the first declaration of the function (see <see cref="TrackRedeclaration"/>), or
     ///     <see langword="null"/> when the node has no id.
     /// </param>
-    private void ParseFreeFunction(JsonElement node, string nsQualName, IReadOnlyList<CppTemplateParam> templateParams, string? canonicalId)
+    private void ParseFreeFunction(JsonElement node, string nsQualName, TemplateHead templateHead, string? canonicalId)
     {
         // Unwrap FunctionTemplateDecl: find its inner FunctionDecl and re-enter
         if (GetKind(node) == "FunctionTemplateDecl")
@@ -4086,18 +4125,38 @@ internal sealed partial class ClangAstParser
             location,
             doc)
         {
-            TemplateParams = templateParams,
+            TemplateParams = templateHead.Params,
+            RequiresClause = templateHead.RequiresClause,
             Qualifiers = functionType.Qualifiers,
             HasTrailingReturn = functionType.HasTrailingReturn,
         };
+
+        // The declaration parts clang normalizes are read as written; an explicit specialization has no template head
+        fn = ApplyDeclarationAsWritten(fn, node);
+        if (templateHead.Params.Count == 0)
+        {
+            fn = ApplyExplicitSpecialization(fn, node);
+        }
 
         AddOrMerge(nsQualName, canonicalId, fn, b => b.FreeFunctions, MergeFunction);
     }
 
     /// <summary>
+    ///     The template head of a function template: its template parameters and the constraint of the requires-clause
+    ///     after them.
+    /// </summary>
+    /// <param name="Params">The template parameters; empty for a function that is not a template.</param>
+    /// <param name="RequiresClause">The constraint of the requires-clause, or <see langword="null"/> when there is none.</param>
+    private sealed record TemplateHead(IReadOnlyList<CppTemplateParam> Params, string? RequiresClause)
+    {
+        /// <summary>Gets the head of a declaration that is not a template.</summary>
+        public static TemplateHead None { get; } = new([], null);
+    }
+
+    /// <summary>
     ///     Unwraps a <c>FunctionTemplateDecl</c> node by locating its inner primary
     ///     <c>FunctionDecl</c> child and re-entering <see cref="ParseFreeFunction"/>
-    ///     on it with the template's parameters.
+    ///     on it with the template's parameters and requires-clause.
     /// </summary>
     /// <param name="node">The <c>FunctionTemplateDecl</c> JSON node.</param>
     /// <param name="nsQualName">The qualified name of the enclosing namespace.</param>
@@ -4109,13 +4168,13 @@ internal sealed partial class ClangAstParser
             return;
         }
 
-        var templateParams = CollectTemplateParams(templateInner);
+        var templateHead = new TemplateHead(CollectTemplateParams(templateInner), ReadLeadingRequiresClause(templateInner));
         foreach (var child in templateInner.EnumerateArray())
         {
             UpdateCurrentFile(child);
             if (GetKind(child) == "FunctionDecl")
             {
-                ParseFreeFunction(child, nsQualName, templateParams, canonicalId);
+                ParseFreeFunction(child, nsQualName, templateHead, canonicalId);
                 return; // Process only the primary definition
             }
         }
@@ -4355,7 +4414,7 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Builds the <see cref="CppTypeAlias"/> of a <c>TypeAliasTemplateDecl</c> from its
-    ///     template parameters and its templated <c>TypeAliasDecl</c>.
+    ///     template parameters, its requires-clause, and its templated <c>TypeAliasDecl</c>.
     /// </summary>
     /// <remarks>
     ///     clang attaches the doc comment to the templated alias and to the template itself; the
@@ -4371,6 +4430,7 @@ internal sealed partial class ClangAstParser
         }
 
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var templateDoc = inner.EnumerateArray()
             .Where(child => GetKind(child) == FullCommentKind)
             .Select(ParseFullComment)
@@ -4382,7 +4442,9 @@ internal sealed partial class ClangAstParser
         }
 
         UpdateCurrentFile(templated);
-        return BuildTypeAlias(templated, templateParams, templateDoc);
+        return BuildTypeAlias(templated, templateParams, templateDoc) is { } alias
+            ? alias with { RequiresClause = requiresClause }
+            : null;
     }
 
     /// <summary>
@@ -4588,8 +4650,8 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>
-    ///     Parses a <c>VarTemplateDecl</c> node by collecting its template parameters and passing its
-    ///     templated <c>VarDecl</c> to <see cref="ParseVariable"/>.
+    ///     Parses a <c>VarTemplateDecl</c> node by collecting its template parameters and requires-clause and
+    ///     building its templated <c>VarDecl</c> with <see cref="BuildVariable"/>.
     /// </summary>
     /// <remarks>
     ///     clang attaches the doc comment to the templated <c>VarDecl</c> and to the template itself;
@@ -4606,6 +4668,7 @@ internal sealed partial class ClangAstParser
         }
 
         var templateParams = CollectTemplateParams(inner);
+        var requiresClause = ReadLeadingRequiresClause(inner);
         var templateDoc = inner.EnumerateArray()
             .Where(child => GetKind(child) == FullCommentKind)
             .Select(ParseFullComment)
@@ -4616,7 +4679,10 @@ internal sealed partial class ClangAstParser
         if (templated.ValueKind == JsonValueKind.Object)
         {
             UpdateCurrentFile(templated);
-            ParseVariable(templated, nsQualName, templateParams, templateDoc, canonicalId);
+            if (BuildVariable(templated, templateParams, templateDoc) is { } variable)
+            {
+                AddOrMerge(nsQualName, canonicalId, variable with { RequiresClause = requiresClause }, b => b.Variables, MergeVariable);
+            }
         }
     }
 
@@ -4643,16 +4709,19 @@ internal sealed partial class ClangAstParser
     ///     <c>range</c>, which covers the parameter exactly as written, default included. When an
     ///     endpoint is in a macro expansion or another file, a declaration is rebuilt from the JSON
     ///     without the default: <c>tagUsed</c> or the type, <c>...</c> for a pack, and the name. An
-    ///     unnamed parameter is kept with an empty name.
+    ///     unnamed parameter is kept with an empty name. The parameter clang invents for each <c>auto</c>
+    ///     parameter of an abbreviated function template (<c>x:auto</c> for <c>Numeric auto x</c>, marked
+    ///     <c>isImplicit</c>) is not written in a template header, so it is not a template parameter.
     /// </remarks>
     /// <param name="node">The JSON node to read.</param>
     /// <param name="templateParam">Receives the parameter when the node is a template parameter.</param>
-    /// <returns><see langword="true"/> when <paramref name="node"/> is a template parameter.</returns>
+    /// <returns><see langword="true"/> when <paramref name="node"/> is a template parameter written in the header.</returns>
     private bool TryParseTemplateParam(JsonElement node, out CppTemplateParam templateParam)
     {
         templateParam = null!;
         var kind = GetKind(node);
-        if (kind is not ("TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl"))
+        if (kind is not ("TemplateTypeParmDecl" or "NonTypeTemplateParmDecl" or "TemplateTemplateParmDecl") ||
+            GetBoolProperty(node, IsImplicitProperty))
         {
             return false;
         }
@@ -5057,7 +5126,9 @@ internal sealed partial class ClangAstParser
     ///     from the node's <c>virtual</c> and <c>pure</c> properties (as written, in clang 18 and 22 alike), and
     ///     <c>override</c> and <c>final</c> from attribute children. The explicit specifier of a constructor or
     ///     conversion is read from the header (see <see cref="ReadExplicitSpecifier"/>), and a conversion is named
-    ///     after its type as declared (see <see cref="GetConversionName"/>).
+    ///     after its type as declared (see <see cref="GetConversionName"/>). The specifiers, <c>= default</c>, the
+    ///     trailing requires-clause, and a placeholder return type are read as written (see
+    ///     <see cref="ApplyDeclarationAsWritten"/>).
     /// </remarks>
     /// <param name="node">The method JSON node.</param>
     /// <param name="accessibility">The current access level at the point of declaration.</param>
@@ -5131,7 +5202,7 @@ internal sealed partial class ClangAstParser
         // A member a macro produces takes the comment above the macro use when clang attaches none
         var doc = body.Doc ?? GetUseSiteDoc();
 
-        return new CppFunction(
+        var method = new CppFunction(
             name,
             returnTypeName,
             body.Parameters,
@@ -5153,6 +5224,9 @@ internal sealed partial class ClangAstParser
             IsConversion = isConversion,
             ExplicitSpecifier = explicitSpecifier,
         };
+
+        // The declaration parts clang normalizes are read as written
+        return ApplyDeclarationAsWritten(method, node);
     }
 
     /// <summary>
@@ -5540,7 +5614,10 @@ internal sealed partial class ClangAstParser
             }
         }
 
-        return new CppParameter(name, typeName, defaultValue);
+        return new CppParameter(name, typeName, defaultValue)
+        {
+            IsExplicitObject = GetBoolProperty(node, "explicitObjectParameter"),
+        };
     }
 
     /// <summary>

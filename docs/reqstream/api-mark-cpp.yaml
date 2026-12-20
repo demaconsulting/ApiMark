@@ -26,6 +26,13 @@ sections:
           - ApiMarkCpp-CppGenerator-RenderEnumDeclarationsAndValues
           - ApiMarkCpp-CppGenerator-QualifyNestedTypeNames
           - ApiMarkCpp-CppGenerator-MarkInlineNamespaces
+          - ApiMarkCpp-CppGenerator-RenderExplicitObjectParameters
+          - ApiMarkCpp-CppGenerator-RenderRequiresClauses
+          - ApiMarkCpp-CppGenerator-OmitImplicitTemplateParameters
+          - ApiMarkCpp-CppGenerator-RenderFunctionTemplateSpecializations
+          - ApiMarkCpp-CppGenerator-RenderDefaultedFunctions
+          - ApiMarkCpp-CppGenerator-RenderDeclaredReturnTypes
+          - ApiMarkCpp-CppGenerator-RenderFunctionSpecifiers
           - ApiMarkCpp-CppGenerator-EmitIntraDocLinksInTableCells
           - ApiMarkCpp-CppGenerator-ApplyGitignoreStylePatternSelectionToHeaders
           - ApiMarkCpp-CppGenerator-SearchIncludeFoldersWithoutFollowingFoundLinks
