@@ -8,14 +8,14 @@
 ### Purpose
 
 FileMarkdownWriter is the production file-system implementation of `IMarkdownWriter`.
-It writes Markdown content to an underlying `StreamWriter` over a temporary file next to the
-page, which the factory created through a block-mode FileScope scope, and `Complete` renames it
-over the page in one step, so a reader never sees a partly written page and the earlier page
-stays readable until then. A writer disposed without `Complete` (an emitter that threw partway
+It writes Markdown content to an underlying `StreamWriter` over a FileScope atomic write of the
+page (`AtomicWriteStream`), which the factory opened through a block-mode FileScope scope, and
+`Complete` commits it, replacing the page in one step, so a reader never sees a partly written page
+and the earlier page stays readable until then. A writer disposed without `Complete` (an emitter that threw partway
 through the page) publishes nothing, so a failed run never replaces a page with a truncated
 one. Instances are created exclusively by `FileMarkdownWriterFactory` and are not directly
-constructable by external callers. Each instance owns its `StreamWriter`, the stream of the
-temporary file, and the scope, and releases them in `Complete` or `Dispose`.
+constructable by external callers. Each instance owns its `StreamWriter`, the atomic write
+stream, and the scope, and releases them in `Complete` or `Dispose`.
 
 ### Data Model
 
@@ -25,13 +25,11 @@ temporary file, and the scope, and releases them in `Complete` or `Dispose`.
   instance writes Markdown content to, created with `leaveOpen: true` over `_stream`.
   Ownership is transferred at construction; the writer is disposed by `Complete` after a
   successful flush.
-- `_stream` (`Stream`, private readonly): the newly created temporary file; closed before
-  the rename, or when the page is discarded.
+- `_stream` (FileScope `AtomicWriteStream`, private readonly): the atomic write of the page,
+  over a temporary file next to it; committed by `Complete`, and disposed in `Complete` or
+  `Dispose` (disposal without a commit removes the temporary file).
 - `_scope` (FileScope `Scope`, private readonly): the block-mode scope over the real output
-  folder that created the temporary file; used to remove the temporary file or a link at the
-  page path, and disposed last.
-- `_realRoot`, `_temporary`, `_page` (`string`, private readonly): the real path of the
-  output folder, and the temporary file and the page relative to it.
+  folder, with relaxed durability, that opened the write; disposed last.
 - `_onPublished` (`Action`, private readonly): supplied by the factory and called once the
   page is published, so the factory lists only published pages.
 - `_disposed` (`bool`, private): tracks whether `Complete` or `Dispose` has been called, to
@@ -89,39 +87,36 @@ Markdown navigation link.
 - *Throws*: `ObjectDisposedException` if disposed.
 
 **FileMarkdownWriter.Complete()**: Writes pending content, publishes the page in one step,
-and releases the underlying `StreamWriter`, the temporary file, and the scope.
+and releases the underlying `StreamWriter`, the atomic write, and the scope.
 
 - *Algorithm*: Throws `ObjectDisposedException` when `_disposed` is already true. Otherwise
-  sets `_disposed = true` and, inside a `using` over `_scope`, calls `_writer.Flush()` (the
-  text reaches the temporary file), disposes `_writer` and `_stream` (closing the file, with no
-  flush to storage), and renames the temporary file over the page with `File.Move(..., overwrite:
-  true)`. On Windows a folder link (junction or folder symbolic link) at the page path makes the
-  rename fail; then, only when the block scope's `TryGetInfo` reports `PathFault.LinkRefused`
-  for the page, `TryDelete` removes that link as a name and the rename is tried once more. On any
-  failure, the stream is closed, the temporary file is removed with `TryDelete`, and the
-  exception propagates; the writer is not disposed after a failed flush, because its final
-  flush would replace the failure with a second error. After a successful rename it calls
-  `_onPublished`.
+  sets `_disposed = true` and, inside `using` blocks over `_scope` and `_stream`, calls
+  `_writer.Flush()` (the text reaches the atomic write), disposes `_writer` (which leaves the
+  stream open), and calls `_stream.Commit()`, which replaces the page with the temporary file in
+  one step, with no flush to storage (relaxed durability). A symbolic link, junction, or hard link
+  at the page path is replaced as a name by the commit, never written through. On any failure the
+  `using` blocks dispose the stream without a commit, which removes the temporary file, and the
+  exception propagates; the writer is not disposed after a failed flush, because its final flush
+  would replace the failure with a second error. After a successful commit it calls `_onPublished`.
 - *Postconditions*: the page holds all of the content written; a symbolic link, junction,
   or hard link at the page path was replaced, never written through. The writer is released
   whether or not the page is published, so the following `Dispose` does nothing.
 - *Throws*: `IOException` or `UnauthorizedAccessException` when the content cannot be
-  written or the page cannot be replaced (for example a full disk, a real folder at the page
-  path, or a read-only page on Windows); the temporary file is removed, the earlier page is
-  left as it was, and the page is not reported as published.
-- *Residual window*: the rename finds the page's folder by name (FileScope has no rename), so a
-  folder swapped for a link after the temporary file was created is followed; the rename then
-  fails unless the link's target holds a file with the temporary file's random name.
+  written or the page cannot be replaced (for example a full disk, a real folder put at the page
+  path after the writer was created, or a read-only page on Windows), and a FileScope
+  `PathException` with `PathFault.Changed` when another writer replaced the page during the
+  commit (Linux and macOS); the temporary file is removed, the earlier page is left as it was, and
+  the page is not reported as published.
 
 **FileMarkdownWriter.Dispose()**: Releases the writer; without an earlier `Complete`,
 discards the page.
 
 - *Algorithm*: If `_disposed` is already true (after `Complete` or an earlier `Dispose`),
-  returns immediately. Otherwise sets `_disposed = true`, closes `_stream`, removes the
-  temporary file with the block scope's `TryDelete` (best effort, never throwing), and
-  disposes `_scope`. `_writer` is not disposed on this path: its final flush would write into
-  a file that is being discarded, could fail for a full disk while an exception is already
-  unwinding, and the writer holds no handle of its own (`leaveOpen: true`).
+  returns immediately. Otherwise sets `_disposed = true`, disposes `_stream` without a commit,
+  which removes the temporary file (best effort, never throwing), and disposes `_scope`. `_writer`
+  is not disposed on this path: its final flush would write into a write that is being discarded,
+  could fail for a full disk while an exception is already unwinding, and the writer holds no
+  handle of its own (`leaveOpen: true`).
 - *Postconditions*: without `Complete`, nothing was published: an earlier page at the path
   keeps its content byte for byte and no temporary file is left.
 - Never throws; safe to call multiple times.
@@ -141,22 +136,21 @@ discards the page.
   buried in rendering logic.
 - `Complete` and `Dispose` guard against double release by checking `_disposed` before
   touching `_writer`, because `StreamWriter` is not resilient to multiple dispose calls.
-- I/O exceptions from `_writer` writes and from the rename propagate to the caller unchanged.
+- I/O exceptions from `_writer` writes and from the commit propagate to the caller unchanged.
 - An exception thrown by the emitter between opening and completing the page reaches
   `Dispose` through the `using` block, which discards the page; the earlier page is kept.
 
 ### Dependencies
 
-- **FileScope** (Shared Package, see *FileScope*) — the block-mode `Scope` that created the
-  temporary file removes it (`TryDelete`) when the page is discarded, and removes a folder link
-  at the page path (`TryGetInfo`, `TryDelete`); it is owned and disposed here. The rename itself
-  is `System.IO.File.Move`.
+- **FileScope** (Shared Package, see *FileScope*) — the `AtomicWriteStream` of the page, whose
+  `Commit` replaces the page in one step and whose disposal without a commit removes the temporary
+  file, and the block-mode `Scope` that opened it; both are owned and disposed here.
 - `System.IO.StreamWriter` is a BCL type and is not tracked as a separate software item.
 
 ### Callers
 
 - **FileMarkdownWriterFactory** — the only creator of `FileMarkdownWriter` instances.
-  Creates the temporary file through a block-mode scope, constructs a `StreamWriter` over it
+  Opens the atomic write through a block-mode scope, constructs a `StreamWriter` over it
   configured for UTF-8 without BOM, wraps them in a new `FileMarkdownWriter` with a callback
   that lists the page once it is published, and returns it as `IMarkdownWriter`.
 - **Emitters** (through `IMarkdownWriter`) — call `Complete` at the end of each page and

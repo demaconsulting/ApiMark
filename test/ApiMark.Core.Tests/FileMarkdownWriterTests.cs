@@ -630,19 +630,20 @@ public sealed class FileMarkdownWriterTests : IDisposable
     }
 
     /// <summary>
-    ///     Verifies the failure path of publishing a page on every platform: when a real folder stands at
-    ///     the page path, <see cref="IMarkdownWriter.Complete"/> throws, the folder and its content are
-    ///     kept (it is not a link, so it is never removed), and no temporary file is left.
+    ///     Verifies the failure path of publishing a page on every platform: when a real folder appears at
+    ///     the page path after the writer was created, <see cref="IMarkdownWriter.Complete"/> throws, the
+    ///     folder and its content are kept (it is not a link, so it is never replaced), and no temporary
+    ///     file is left.
     /// </summary>
     [Fact]
     public void FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile()
     {
-        // Arrange: a folder with a file, named like the page; the using declaration only guards an early
-        // failure, and disposing twice is harmless
-        var kept = _scratch.WriteText("folder.md/keep.txt", "kept");
+        // Arrange: open the page, then put a folder with a file at its path; the using declaration only
+        // guards an early failure, and disposing twice is harmless
         var factory = new FileMarkdownWriterFactory(_tempDirectory);
         using var writer = factory.CreateMarkdown("", "folder");
         writer.WriteParagraph("new content");
+        var kept = _scratch.WriteText("folder.md/keep.txt", "kept");
 
         // Act: try to publish the page
         var exception = Record.Exception(writer.Complete);

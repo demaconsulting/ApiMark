@@ -13,6 +13,6 @@ package ApiMarkCore_FileMarkdownWriterFactory {
         }
     }
 
-    // Keeps each page path inside the output folder and creates the page's temporary file through a block-mode scope
+    // Keeps each page path inside the output folder and opens the page's atomic write through a block-mode scope
     dependency FileMarkdownWriterFactory to SharedPackages::FileScope;
 }

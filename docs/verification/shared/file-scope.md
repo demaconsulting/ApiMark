@@ -6,16 +6,16 @@ this Shared Package are defined in the FileScope Shared Package Requirements doc
 
 ### Verification Approach
 
-FileScope is verified by its own repository. Here, each advertised feature that ApiMark relies on is
-proven through the tests of the ApiMark units that use it, with the real package: the
-`OutputManifestTests`, `FileMarkdownWriterFactoryTests`, `FileMarkdownWriterTests`, and
-`GlobFileCollectorTests` of ApiMarkCore, the `ClangAstParserTests` and `CppGeneratorTests` of ApiMarkCpp,
-the `VhdlGeneratorTests` of ApiMarkVhdl, and the `ValidationTests`, `ValidationWorkspaceTests`, and
-`IntegrationTests` of ApiMarkTool. The tests prove that ApiMark gets what it needs from the package (a page
-created in a checked folder, an atomic page list, a link that is never written or deleted through, a proven
-absence, a contained path, an ordered and loop-safe pattern walk, a source read only inside the folders of
-the selected files, a scratch folder removed without following links); they do not re-verify the internals
-of the package.
+FileScope is verified by its own repository. Here, each advertised feature that ApiMark relies on is proven through the
+tests of the ApiMark units that use it, with the real package: the `OutputManifestTests`,
+`FileMarkdownWriterFactoryTests`, `FileMarkdownWriterTests`, and `GlobFileCollectorTests` of ApiMarkCore, the
+`ClangAstParserTests` and `CppGeneratorTests` of ApiMarkCpp, the `VhdlGeneratorTests` of ApiMarkVhdl, and the
+`ValidationTests`, `ValidationWorkspaceTests`, and `IntegrationTests` of ApiMarkTool. The tests prove that ApiMark gets
+what it needs from the package (a page written atomically in a checked folder, an atomic page list, a stale page deleted
+only as the file whose content was checked, an emptied folder and an old temporary file removed without following links,
+a refused link named, a link that is never written or deleted through, a proven absence, a contained path, an ordered
+and loop-safe pattern walk, a source read only inside the folders of the selected files, a scratch folder removed
+without following links); they do not re-verify the internals of the package.
 
 ### Test Environment
 
@@ -34,7 +34,8 @@ too, and are skipped only where the file can still be read (for example when the
 
 All scenarios below pass on Windows, Linux, and macOS. A page or page list that is visible half
 written, a page or page list written through a link, a page read or deleted through a linked folder, a missing
-entry taken for an inaccessible one (or the reverse), a page path that leaves the output folder, or a
+entry taken for an inaccessible one (or the reverse), a page path that leaves the output folder, a file
+deleted whose content was not checked, a folder deleted that is not empty or is a link, or a
 scratch folder whose cleanup follows a link, is a failure. So is a pattern walk that hangs on a link loop,
 returns a file twice or through a link it found, or ignores the order of the patterns, and a VHDL source
 read through a link to a file outside the folders of the selected files.
@@ -52,15 +53,24 @@ searched as the base of its own scope. Tested by `GlobFileCollector_Collect_Rela
 and `GlobFileCollector_CollectBelow_FolderNameWithPatternCharacters_FindsFiles`.
 
 **Atomic Replace** (`FileScope-Write-AtomicReplace`): a page list is written whole, and one whose write is
-refused before the replacement leaves the earlier list byte for byte and no temporary file. Tested by
-`OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages` and
-`OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` (Windows).
+refused before the replacement leaves the earlier list byte for byte and no temporary file; a page written
+through an atomic write stream leaves an existing page untouched until it is committed, is created in folders
+made on demand, replaces a hard link or a folder link at its path without writing through it, and leaves the
+earlier page and no temporary file when it is disposed without a commit or the commit fails. Tested by
+`OutputManifest_Update_NoPreviousManifest_DeletesNothingAndListsWrittenPages`,
+`OutputManifest_Update_PageListCannotBeWritten_DeletesNothingAndKeepsList` (Windows),
+`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted`,
+`FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile`,
+`FileMarkdownWriterFactory_CreateMarkdown_HardLinkAtPagePath_LeavesLinkedFileUnchanged`,
+`FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget`,
+`FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage`, and
+`FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile`.
 
-**Create New** (`FileScope-Write-CreateNew`): a page's temporary file is created next to an existing page
-without touching it, in folders created on demand, and never behind a folder link inside the output folder.
-Tested by `FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted`,
-`FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile`, and
-`FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside`.
+**Relaxed Durability** (`FileScope-Write-RelaxedDurability`): pages written in a scope with relaxed durability
+still replace the earlier page in one step and are never published when abandoned. Tested by
+`FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted` and
+`FileMarkdownWriterFactory_CreateMarkdown_ExceptionBeforeComplete_KeepsEarlierPage`. That nothing is flushed is
+a performance property, not tested by timing.
 
 **Block Links** (`FileScope-Scope-BlockLinks`): a stale page behind a linked folder is neither read nor
 deleted and stays listed; a path through a linked folder and the link itself are reported as links; a
@@ -78,7 +88,7 @@ through the tool, and nothing is written where the link leads. Tested by
 `ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside`.
 
 **Allow Hard Links** (`FileScope-Scope-AllowHardLinks`): an unchanged stale page with a second hard link
-outside the output folder is hashed and deleted as one name, and the other name keeps its content.
+outside the output folder is checked and deleted as one name, and the other name keeps its content.
 Tested by `OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`; a VHDL source with a second
 hard link outside its folder is read. Tested by `VhdlGenerator_Parse_SourceWithSecondHardLink_IsRead`.
 
@@ -92,10 +102,16 @@ Tested by `OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths`,
 `OutputManifest_Update_UnreadablePageList_DeletesNothingAndKeepsList` (Windows), and
 `OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed` (Windows).
 
-**Entry Identity** (`FileScope-Query-EntryIdentity`): the identity, length, and last write time that
-`TryGetInfo` reports for a stale page before its content is checked differ from those reported right
-before its deletion once a file with the same bytes has been renamed over it, so the page is kept and
-stays listed. Tested by `OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed`.
+**Conditional Deletion** (`FileScope-Delete-IfInspected`): an unchanged stale page is deleted after its
+content was checked on the opened file, and its second hard link keeps its content; a page whose content
+differs is kept; on Windows a file cannot be renamed over the page while it is checked, so the checked page is
+deleted; on Linux and macOS a page replaced during the check is kept and stays listed; a read-only page on
+Windows is reported and stays listed. Tested by `OutputManifest_Update_StaleEntry_DeletesPageAndEmptiedFolders`,
+`OutputManifest_Update_StalePageEditedByUser_IsKeptWarnedAndDropped`,
+`OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`,
+`OutputManifest_Update_StalePageReplacedWhileChecked_ReplacementIsRefused` (Windows),
+`OutputManifest_Update_StalePageReplacedWhileChecked_IsKeptAndStillListed` (Linux and macOS), and
+`OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` (Windows).
 
 **Names and Kinds** (`FileScope-List-NamesAndKinds`): a page renamed only in case is recognized by the
 stored name; the first run counts the unlisted Markdown files of the folder tree; another page list
@@ -105,15 +121,28 @@ by `OutputManifest_Update_CaseOnlyRename_KeepsRegeneratedPage`,
 `OutputManifest_Update_OtherPageListIsFolder_DeletesNothingAndWarns`, and
 `OutputManifest_Update_TwoPageListsShareFolder_EachDeletesOnlyItsOwnStalePages`.
 
-**One-Name Deletion** (`FileScope-Delete-OneName`): a stale page is deleted as one name and its emptied
-folders stay; a second hard link keeps its content; a read-only page is reported and stays listed; a
-discarded page's temporary file is removed; a folder link at a page path is removed as the link while its
-target keeps its file. Tested by
-`OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders`,
-`OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName`,
-`OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt` (Windows),
-`FileMarkdownWriter_Dispose_WithoutComplete_DiscardsPage`, and
-`FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget`.
+**Empty-Folder Deletion** (`FileScope-Delete-EmptyFolder`): the folders that the deletion of stale pages
+leaves empty are removed from the deepest up, while a folder that still holds a page or a user's file, a
+folder the user left empty, and the output folder itself (also when it is reached through a link) are kept.
+Tested by `OutputManifest_Update_StaleEntry_DeletesPageAndEmptiedFolders`,
+`OutputManifest_Update_FolderWithOtherFiles_KeepsFolder`, and
+`OutputManifest_Update_OutputFolderIsLink_DeletesStalePages`.
+
+**Stale Temporaries** (`FileScope-Delete-StaleTemporaries`): a run that removes stale pages also removes the
+temporary files of killed writes that are an hour old, in the output folder and in the folders of the pages it
+wrote or deleted, and keeps a recent one and every file whose name only resembles the pattern; keep mode
+removes none; the NuGet package leaves out a file with the temporary name and packs a file with a similar name.
+Tested by `OutputManifest_Update_StaleTemporaryFiles_AreRemovedOnceOld`,
+`OutputManifest_Update_RemoveStaleFalse_KeepsStaleTemporaryFiles`, and
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_PacksUserFilesNamedLikePageLists`.
+
+**Link Path** (`FileScope-Decision-LinkPath`): the warning for a stale page inside a linked folder names that
+folder; a stale page that is itself a link is told apart from it and dropped; a page refused because of a
+folder link inside the output folder names the link, directly and end to end through the tool. Tested by
+`OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted`,
+`OutputManifest_Update_StalePageReplacedByLink_IsKeptWarnedAndDropped`,
+`FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside`, and
+`ApiMarkTool_Outputs_FolderLinkInsideOutputFolder_FailsWithoutWritingOutside`.
 
 **Resolve Under** (`FileScope-Path-ResolveUnder`): page list entries that are rooted, escape, or are not
 pages are ignored; written files that escape are rejected before anything changes; page paths a

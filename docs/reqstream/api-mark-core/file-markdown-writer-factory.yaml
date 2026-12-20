@@ -63,7 +63,7 @@ sections:
               for managing the physical directory tree; delegating directory creation
               to the factory keeps generators free of filesystem-management concerns.
             children:
-              - FileScope-Write-CreateNew
+              - FileScope-Write-AtomicReplace
             tests:
               - FileMarkdownWriterFactory_CreateMarkdown_NonExistentDirectory_CreatesDirectory
               - FileMarkdownWriterFactory_CreateMarkdown_WithSubFolder_CreatesDirectoryAndFile
@@ -98,8 +98,8 @@ sections:
               leave a truncated page behind. A link at a page path must never make ApiMark
               overwrite a file outside the output folder.
             children:
-              - FileScope-Write-CreateNew
-              - FileScope-Delete-OneName
+              - FileScope-Write-AtomicReplace
+              - FileScope-Write-RelaxedDurability
             tests:
               - FileMarkdownWriterFactory_CreateMarkdown_ExistingPage_KeepsOldContentUntilCompleted
               - FileMarkdownWriterFactory_CreateMarkdown_ExceptionBeforeComplete_KeepsEarlierPage
@@ -108,7 +108,7 @@ sections:
               - FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget
               - windows@FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage
           - id: ApiMarkCore-FileMarkdownWriterFactory-StayInsideOutputFolder
-            title: FileMarkdownWriterFactory shall refuse, with an UnauthorizedAccessException that names the page, to write a page when a symbolic link or junction inside the output folder is on its way, and shall write nothing then, while following links on the way to the output folder itself.
+            title: FileMarkdownWriterFactory shall refuse, with an UnauthorizedAccessException that names the page and, when FileScope can, the link, to write a page when a symbolic link or junction inside the output folder is on its way, and shall write nothing then, while following links on the way to the output folder itself.
             justification: |
               A link inside the output folder, planted on purpose or left by a copy step, must never
               make ApiMark write a page outside the output folder. The output folder itself is the
@@ -116,6 +116,7 @@ sections:
             children:
               - FileScope-Scope-BlockLinks
               - FileScope-Path-RealPath
+              - FileScope-Decision-LinkPath
             tests:
               - FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside
               - FileMarkdownWriterFactory_CreateMarkdown_OutputFolderIsLink_WritesPageInTarget

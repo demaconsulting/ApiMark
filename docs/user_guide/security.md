@@ -54,13 +54,14 @@ file outside the folders of the files you selected. C++ headers are read by clan
 `#include` wherever it leads. In the output folder it also writes its page list, the list of the pages it wrote:
 `.apimark-manifest`, or `.apimark-manifest-<key>` with `--manifest-key` (each MSBuild `ApiMarkOutput` item passes a key
 derived from its name). A key is 1 to 64 ASCII letters, digits, `-` or `_`, starting with a letter or digit, so a page
-list name can never leave the output folder; any other key is rejected. Every page and page list is written to a
-temporary file next to it (`.apimark-<hex>.tmp` for a page, `.fs-<hex>.tmp` for a page list) and then replaces it in one
-step, so a reader never sees a partly written file; the temporary file is removed on every failure except a killed
-process, and ApiMark never deletes or packs one that a killed run left behind. Pages are not flushed to storage one by
-one, so a power loss can lose pages of the last run, never leave a half-written one. A page's temporary file is created
-through the DemaConsulting.FileScope package one name at a time from the output folder, refusing any symbolic link or
-junction inside the output folder, so such a link makes that page fail with an error instead of redirecting it. A
+list name can never leave the output folder; any other key is rejected. Every page and page list is written through the
+DemaConsulting.FileScope package to a temporary file next to it (`.fs-<12 hex>.tmp`) and then replaces it in one step,
+so a reader never sees a partly written file; the temporary file is removed on every failure except a killed process,
+is never packed, and a later run that deletes stale pages removes one that a killed run left behind once it is 10
+minutes old. Pages are not flushed to storage one by one, so a power loss can lose pages of the last run, never leave a
+half-written one; the page list is flushed. A page is written one name at a time from the output folder, refusing any
+symbolic link or junction inside the output folder, so such a link makes that page fail with an error that names the
+link instead of redirecting it. A
 symbolic link, junction, or hard link at the path of a page is replaced as a name, never written through. The `--log`
 and `--results` files are ordinary files at the paths you name and are written like any other tool's output. A
 symbolic link or junction at the path of a page list is never read,
@@ -68,22 +69,19 @@ written through, or replaced: ApiMark leaves it in place, warns, and deletes no 
 deletes in the output folder are `.md`
 pages that its own list, written by an earlier run with the same key, names and the current run did not write again, and
 whose content still matches the hash recorded in the list when ApiMark wrote them (a page edited or re-created since, or
-replaced by a link, is kept with a warning). It never deletes a folder, so a folder that this leaves empty stays in
-place. It reads the other page lists in the
+replaced by a link, is kept with a warning), then the folders that this leaves empty, never the output folder itself,
+each only while it is a real folder (not a link) with no entries, and the old temporary files of killed writes
+described above. It reads the other page lists in the
 root of the output folder, never writes or deletes them, and never deletes a page that one of them names; when one
 cannot be read, it deletes no page. It replaces its list before it deletes any page, and deletes nothing when the list
 cannot be written. Before deleting, it checks every entry of its list: an entry that is not a relative `.md` path inside
 the output folder is ignored with a warning. Every read, check, and deletion of a page list or stale page walks the path
 one name at a time from the output folder and decides on the opened handles, refusing any symbolic link or junction
 inside the output folder, so an edited list or a link swapped in during the run cannot make ApiMark read or delete files
-outside the output folder or files that are not pages. The content check and the deletion of a stale page are two
-steps: right before the deletion ApiMark checks that the name still leads to the same file it checked (same file
-identity, size, and last write time) and keeps a page that was replaced or changed in between, with a warning, for a
-later run to check again. A file swapped in during the brief moment between that last check and the deletion, or a
-rewrite that keeps identity, size, and time, is not detected; running one ApiMark run at a time per output folder, as
-required, rules this out. The rename that publishes a page finds the page's folder by name, so a folder swapped for a
-link in the brief moment after the temporary file was created makes the rename fail, unless the link's target holds a
-file with the temporary file's random name. The
+outside the output folder or files that are not pages. The content check and the deletion of a stale page are one
+operation on the same opened file, so a file put at the page's name during the check is never deleted unchecked: on
+Windows nobody can replace the page while it is checked, and on Linux and macOS a page replaced or changed during the
+check is kept, with a warning, for a later run to check again. The
 pages the current run wrote are read back for the content hash in the page list following links, so a link swapped in
 after a page was written can only change the recorded hash, never what is deleted. On network
 shares, container overlay file systems, and other file systems that are not known to be local, the handle-based checks

@@ -192,10 +192,10 @@ the page lists (`.apimark-manifest`, `.apimark-manifest-<key>` with a lower-case
 matches each root file name against the regular expression `^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?\z`,
 the same grammar as `OutputManifest.IsPageListFile`, so any other file, even one whose name starts with
 `.apimark-manifest` (such as `.apimark-manifest.notes.md`), is packed. A second batched `Remove` drops, in
-every folder, the temporary file that a killed build leaves next to a page (ApiMark's `.apimark-<hex>.tmp`) or
-a page list (FileScope's `.fs-<hex>.tmp`): `^\.(fs|apimark)-[0-9a-f]+\.tmp\z`. FileScope's name is observed
-behavior of the release in use, not an advertised contract (see *FileScope*, Known Limits; an advertised pattern
-is requested in demaconsulting/FileScope#32). The package therefore holds the pages and the
+every folder, the temporary file that a killed build leaves next to a page or a page list, both written by
+FileScope: `^\.fs-[0-9a-f]{12}\.tmp\z`. The pattern is FileScope's stable temporary-name contract since 0.2.0
+(`Scope.IsTemporaryName`); the task targets `netstandard2.0` and cannot call FileScope, so the targets file
+repeats it and must follow that contract (see *FileScope*, Known Limits). The package therefore holds the pages and the
 user's own files only. Because the tool has already
 deleted the stale pages, the package holds no pages of removed API items.
 

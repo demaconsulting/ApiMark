@@ -105,10 +105,10 @@ throw, that the page keeps its earlier content, that no temporary file is left, 
 page is not reported as published. Tested by
 `FileMarkdownWriter_Complete_ReadOnlyPage_ThrowsAndKeepsEarlierPage`.
 
-**Folder at the page path is kept**: On every platform, verifies that completing a page whose path is
-a real folder throws `IOException` or `UnauthorizedAccessException`, that the folder and its file are
-kept (it is not a link, so it is never removed), that no temporary file is left, and that the page is not
-reported as published. Tested by `FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile`.
+**Folder at the page path is kept**: On every platform, verifies that completing a page whose path has become a real
+folder after the writer was created throws `IOException` or `UnauthorizedAccessException`, that the folder and its file
+are kept (it is not a link, so it is never replaced), that no temporary file is left, and that the page is not reported
+as published. Tested by `FileMarkdownWriter_Complete_FolderAtPagePath_ThrowsAndLeavesNoTemporaryFile`.
 
 **WriteHeading rejects level below 1**: Verifies that `WriteHeading(0, ...)` throws
 `ArgumentOutOfRangeException`, enforcing the CommonMark lower bound. Tested by

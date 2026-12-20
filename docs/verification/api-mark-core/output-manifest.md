@@ -68,15 +68,16 @@ apart and adds the case-sensitive assertion only there.
   write leaves), and an entry without a recorded content are kept, reported once, and dropped from the
   list; a stale page that cannot be read to check it is kept, reported, and still listed with its recorded
   content; a written page that cannot be read back is listed without a recorded content, with a warning.
-- A stale page replaced or changed after its content was checked and before its deletion is kept,
-  reported, and still listed with its recorded content, so a later run checks it again.
-- When one stale page of a run is deleted and another is not (replaced after the check, or it cannot be
+- A stale page is deleted only as the file whose content was checked: on Linux and macOS a page replaced
+  while it is checked is kept, reported, and still listed with its recorded content, so a later run checks
+  it again; on Windows it cannot be replaced while it is checked.
+- When one stale page of a run is deleted and another is not (replaced during the check, or it cannot be
   deleted), only the deleted page is dropped from the list; the other stays listed with its recorded
   content, and a later run deletes it.
 - Keep mode carries an earlier entry byte for byte with the content recorded when ApiMark wrote it.
 - The first run warns once when unlisted Markdown files are present, and not in keep mode or later runs.
-- Stale pages are deleted; every folder, also one that the deletion leaves empty, and the output folder
-  are kept.
+- Stale pages are deleted, and so are the folders that this leaves empty; a folder that still holds a file,
+  a folder the user left empty, and the output folder are kept.
 - Unlisted files are never deleted; invalid entries are reported, never deleted, and dropped from the list.
 - A case-only rename keeps the page just written.
 - A page in a linked folder, or one that cannot be deleted, is kept, reported, and still listed.
@@ -88,8 +89,8 @@ apart and adds the case-sensitive assertion only there.
   write it deletes the stale page.
 - A list that still names a stale page, as left by a run that stopped after writing its list but before
   deleting, makes the next run delete that page.
-- Temporary files in the output folder (named like an old temporary page list or like FileScope's temporary
-  file) are never deleted.
+- FileScope's temporary files of killed writes are removed once they are old, in remove mode only; a recent
+  one and files whose names only resemble the pattern are never deleted.
 - A stale page replaced by a link is kept with its target and dropped from the list with a warning; a page
   list that is a link is never read, and nothing is deleted; a stale page with a second hard link is
   deleted as one name; an output folder reached through a link still has its stale pages deleted.
@@ -113,7 +114,7 @@ apart and adds the case-sensitive assertion only there.
 - A stale page that cannot be checked is kept and still listed with its recorded content: silently in keep
   mode, with one warning in remove mode; a later run that can check it deletes it.
 - A case-only rename whose folder cannot be checked keeps the earlier entry listed with a warning and
-  deletes nothing; a stale page in a folder that cannot be checked is treated as inside a linked folder.
+  deletes nothing.
 - A run that writes nothing into an output folder that cannot be checked warns once and changes nothing.
 - A stale page that another list names and that cannot be checked is dropped from the own list, kept, and
   counted in the note.
@@ -131,10 +132,11 @@ version 2 header, with the documented encoding and line ends.
 files and a text file gets one warning that counts two files on the first run and none on the second; a
 folder without unlisted pages and a keep-mode first run give no warning.
 
-**OutputManifest_Update_StaleEntry_DeletesPageAndKeepsFolders**: pages in nested folders that the next
-run does not write are deleted, while their emptied folders stay without files, and the kept pages and the
-output folder stay; a run that writes nothing leaves the page list as the only file, with every folder still
-in place.
+**OutputManifest_Update_StaleEntry_DeletesPageAndEmptiedFolders**: pages in nested folders that the next
+run does not write are deleted together with the folders they leave empty, from the deepest up, while a
+folder that still holds a page, a folder the user left empty, and the output folder stay, with no line; a run
+that writes nothing leaves the page list as the only file, removes the folder it emptied, and keeps the
+user's empty folder and the output folder.
 
 **OutputManifest_Update_FolderWithOtherFiles_KeepsFolder**: a stale page is deleted, but its folder stays
 because the user put a file there.
@@ -143,7 +145,7 @@ because the user put a file there.
 deleted, nor listed, nor reported.
 
 **OutputManifest_Update_RemoveStaleFalse_KeepsPagesAndStillListsThem**: a keep-mode run keeps a stale
-page and lists it with the new pages; the next normal run deletes it and keeps its emptied folder.
+page and lists it with the new pages; the next normal run deletes it and the folder it emptied.
 
 **OutputManifest_Update_RemoveStaleFalse_CarriesRecordedContentOfEditedPage**: a listed page is edited and
 no longer written; a keep-mode run leaves its entry byte for byte as ApiMark recorded it, and the next
@@ -168,25 +170,31 @@ be read gives one warning and is listed as a path alone; a later run that no lon
 it with the "no record" warning and drops it.
 
 **OutputManifest_Update_StalePageCannotBeRead_IsKeptAndStillListed**: a stale page that cannot be read is
-not deleted, gives one warning (that it could not be read, or, where it cannot even be inspected, that it
-could not be checked), and the list stays byte for byte as it was; once readable again, the next run
-deletes it.
+not deleted, gives one warning (that it could not be checked or deleted, or, where it cannot even be
+inspected, that it could not be checked), and the list stays byte for byte as it was; once readable again,
+the next run deletes it.
 
-**OutputManifest_Update_StalePageReplacedAfterCheck_IsKeptAndStillListed**: through the internal
-`beforeDelete` hook, a file with the same bytes is renamed over the stale page `Old.md` after its content
-was checked and right before its deletion; the replacing file is kept, exactly one warning says that the
-page was replaced or changed after ApiMark checked it, and the list stays byte for byte as it was; the next
-run, without the hook, checks the content again and deletes the page with no line.
+**OutputManifest_Update_StalePageReplacedWhileChecked_IsKeptAndStillListed** (Linux and macOS; skipped on
+Windows): through the internal `whileChecking` hook, a file with the same bytes is renamed over the stale page
+`Old.md` while FileScope holds it for the content check; the replacing file is kept, exactly one warning says
+that the page was replaced or changed while ApiMark checked it, and the list stays byte for byte as it was; the
+next run, without the hook, checks the content again and deletes the page with no line.
 
-**OutputManifest_Update_OneOfTwoStalePagesReplacedAfterCheck_DeletesOtherAndKeepsItListed**: two stale
-pages are pending deletion in one run, and through the internal `beforeDelete` hook a file with the same
-bytes is renamed over one of them right before its deletion, in both deletion orders; the other page is
-deleted and no longer listed, while the replaced page is kept, gives exactly one warning, and stays listed
-with the content ApiMark wrote; the next run, without the hook, deletes it with no line.
+**OutputManifest_Update_StalePageReplacedWhileChecked_ReplacementIsRefused** (Windows; skipped elsewhere):
+through the same hook, the rename over the stale page `Old.md` is refused with an `IOException` or
+`UnauthorizedAccessException` while FileScope holds the page; the checked page is deleted, no line is written,
+and the list names only `api.md`.
+
+**OutputManifest_Update_OneOfTwoStalePagesReplacedWhileChecked_DeletesOtherAndKeepsItListed** (Linux and
+macOS; skipped on Windows): two stale pages are pending deletion in one run, and through the internal
+`whileChecking` hook a file with the same bytes is renamed over one of them during its check, in both deletion
+orders; the other page is deleted and no longer listed, while the replaced page is kept, gives exactly one
+warning, and stays listed with the content ApiMark wrote; the next run, without the hook, deletes it with no
+line.
 
 **OutputManifest_Update_OneOfTwoStaleFilesCannotBeDeleted_DeletesOtherAndKeepsItListed**: two stale pages
 are pending deletion in one run and one of them is read-only; the other page is deleted and no longer
-listed, while the read-only page stays on disk, gives exactly one "could not delete" warning, and stays
+listed, while the read-only page stays on disk, gives exactly one "could not check or delete" warning, and stays
 listed with the content ApiMark wrote; once writable again, the next run deletes it.
 
 **OutputManifest_Update_UnsafeEntries_NeverDeletesOutsideOrNonPageFiles**: a tampered list names
@@ -200,7 +208,8 @@ the written page exists, only one page is left, and on a case-sensitive folder i
 
 **OutputManifest_Update_StalePageInLinkedFolder_IsNotDeleted**: a listed page behind a linked folder (a
 junction on Windows, a symbolic link elsewhere) pointing outside the output folder is neither read nor
-deleted, its content is unchanged, it is reported as inside a linked folder, and it stays listed.
+deleted, its content is unchanged, the one warning names the linked folder `Linked` exactly, and it stays
+listed.
 
 **OutputManifest_Update_StalePageReplacedByLink_IsKeptWarnedAndDropped**: after a run listed `Old.md`, the
 user replaced it by a link (a junction on Windows, a symbolic link to a file elsewhere); a run that no
@@ -213,17 +222,21 @@ output folder, writes no line, and the other name keeps the content.
 
 **OutputManifest_Update_OutputFolderIsLink_DeletesStalePages**: the output folder is given as a link to the
 real folder (a junction on Windows, a symbolic link elsewhere); a run through the link that no longer
-writes `Ns/Old.md` deletes it, keeps its emptied folder, writes no line, and keeps the link and the real
+writes `Ns/Old.md` deletes it and the folder it emptied, writes no line, and keeps the link and the real
 folder.
 
 **OutputManifest_Update_PageListIsLink_DeletesNothingAndWarns**: the plain page list is a link (a junction
 on Windows, a symbolic link to a list outside the output folder elsewhere); the run deletes nothing, leaves
 the link and the outside list unchanged, and gives one warning that the list is a link.
 
-**OutputManifest_Update_TemporaryFilesInFolder_AreNeverDeleted**: a file named like the temporary page list
-of an earlier ApiMark version (an hour old), files named like FileScope's temporary file of an
-interrupted page list write, in the root and in a subfolder, and a file named like the temporary file of an
-interrupted page write all survive a run that deletes a stale page.
+**OutputManifest_Update_StaleTemporaryFiles_AreRemovedOnceOld**: hour-old files with FileScope's temporary
+name in the root, in the folder of a written page, and beside a stale page are removed by a run that deletes
+stale pages, and so is the folder that held only the stale page and the leftover; a recent temporary file and
+hour-old files whose names only resemble the pattern (the temporary page list of an earlier ApiMark version,
+an earlier `.apimark-<hex>.tmp` page file, upper-case hex digits, 11 digits) stay, and no line is written.
+
+**OutputManifest_Update_RemoveStaleFalse_KeepsStaleTemporaryFiles**: a keep-mode run leaves an hour-old file
+with FileScope's temporary name in place.
 
 **OutputManifest_Update_StaleFileCannotBeDeleted_WarnsAndKeepsListingIt**: a read-only stale page is
 reported and stays listed; once writable, the next run deletes it.
@@ -237,12 +250,12 @@ cannot be written (read-only list on Windows, read-only output folder elsewhere)
 `Ns/Old.md`, gives one warning that the list could not be written, and leaves no `*.tmp` file; both blocks
 refuse the write before the replacement, so the list stays byte for byte as it was (a refusal after the
 replacement, which leaves the new list naming the same stale page, cannot be provoked portably). Once the list
-can be written, the next run deletes the stale page (its emptied folder stays) and lists only the written pages.
+can be written, the next run deletes the stale page and the folder it emptied and lists only the written pages.
 
 **OutputManifest_Update_ListNamesStalePageLeftByStoppedRun_NextRunDeletesIt**: a list that names `api.md`
 and the stale page `Ns/Old.md` with their recorded content, which is still on disk unchanged (the state a
 run leaves when it stops after writing
-its list but before deleting), makes a run that writes `api.md` delete the page (its emptied folder stays),
+its list but before deleting), makes a run that writes `api.md` delete the page and the folder it emptied,
 list only `api.md`, and write no line.
 
 **OutputManifest_Update_InvalidWrittenFile_ThrowsArgumentException**: a written path that leaves the
@@ -267,7 +280,7 @@ spelled the same, once as `Shared/P.md`); list `a` wrote it and then stops writi
 `a` no longer names it, and exactly one `Note:` line names `.apimark-manifest-b`.
 
 **OutputManifest_Update_SharedPageNoLongerWrittenByEither_IsDeletedByLaterRun**: after list `a` handed the
-shared page to list `b`, list `b` stops writing it too; the page is deleted and its emptied folder stays.
+shared page to list `b`, list `b` stops writing it too; the page and the folder it emptied are deleted.
 
 **OutputManifest_Update_NoPreviousManifest_IgnoresPagesOfOtherPageLists**: list `b` names `b.md`; the first
 run of list `a` warns about ` 1 Markdown file(s)`, the user's file only, and deletes nothing.
@@ -292,12 +305,11 @@ empty, white space, `a.b`, `../x`, `a/b`, `a\b`, `-a`, `_a`, `é`, and 65 letter
 **OutputManifest_GetFileName_ReturnsPlainOrKeyedName**: no key gives `.apimark-manifest`, `Docs` gives
 `.apimark-manifest-docs`, and an invalid key throws.
 
-**OutputManifest_IsPageListFile_RecognizesExactPageListNames**: `.apimark-manifest` and
-`.apimark-manifest-docs` are recognized; temporary names (`.apimark-manifest.<32 hex digits>.tmp`,
-`.apimark-manifest-docs.<32 hex digits>.tmp`, `.fs-<hex>.tmp`, and `.apimark-<hex>.tmp`), `.apimark-manifest-Docs`,
-`.APIMARK-MANIFEST`, upper-case hex digits, a `.TMP` extension, 31 hex digits, a non-hex digit,
-`.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`, `api.md`, `.apimark-manifest-`,
-`.apimark-manifest.bak`, `.apimark-manifest-a.b`, `sub/.apimark-manifest`, and
+**OutputManifest_IsPageListFile_RecognizesExactPageListNames**: `.apimark-manifest` and `.apimark-manifest-docs` are
+recognized; temporary names (`.apimark-manifest.<32 hex digits>.tmp`, `.apimark-manifest-docs.<32 hex digits>.tmp`,
+FileScope's `.fs-<12 hex>.tmp`, and `.apimark-<hex>.tmp`), `.apimark-manifest-Docs`, `.APIMARK-MANIFEST`, upper-case hex
+digits, a `.TMP` extension, 31 hex digits, a non-hex digit, `.apimark-manifest.notes.md`, `.apimark-manifest-notes.md`,
+`api.md`, `.apimark-manifest-`, `.apimark-manifest.bak`, `.apimark-manifest-a.b`, `sub/.apimark-manifest`, and
 `.apimark-manifest-docs.notes.tmp` are not.
 
 **OutputManifest_GetPathState_ClassifiesExistingAndMissingPaths**: through a block-mode scope over the
@@ -324,15 +336,11 @@ for byte with the recorded content, and writes no line.
 **OutputManifest_Update_InaccessibleStalePage_IsKeptAndStillListed**: a remove-mode run that no longer
 writes `Ns/Old.md`, while the probe cannot check it, keeps the page, gives one "could not check stale page
 'Ns/Old.md'" warning, and leaves the list byte for byte; the next run without the denial deletes the page
-and keeps its emptied folder.
+and the folder it emptied.
 
 **OutputManifest_Update_CaseTwinFolderInaccessible_KeepsEntryListed**: an earlier run lists `Ns/old.md`;
 this run writes `Ns/Old.md` while the probe cannot check the folder `Ns`. No file in `Ns` is deleted, the
 list names both spellings, and one "could not check stale page 'Ns/old.md'" warning is given.
-
-**OutputManifest_Update_StalePageInUncheckableFolder_IsNotDeleted**: a run that no longer writes
-`Ns/Old.md`, while the probe cannot check only the folder `Ns` (the page itself is found), keeps the page,
-gives one "inside a linked folder" warning, and still lists it.
 
 **OutputManifest_Update_NothingWrittenAndFolderInaccessible_WarnsAndChangesNothing**: an earlier list names
 `api.md` and `Old.md`; a run that writes nothing while the probe cannot check the output folder keeps both

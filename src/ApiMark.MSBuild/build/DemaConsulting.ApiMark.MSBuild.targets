@@ -139,9 +139,11 @@
            output folder, not pages. Only the exact names ApiMark writes in the root of the folder are
            left out (the same grammar as OutputManifest.IsPageListFile); any other file is packed, even
            one whose name starts with .apimark-manifest. The temporary file of a page or page list write
-           that a killed build interrupted (.apimark-<hex>.tmp for a page, .fs-<hex>.tmp for a page list,
-           which DemaConsulting.FileScope writes; both are removed on every other failure) is left out in
-           every folder. A file or
+           that a killed build interrupted is left out in every folder: DemaConsulting.FileScope writes
+           both and names them .fs-<12 lowercase hex digits>.tmp, a stable contract of FileScope 0.2.0
+           (Scope.IsTemporaryName); this task targets netstandard2.0 and cannot call FileScope, so the
+           pattern is repeated here and must follow it. A later run removes such files once they are
+           old, and every other failure removes them at once. A file or
            folder name with special characters (' ; % $ @ ( ) or spaces) is safe here: items from a
            wildcard keep their names escaped (' as %27, ; as %3B), and metadata puts that escaped text
            into the condition, so a name never changes how the condition is parsed, and none of those
@@ -150,7 +152,7 @@
                         Condition="'%(_ApiMarkDocsFile.RecursiveDir)' == ''
                                    and $([System.Text.RegularExpressions.Regex]::IsMatch('%(_ApiMarkDocsFile.Filename)%(_ApiMarkDocsFile.Extension)', '^\.apimark-manifest(-[a-z0-9][a-z0-9_-]{0,63})?\z'))" />
       <_ApiMarkDocsFile Remove="@(_ApiMarkDocsFile)"
-                        Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_ApiMarkDocsFile.Filename)%(_ApiMarkDocsFile.Extension)', '^\.(fs|apimark)-[0-9a-f]+\.tmp\z'))" />
+                        Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_ApiMarkDocsFile.Filename)%(_ApiMarkDocsFile.Extension)', '^\.fs-[0-9a-f]{12}\.tmp\z'))" />
       <!-- Copying the items keeps their PackagePath metadata exactly as it was set above -->
       <TfmSpecificPackageFile Include="@(_ApiMarkDocsFile)" />
       <_ApiMarkDocsFile Remove="@(_ApiMarkDocsFile)" />

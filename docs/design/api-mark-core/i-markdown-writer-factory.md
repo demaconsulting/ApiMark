@@ -49,11 +49,11 @@ disk; test doubles capture writes in memory.
 - *Throws*: `ArgumentException` when `outputDirectory` is null, empty, or whitespace.
 
 **FileMarkdownWriterFactory.CreateMarkdown**: Resolves `{subFolder}/{name}.md` under
-`_outputDirectory` with FileScope's `FsPath.ResolveUnder` (path-traversal checked), creates a
-temporary file next to the page through a block-mode FileScope scope (`CreateNew`, which creates
-the missing folders and refuses a link inside the output folder), and wraps a UTF-8
-`StreamWriter` over it in a `FileMarkdownWriter`, which renames it over the page in one step when
-it is completed and removes it when disposed without completion.
+`_outputDirectory` with FileScope's `FsPath.ResolveUnder` (path-traversal checked), opens an
+atomic write of the page through a block-mode FileScope scope with relaxed durability
+(`OpenWriteAtomic`, which creates the missing folders and refuses a link inside the output folder),
+and wraps a UTF-8 `StreamWriter` over it in a `FileMarkdownWriter`, which commits it, replacing the
+page in one step, when it is completed and discards it when disposed without completion.
 
 ### Error Handling
 
@@ -67,8 +67,8 @@ interface. `FileMarkdownWriterFactory` handles errors as follows:
   whitespace. The page path is resolved via `FsPath.ResolveUnder`; if
   `subFolder` or `name` resolves outside the output root (e.g. via `../` traversal
   or a rooted path), an `ArgumentException` is thrown. A link inside the output folder on
-  the way to the page gives an `UnauthorizedAccessException` that names the page. Other I/O
-  exceptions from creating the temporary file (for example,
+  the way to the page gives an `UnauthorizedAccessException` that names the page and the link. Other I/O
+  exceptions from opening the write (for example,
   `UnauthorizedAccessException` when the output root is not writable) are propagated
   to the caller unchanged.
 

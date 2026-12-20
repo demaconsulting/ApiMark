@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using DemaConsulting.FileScope;
 
@@ -9,18 +8,20 @@ namespace ApiMark.Core;
 ///     writes output files under a configured root directory.
 /// </summary>
 /// <remarks>
-///     This is the production implementation of the factory interface. Each page is written to a
-///     new temporary file (<c>.apimark-&lt;hex&gt;.tmp</c>) next to it, created exclusively through a
-///     FileScope scope in the block link mode over the real path of the output folder, and is renamed
-///     over the page when the emitter calls <see cref="IMarkdownWriter.Complete"/>. So a reader never
-///     sees a partly written page, an earlier page stays readable until then, a page whose writer is
-///     disposed without completion (an emitter that throws partway) is never published, a symbolic
-///     link or junction inside the output folder never redirects a page outside it (the page fails
-///     instead), and a link at the page path itself is replaced, never written through. The output
-///     folder itself may be reached through links, as it is the user's own choice. Missing folders
-///     are created on demand so that callers do not need to manage the directory structure manually.
-///     Pages are not flushed to storage one by one: a power loss can lose pages of the last run, never
-///     leave a half-written one in place of a complete page. Language generators should accept an
+///     This is the production implementation of the factory interface. Each page is written through
+///     FileScope's atomic write (<see cref="Scope.OpenWriteAtomic"/>) in a scope in the block link mode
+///     over the real path of the output folder: the content goes to a temporary file next to the page
+///     (FileScope's <c>.fs-&lt;12 hex&gt;.tmp</c>, see <see cref="Scope.IsTemporaryName"/>), which
+///     replaces the page in one step when the emitter calls <see cref="IMarkdownWriter.Complete"/>. So
+///     a reader never sees a partly written page, an earlier page stays readable until then, a page
+///     whose writer is disposed without completion (an emitter that throws partway) is never published,
+///     a symbolic link or junction inside the output folder never redirects a page outside it (the page
+///     fails instead, naming the link), and a link at the page path itself is replaced, never written
+///     through. The output folder itself may be reached through links, as it is the user's own choice.
+///     Missing folders are created on demand so that callers do not need to manage the directory
+///     structure manually. The scope uses <see cref="Durability.Relaxed"/>, so pages are not flushed to
+///     storage one by one: a power loss can lose pages of the last run, never leave a half-written one
+///     in place of a complete page (the page list stays durable). Language generators should accept an
 ///     injected <see cref="IMarkdownWriterFactory"/> rather than instantiating this class directly,
 ///     enabling test doubles to be substituted without touching the disk.
 ///     It also remembers every page it publishes (<see cref="WrittenFiles"/>), so the tool can
@@ -118,7 +119,9 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
     /// </exception>
     /// <exception cref="UnauthorizedAccessException">
     ///     Thrown when a symbolic link or junction inside the output folder is on the way to the page
-    ///     (nothing is written), or when the operating system denies a step.
+    ///     (nothing is written; the message names the link when FileScope can), when a real folder
+    ///     stands at the page path (a <see cref="PathAccessException"/>), or when the operating system
+    ///     denies a step.
     /// </exception>
     public IMarkdownWriter CreateMarkdown(string subFolder, string name)
     {
@@ -150,37 +153,41 @@ public sealed class FileMarkdownWriterFactory : IMarkdownWriterFactory
         FsPath.ResolveUnder(_outputDirectory, relativePath);
         var realRoot = _realRoot ??= ResolveRealRoot();
 
-        // Create the temporary file exclusively through a block scope over the real output folder:
-        // a symbolic link or junction inside the folder is refused on the opened handles, so the
-        // content can never land outside it. The writer owns the scope, the stream, and the text writer
-        var temporaryPath = string.Join('/', segments.Append($".apimark-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6))}.tmp"));
+        // Open an atomic write of the page through a block scope over the real output folder: a
+        // symbolic link or junction inside the folder on the way to the page is refused on the opened
+        // handles, so the content can never land outside it, and a link at the page path itself is
+        // replaced by the commit, never written through. Pages are written with relaxed durability (no
+        // flush per page); the writer owns the scope, the stream, and the text writer
         var scope = Scope.Create(new ScopeOptions
         {
             BaseDirectory = realRoot,
             Roots = [realRoot],
             LinkMode = LinkMode.Block,
             AcceptReducedGuarantees = true,
+            Durability = Durability.Relaxed,
         });
-        Stream? stream = null;
+        AtomicWriteStream? stream = null;
         try
         {
-            stream = scope.CreateNew(temporaryPath);
+            stream = scope.OpenWriteAtomic(relativePath);
             var streamWriter = new StreamWriter(stream, PageEncoding, bufferSize: -1, leaveOpen: true);
 
             // Remember the page only once it is published, as a '/'-separated path relative to the
             // root, so the page list names exactly the pages this run put on disk
-            return new FileMarkdownWriter(streamWriter, stream, scope, realRoot, temporaryPath, relativePath, () => _writtenFiles.Add(relativePath));
+            return new FileMarkdownWriter(streamWriter, stream, scope, () => _writtenFiles.Add(relativePath));
         }
         catch (PathAccessException ex) when (ex.Fault == PathFault.LinkRefused)
         {
+            // Nothing was opened: name the link FileScope found, in the page's own relative terms
             scope.Dispose();
+            var link = ex.LinkPath == null ? "a symbolic link or junction" : $"the symbolic link or junction '{ex.LinkPath}'";
             throw new UnauthorizedAccessException(
-                $"Page '{relativePath}' was not written: a symbolic link or junction inside the output folder '{_outputDirectory}' is on its way, and ApiMark never writes a page through one.",
+                $"Page '{relativePath}' was not written: {link} inside the output folder '{_outputDirectory}' is on its way, and ApiMark never writes a page through one.",
                 ex);
         }
         catch
         {
-            // Nothing was handed over: close the temporary file if it was opened, and release the scope
+            // Nothing was handed over: discard the write if it was opened, and release the scope
             stream?.Dispose();
             scope.Dispose();
             throw;

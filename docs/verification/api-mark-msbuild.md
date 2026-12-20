@@ -113,7 +113,7 @@ confirming the opt-in default. This scenario is tested by
 it again without any change and checks that exactly the same pages are still there (a no-op build deletes no current
 page). It then adds a user file to the output folder, renames `SampleClass` to `RenamedClass` in the copied source,
 builds again, and packs with `--no-build`. Expected: no file under the output folder names `SampleClass` (the
-folders that held its pages may stay, empty, because ApiMark never deletes a folder), a
+folders that held only its pages are removed with them), a
 `RenamedClass` page exists after both target frameworks built (so no framework deleted another's pages), the user
 file is unchanged, and the package has no `SampleClass` entry, no `api/.apimark-manifest` entry, and exactly the
 Markdown pages that are on disk. This scenario is tested by
@@ -124,16 +124,15 @@ again with `ApiMarkKeepStalePages=true`; the pages of `SampleClass` are still th
 `RenamedClass`. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_KeepStalePages_KeepsRemovedTypePages`.
 
-**Output items that share a folder keep each other's pages**: Adds two `ApiMarkOutput` items to the copied
-`SampleLib` project: `full` (no `OutputDir`, so it falls back to `ApiMarkOutputDir`, visibility
-`PublicAndProtected`) runs first, and `public` (`OutputDir` set to the same folder, visibility `Public`) runs
-second. After the first build, a page for the protected `ProtectedSentinelValue` member, which only `full`
-writes, still exists, and the folder holds exactly the page lists `.apimark-manifest-full` and
-`.apimark-manifest-public`. A no-op rebuild keeps exactly the same pages. After a user file is added and
-`SampleClass` is renamed to `RenamedClass`, a rebuild leaves no file named `SampleClass` (each item deleted its
-own stale pages, the second one also those the first handed over; emptied folders may stay), a `RenamedClass` page for
-`ProtectedSentinelValue` exists, and the user file is unchanged. `dotnet pack --no-build` packs no page list
-and exactly the Markdown pages on disk. This scenario is tested by
+**Output items that share a folder keep each other's pages**: Adds two `ApiMarkOutput` items to the copied `SampleLib`
+project: `full` (no `OutputDir`, so it falls back to `ApiMarkOutputDir`, visibility `PublicAndProtected`) runs first,
+and `public` (`OutputDir` set to the same folder, visibility `Public`) runs second. After the first build, a page for
+the protected `ProtectedSentinelValue` member, which only `full` writes, still exists, and the folder holds exactly the
+page lists `.apimark-manifest-full` and `.apimark-manifest-public`. A no-op rebuild keeps exactly the same pages. After
+a user file is added and `SampleClass` is renamed to `RenamedClass`, a rebuild leaves no file named `SampleClass` (each
+item deleted its own stale pages, the second one also those the first handed over, with the folders this leaves empty),
+a `RenamedClass` page for `ProtectedSentinelValue` exists, and the user file is unchanged. `dotnet pack --no-build`
+packs no page list and exactly the Markdown pages on disk. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsShareFolder_KeepEachOthersPagesAndRemoveOwnStalePages`.
 
 **Output items that would share a page list fail the build and write nothing**: Adds the items `Docs`
