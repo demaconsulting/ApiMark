@@ -93,9 +93,10 @@ jobs:
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }}  # your nuget.org profile name, not your email address
-      # The MSBuild package bundles the tool of the same version, so the tool
-      # must reach nuget.org first; consumers (and Dependabot) that bump both
-      # must never see the MSBuild package before its tool.
+      # The MSBuild package bundles its own copy of the published tool (it has no
+      # package dependency on the tool package), so no publish ordering is
+      # required: both packages are pushed, then the wait only verifies that the
+      # release became visible on nuget.org.
       - name: Publish tool package to NuGet.org
         run: |-
           set -e
@@ -103,24 +104,6 @@ jobs:
             --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate
-      - name: Wait for tool package to be visible on NuGet.org
-        run: |-
-          set -e
-          file=$(basename artifacts/DemaConsulting.ApiMark.Tool.*.nupkg)
-          version=${file#DemaConsulting.ApiMark.Tool.}
-          version=${version%.nupkg}
-          version=${version,,}
-          url=https://api.nuget.org/v3-flatcontainer/demaconsulting.apimark.tool/index.json
-          for attempt in $(seq 1 40); do
-            if curl -fsS "$url" | jq -e --arg v "$version" '.versions | index($v)' > /dev/null; then
-              echo "DemaConsulting.ApiMark.Tool $version is visible on nuget.org"
-              exit 0
-            fi
-            echo "Waiting for DemaConsulting.ApiMark.Tool $version (attempt $attempt of 40)"
-            sleep 45
-          done
-          echo "::error::DemaConsulting.ApiMark.Tool $version is published but not yet indexed on nuget.org after 30 minutes; MSBuild was not pushed. Re-run the workflow to push MSBuild."
-          exit 1
       - name: Publish MSBuild package to NuGet.org
         run: |-
           set -e
@@ -128,3 +111,29 @@ jobs:
             --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate
+      - name: Wait for packages to be visible on NuGet.org
+        run: |-
+          set -e
+          packages="DemaConsulting.ApiMark.Tool DemaConsulting.ApiMark.MSBuild"
+          for attempt in $(seq 1 40); do
+            pending=""
+            for package in $packages; do
+              file=$(basename artifacts/$package.*.nupkg)
+              version=${file#"$package".}
+              version=${version%.nupkg}
+              version=${version,,}
+              url=https://api.nuget.org/v3-flatcontainer/${package,,}/index.json
+              if curl -fsS "$url" | jq -e --arg v "$version" '.versions | index($v)' > /dev/null; then
+                echo "$package $version is visible on nuget.org"
+              else
+                pending="$pending $package $version,"
+              fi
+            done
+            if [ -z "$pending" ]; then
+              exit 0
+            fi
+            echo "Waiting for${pending%,} (attempt $attempt of 40)"
+            sleep 45
+          done
+          echo "::error::Not yet indexed on nuget.org after 30 minutes:${pending%,}. The packages are published; this is indexing lag only. Re-running this failed job is safe (--skip-duplicate)."
+          exit 1
