@@ -280,3 +280,24 @@ sections:
               - DotNetEmitterSingleFile_Emit_GenericExtensionBlock_WritesBlockAndMemberSections
               - DotNetEmitterSingleFile_Emit_ExtensionBlocks_HeadingsFollowTypeMembers
               - DotNetEmitterSingleFile_Emit_MergedExtensionBlocks_ShowEveryBlockSummaryAndRemarks
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-DelegateParametersReturnsExceptions
+            title: DotNetEmitterSingleFile shall document a delegate's parameters, return value, and exceptions in its type section with a Parameters table, a "Returns" paragraph, and an Exceptions table, without headings of their own.
+            justification: |
+              Single-file output must carry the same information as the gradual pages; a delegate
+              section has no member sections, so its invocation is documented in the type section like
+              a member section, without adding headings.
+            tests:
+              - DotNetEmitterSingleFile_Emit_Delegate_ListsParametersReturnsAndExceptions
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-EmitSeeAlso
+            title: DotNetEmitterSingleFile shall write the seealso references of a type, extension block, namespace, or member as a "See also" paragraph, with cref references as plain code spans and web references as links.
+            justification: |
+              Single-file output must carry the same information as the gradual pages; it never links
+              cref references, but a web link is valid in any Markdown document.
+            tests:
+              - DotNetEmitterSingleFile_Emit_SeeAlso_CodeSpanAndHref
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-EmitPropertyValue
+            title: DotNetEmitterSingleFile shall write the value text of a property or indexer as a "Value" paragraph in its member section.
+            justification: |
+              Single-file output must carry the same information as the gradual pages.
+            tests:
+              - DotNetEmitterSingleFile_Emit_PropertyValue_RendersValueLine

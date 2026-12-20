@@ -63,6 +63,9 @@ implements is visible at the tier; `<inheritdoc/>` counts as documentation.
 A C# 14 extension member is checked and reported under the compiler's name,
 `Type.extension(Receiver).Member`; an extension block needs no
 documentation.
+A static constructor written in source is checked at All only (it is
+private), reported as `Type.static Type()`; the one the compiler adds for
+static field initializers is not checked.
 A parameterless constructor that the compiler adds to a class or record is
 not checked when the DLL has debug symbols (a PDB beside it or embedded in
 it), also when field or property initializers use switch expressions,

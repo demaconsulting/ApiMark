@@ -345,6 +345,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetEmitterModifierAndConstraintTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterDeclarationFidelityTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterMemberListingTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterDocElementsTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
   - id: ApiMark-DotNet-DotNetEmitterGradualDisclosure
     title: Review that ApiMark DotNet DotNetEmitterGradualDisclosure Implementation is Correct
@@ -371,6 +372,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterExtensionBlockTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterMemberListingTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterDocElementsTests.cs
       - '!test/**/obj/**'
       - '!test/**/bin/**'
   - id: ApiMark-DotNet-DotNetEmitterSingleFile
@@ -387,6 +389,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetEmitterSingleFileTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterDeclarationFidelityTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterMemberListingTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterDocElementsTests.cs
       - test/ApiMark.DotNet.Tests/CultureScope.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterOverloadIndexTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs

@@ -80,6 +80,11 @@ address of the reference that {{tool}} wrote for ASSEMBLY, and the DLL of
 ASSEMBLY must also be given with --reference-paths. Without --library-description,
 api.md uses the description of the assembly.
 
+For `<inheritdoc/>` of framework members such as `Object.ToString`, pass the
+targeting pack's System.Runtime.dll, found in the .NET folder under
+`packs/Microsoft.NETCore.App.Ref/<version>/ref/net10.0`; the XML file
+beside it, and beside every assembly loaded from its folder, is read.
+
 ## Format and coverage
 
 --format single-file writes one api.md instead of a tree of pages (more in

@@ -495,3 +495,32 @@ sections:
               - XmlDocReader_GetSummaryMarkdown_RepeatedSummaries_SeparateParagraphs
               - XmlDocReader_GetRemarks_RepeatedRemarks_SeparateParagraphs
               - XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary
+          - id: ApiMarkDotNet-XmlDocReader-RenderHrefLinks
+            title: XmlDocReader shall render a see or seealso element with an href and no cref, and an HTML anchor with an href, as a Markdown link labeled with the element text (its square brackets escaped) or, without text, with the escaped URL, and shall percent-encode the spaces, control characters, parentheses, angle brackets, backslashes, and pipes of the URL.
+            justification: |
+              A web reference written with see href or a HTML anchor otherwise loses its URL and shows
+              only its text. An unescaped bracket in the label, or a space or unbalanced parenthesis in
+              the destination, would end the Markdown link early and leave broken text on the page.
+            tests:
+              - XmlDocReader_GetSummary_SeeHref_RendersMarkdownLink
+              - XmlDocReader_GetSummary_SeeHrefWithoutText_UsesUrlAsLabel
+              - XmlDocReader_GetSummary_SeeHrefTextWithBrackets_EscapesBrackets
+              - XmlDocReader_GetSummary_HtmlAnchor_RendersMarkdownLink
+          - id: ApiMarkDotNet-XmlDocReader-ProvideSeeAlsoReferences
+            title: XmlDocReader shall provide the top-level seealso references of a member's documentation, in document order and resolved through inheritdoc, each rendered as an inline see would render it, leaving out references that render empty.
+            justification: |
+              A seealso element written beside the summary names related documentation; it is part of
+              the author's documentation and was dropped, so the emitters need it to write a See also
+              line.
+            tests:
+              - XmlDocReader_GetSeeAlso_CrefAndHref_ReturnsReferencesInOrder
+              - XmlDocReader_GetSeeAlso_NoSeeAlso_ReturnsEmpty
+              - XmlDocReader_GetSeeAlso_InheritDoc_ReturnsInherited
+          - id: ApiMarkDotNet-XmlDocReader-ProvideValueText
+            title: XmlDocReader shall provide the rendered value text of a member's documentation, resolved through inheritdoc, or null when the member has none.
+            justification: |
+              The value element describes what a property or indexer represents; it was dropped, so the
+              emitters need it to write a Value line.
+            tests:
+              - XmlDocReader_GetValue_MemberWithValue_ReturnsText
+              - XmlDocReader_GetValue_InheritDoc_ReturnsInherited

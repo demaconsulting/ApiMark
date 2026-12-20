@@ -61,8 +61,9 @@ single namespace.
   and short name; creates the namespace page writer via `factory.CreateMarkdown`;
   writes an H1 heading with the namespace name; if a namespace description is
   present in `NamespaceDescriptions`, emits its summary as a paragraph, then the
-  remarks paragraph (when present) and the structured example blocks (each code block fenced with its own
-  language, prose blocks as paragraphs), mirroring the type-level rendering;
+  remarks paragraph (when present), the structured example blocks (each code block fenced with its own
+  language, prose blocks as paragraphs), and the `**See also:**` paragraph of its `<seealso>` references
+  (`NamespaceDescription.GetSeeAlso`, the first carrier that has any), mirroring the type-level rendering;
   writes a table of
   immediate child namespaces (in ordinal order) with links when any exist; writes a table of all
   visible types in the namespace (columns: Type, Description), with each type
@@ -84,10 +85,18 @@ single namespace.
   when remarks are also absent (see "Placeholder Suppression" below) — when remarks
   alone are present, nothing is written here and the remarks paragraph (emitted next)
   carries the type's description; emits structured example blocks via
-  `ctx.XmlDocs.GetExampleBlocks(typeMemberId, linkContext)`; groups all
+  `ctx.XmlDocs.GetExampleBlocks(typeMemberId, linkContext)`, then the `**See also:**` paragraph of the type's
+  `<seealso>` references (`DotNetEmitter.FormatSeeAlso`), which closes the description before any section heading,
+  then the Type Parameters section. A delegate gets no member tables; `WriteDelegateSections` writes its
+  `## Parameters` table (`WriteParameterTable` over `DotNetEmitter.GetDocumentedParameters`, the `Invoke`
+  parameters described by the `<param>` elements of the delegate's `T:` entry), `## Returns` paragraph, and
+  `## Exceptions` table, each only when it has content, followed by the External Types section of the parameter
+  types. Otherwise it groups all
   visible members by kind (Constructors, Properties, Fields, Events, Methods,
   Operators, Nested Types) and writes one table row per member (or one representative row
-  per method overload group), constructors first and then in ordinal order of the member names
+  per method overload group), instance constructors first, then a static constructor written in source (listed
+  only at the `All` tier, on the constructors' shared page, after the instance constructors), and then in ordinal
+  order of the member names
   (`CollectTypePageMembers`, mirrored by `BuildMemberPageIndex`, so the order does not depend on the
   machine's culture), with a link to the member's dedicated page; calls per-kind
   page writers for each member or member group.
@@ -113,7 +122,10 @@ for a single method (or one overload) onto the caller-supplied writer.
   `resolver.Linkify` and external types are accumulated into `context.ExternalTypes`; if a returns value is documented,
   writes a `**Returns:**` paragraph; writes
   exception and remarks sections when present; writes structured example blocks from `xmlDocs.GetExampleBlocks`, each
-  code block fenced with its own `lang`.
+  code block fenced with its own `lang`; ends with the `**See also:**` paragraph of the method's `<seealso>` references
+  (linked like inline crefs). `WriteNonMethodMemberContent` writes the same sections for a property, field, or event,
+  with a `**Value:**` paragraph (`XmlDocReader.GetValue`) for a property or indexer where a method writes
+  `**Returns:**`. These paragraphs add no heading, so the computed overload and combined-page anchors are unchanged.
 
 **WriteMethodOverloadPage** (private static): Writes a single shared Markdown page for a
 pure method overload group (all methods sharing the same exact case-sensitive sanitized file name).
@@ -263,12 +275,13 @@ gives the heading, so every change fixes a broken link; every other id is byte-i
 "no" can only come from metadata written by another language. The escaping change of the same move (see
 *Generic Names, Escaping and Navigation*) adds only backslashes, so it changes no id.
 
-**WriteParameterTable** (private static): Writes the Parameters table (Parameter, Type, Description) of a method or an
-indexer from `DotNetEmitter.GetDocumentedParameters`: each parameter's declaration with any default, its linked type
-with its `ref`/`out`/`in` and `params` keywords, and its description from `DotNetEmitter.GetParameterDescription` (the
-`<param>` text, else the standard sentence of a synthesized record member's parameter, else the placeholder). Writes
-nothing for a member without parameters. Shared by `WriteMethodDocumentation` and `WriteNonMethodMemberContent`, so an
-indexer documents its index parameters exactly as a method does.
+**WriteParameterTable** (private static): Writes the Parameters table (Parameter, Type, Description) of a method, an
+indexer, or a delegate from `DotNetEmitter.GetDocumentedParameters`: each parameter's declaration with any default, its
+linked type with its `ref`/`out`/`in` and `params` keywords, and its description from
+`DotNetEmitter.GetParameterDescription` (the `<param>` text, else the standard sentence of a synthesized record member's
+parameter, else the placeholder). Writes nothing for a member without parameters. Shared by `WriteMethodDocumentation`,
+`WriteNonMethodMemberContent`, and `WriteDelegateSections`, so an indexer and a delegate document their parameters
+exactly as a method does.
 
 **WriteNestedTypePage** (via recursive `WriteTypePage`): Writes a dedicated Markdown page for each visible nested type
 under its containing type's folder.
@@ -517,15 +530,14 @@ a page that is written. File names come from the class's entries in the name reg
   single representative row for a group without extension members; a group with one (an extension method named like a
   classic method or like a method of another block) still gets one shared overload page, but `AddOverloadRows` adds one
   row per overload, linked to its section (`BuildOverloadAnchors`), in the Methods table or under its block.
-- *Type page*: after the type's own member tables, `WriteTypeOperatorsSection` writes the operators page
-  for all operators but the `## Operators` summary section only when the type declares an operator of its
-  own (a static class cannot), and `WriteExtensionMembersSection` writes `## Extension Members` with one
-  `###` sub-section per visible block (`GetVisibleExtensionBlocks`): the declaration without constraints as
-  heading, the full declaration as signature, the block's summary, remarks, and examples from the marker
-  type's documentation ID (no placeholder, because C# does not require block documentation), a Type
-  Parameters table, a Receiver table for a named receiver, and a Member | Type | Description table of the
-  routed rows followed by the block's operators, linked to their anchors on the operators page. The External
-  Types section follows and includes the types of these tables.
+- *Type page*: after the type's own member tables, `WriteTypeOperatorsSection` writes the operators page for all
+  operators but the `## Operators` summary section only when the type declares an operator of its own (a static class
+  cannot), and `WriteExtensionMembersSection` writes `## Extension Members` with one `###` sub-section per visible block
+  (`GetVisibleExtensionBlocks`): the declaration without constraints as heading, the full declaration as signature, the
+  block's summary, remarks, examples, and See also paragraph from the marker type's documentation ID (no placeholder,
+  because C# does not require block documentation), a Type Parameters table, a Receiver table for a named receiver, and
+  a Member | Type | Description table of the routed rows followed by the block's operators, linked to their anchors on
+  the operators page. The External Types section follows and includes the types of these tables.
 - *Member sections*: `WriteMethodDocumentation` writes `BuildMemberSignature` (the scoped signature of an
   extension member, the unchanged method signature otherwise), the rows of `BuildMemberTypeParameterRows`
   (the block's type parameters, then the method's), and `WriteReceiverTable` before the Parameters table;

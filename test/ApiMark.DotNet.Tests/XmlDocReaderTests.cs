@@ -5392,4 +5392,284 @@ public class XmlDocReaderTests
     }
 
     #endregion
+
+    #region Doc elements of issue 161
+
+    /// <summary>
+    ///     Validates that <c>&lt;see href="url"&gt;text&lt;/see&gt;</c> renders as a Markdown link with
+    ///     the element text as its label, and that a cref wins over an href.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeHref_RendersMarkdownLink()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Read <see href="https://example.com/guide">the guide</see> or <see cref="T:Foo.Baz" href="https://example.com/x">Baz</see>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Read [the guide](https://example.com/guide) or Baz.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a <c>&lt;see href&gt;</c> without text uses the URL as its label, and that the
+    ///     characters that would break a link destination (space, parentheses, angle brackets,
+    ///     backslash, pipe) are percent-encoded while the label is escaped as a name.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeHrefWithoutText_UsesUrlAsLabel()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see href="https://example.com/a(b) c"/> and <see href="https://example.com/x|y\z?q=&lt;1&gt;"/>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(
+                @"See [https://example.com/a(b) c](https://example.com/a%28b%29%20c) and [https://example.com/x|y\\z?q=\<1\>](https://example.com/x%7Cy%5Cz?q=%3C1%3E).",
+                summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a square bracket in the text of a <c>&lt;see href&gt;</c> is escaped, so the
+    ///     label cannot close the link early.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_SeeHrefTextWithBrackets_EscapesBrackets()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>See <see href="https://example.com">[docs]</see>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(@"See [\[docs\]](https://example.com).", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an HTML anchor <c>&lt;a href="url"&gt;text&lt;/a&gt;</c> renders as a Markdown
+    ///     link, and that an anchor without an <c>href</c> keeps only its text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummary_HtmlAnchor_RendersMarkdownLink()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Read <a href="https://example.com/run">the run guide</a> and <a name="x">plain</a>.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var summary = new XmlDocReader(path).GetSummary("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal("Read [the run guide](https://example.com/run) and plain.", summary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="XmlDocReader.GetSeeAlso(string)"/> returns the top-level
+    ///     <c>&lt;seealso&gt;</c> references in document order: a cref as a code span, an href with text
+    ///     as a link, and an href without text as a link labeled with the URL; an empty one is left out
+    ///     and an inline <c>&lt;seealso&gt;</c> inside the summary is not listed.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSeeAlso_CrefAndHref_ReturnsReferencesInOrder()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Inline <seealso cref="T:Foo.Inline"/>.</summary>
+              <seealso cref="T:Foo.Baz"/>
+              <seealso href="https://example.com/docs">Online docs</seealso>
+              <seealso/>
+              <seealso href="https://example.com/raw"/>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var references = new XmlDocReader(path).GetSeeAlso("T:Foo.Bar");
+
+            // Assert
+            Assert.Equal(
+                ["`Baz`", "[Online docs](https://example.com/docs)", "[https://example.com/raw](https://example.com/raw)"],
+                references);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a member without <c>&lt;seealso&gt;</c>, and an unknown member, have no
+    ///     references.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSeeAlso_NoSeeAlso_ReturnsEmpty()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Bar">
+              <summary>Plain.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Empty(reader.GetSeeAlso("T:Foo.Bar"));
+            Assert.Empty(reader.GetSeeAlso("T:Foo.Missing"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a member with a bare <c>&lt;inheritdoc/&gt;</c> inherits the base member's
+    ///     <c>&lt;seealso&gt;</c> references.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSeeAlso_InheritDoc_ReturnsInherited()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Derived.Run">
+              <inheritdoc/>
+            </member>
+            <member name="M:Foo.Base.Run">
+              <summary>Runs.</summary>
+              <seealso href="https://example.com/run">Run guide</seealso>
+            </member>
+            """);
+        var chain = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["M:Foo.Derived.Run"] = new List<string> { "M:Foo.Base.Run" },
+        };
+        try
+        {
+            // Act
+            var references = new XmlDocReader(path, chain).GetSeeAlso("M:Foo.Derived.Run");
+
+            // Assert
+            Assert.Equal(["[Run guide](https://example.com/run)"], references);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="XmlDocReader.GetValue(string)"/> returns the rendered
+    ///     <c>&lt;value&gt;</c> text, and <see langword="null"/> when the member has none.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetValue_MemberWithValue_ReturnsText()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Bar.Count">
+              <summary>Gets the count.</summary>
+              <value>The number of <c>items</c>.</value>
+            </member>
+            <member name="P:Foo.Bar.Name">
+              <summary>Gets the name.</summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("The number of `items`.", reader.GetValue("P:Foo.Bar.Count"));
+            Assert.Null(reader.GetValue("P:Foo.Bar.Name"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a property with a bare <c>&lt;inheritdoc/&gt;</c> inherits the base property's
+    ///     <c>&lt;value&gt;</c> text.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetValue_InheritDoc_ReturnsInherited()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Derived.Count">
+              <inheritdoc/>
+            </member>
+            <member name="P:Foo.Base.Count">
+              <summary>Gets the count.</summary>
+              <value>The base count.</value>
+            </member>
+            """);
+        var chain = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["P:Foo.Derived.Count"] = new List<string> { "P:Foo.Base.Count" },
+        };
+        try
+        {
+            // Act
+            var value = new XmlDocReader(path, chain).GetValue("P:Foo.Derived.Count");
+
+            // Assert
+            Assert.Equal("The base count.", value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
 }

@@ -515,3 +515,29 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages
               - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations
               - DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-DelegateParametersReturnsExceptions
+            title: DotNetEmitterGradualDisclosure shall document a delegate's parameters, return value, and exceptions from the param, returns, and exception elements of the delegate's documentation in Parameters, Returns, and Exceptions sections of its type page, after Type Parameters, followed by an External Types section for external parameter types.
+            justification: |
+              The compiler writes a delegate's param, returns, and exception elements on the delegate
+              type's own entry. A delegate has no member pages, so without these sections the
+              descriptions of its parameters and return value were lost.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_DelegatePage_ListsParametersReturnsAndExceptions
+              - DotNetEmitterGradualDisclosure_Emit_RefDelegate_ListsRefAndParamsParameters
+              - DotNetEmitterGradualDisclosure_Emit_DelegateWithExternalParameterType_ListsExternalTypes
+              - DotNetEmitter_GetDocumentedParameters_Delegate_ReturnsInvokeParameters
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitSeeAlso
+            title: DotNetEmitterGradualDisclosure shall write the seealso references of a type, extension block, or namespace as a "See also" paragraph after its description and examples, before any section heading, and those of a member as the last paragraph of its page or section, linking cref references like inline see references.
+            justification: |
+              Related documentation named with seealso was dropped. A paragraph rather than a heading
+              adds no heading id, so the computed overload, member, and operator anchors stay valid.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SeeAlso_LinksCrefAndHref
+              - DotNetEmitterGradualDisclosure_Emit_MemberSeeAlsoAndAnchor_RenderLinks
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitPropertyValue
+            title: DotNetEmitterGradualDisclosure shall write the value text of a property or indexer as a "Value" paragraph where a method writes its "Returns" paragraph.
+            justification: |
+              The value element describes what a property or indexer represents and was dropped from
+              the member pages.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_PropertyValue_RendersValueLine

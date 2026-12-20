@@ -81,7 +81,9 @@ identifier cannot contain a hyphen.
 
 ### Types
 
-Public classes, interfaces, structs, enums, and delegates are documented. The set of
+Public classes, interfaces, structs, enums, and delegates are documented. A delegate's page shows its declaration,
+description, and type parameters, followed by its parameters, return value, and exceptions from the `<param>`,
+`<returns>`, and `<exception>` tags of its doc comment, as a method's page does. The set of
 visible types is controlled by `--visibility`:
 
 - `Public` — public types only
@@ -102,6 +104,10 @@ no page and is not part of the documented API.
 ### Members
 
 Methods, properties, fields, events, and constructors are documented on the type page.
+A static constructor you write (`static Widget() { ... }`) is listed with the constructors, after the instance
+constructors, as `static Widget()`, with its `<summary>`. C# makes every static constructor private, so it is listed
+only at `--visibility All`, the tier that shows private members; the static constructor the compiler adds to run static
+field initializers has no source and is never listed.
 Operator overloads are grouped together on a dedicated `operators.md` page within the
 type folder. Operators are named in C# syntax: `operator +`, `operator >>>`, `implicit operator double`,
 and C# 11 checked operators with the `checked` keyword (`operator checked +`,
@@ -170,9 +176,10 @@ without a link, so no link points at a page that is never written. If a
 base type's assembly cannot be resolved, a note says so; supply the assembly with
 `--reference-paths` to list its members.
 
-The primary constructor of a positional `record` or `record struct` is described as "Initializes a new
-instance of the `Type` record." instead of repeating the type summary the compiler copies onto it;
-explicitly documented constructors keep their own text.
+The primary constructor of a positional `record` or `record struct`, including a derived record whose positional
+parameters are partly passed on to its base record (`record Point3(int X, int Y, int Z) : Point(X, Y)`), is described as
+"Initializes a new instance of the `Type` record." ("`Type` record struct." for a record struct) instead of repeating
+the type summary the compiler copies onto it; explicitly documented constructors keep their own text.
 
 A record also lists the members the compiler adds to it that you call in C#: the `Deconstruct` method of a positional
 record, the `Equals` method that takes the record itself, and the `==` and `!=` operators (on the operators page).
@@ -494,6 +501,23 @@ capability existed. When the inherited documentation cannot be found, the member
 documented by `--enforce-docs` and its description renders as "Inherits documentation from base member.". Pass
 `--reference-paths` with the base assembly (and keep its XML documentation file beside it) to render the real text.
 
+A bare `<inheritdoc/>` finds its base member the way C# binds it: an override inherits from the nearest base class
+that declares the method, property, or event, however many classes up (an override of `ToString` in `Derived : Base`
+inherits from `Object.ToString` when `Base` does not override it), and an implementation of a member of a constructed
+generic interface or base class (`Compare(string, string)` implementing `IComparer<string>`) inherits from the
+interface's or base class's member (`IComparer<T>.Compare(T, T)`).
+
+Framework members are documented in the XML files of the .NET targeting pack, beside its reference assemblies. To
+inherit their documentation (`Object.ToString`, `IComparer<T>.Compare`, `IDisposable.Dispose`), pass the targeting
+pack's `System.Runtime.dll`, for example
+`<dotnet>/packs/Microsoft.NETCore.App.Ref/<version>/ref/net10.0/System.Runtime.dll`, whose `System.Runtime.xml` is
+beside it. The documentation is read from beside the assembly file a base type is actually loaded from, and every
+assembly in a reference path's folder can be loaded, so other framework assemblies in that folder resolve too (for
+example `INotifyPropertyChanged` from `System.ObjectModel.dll` and `System.ObjectModel.xml`). The implementation
+assemblies of the shared runtime (`<dotnet>/shared/Microsoft.NETCore.App/<version>/`) ship no XML documentation, so
+passing them inherits nothing. The MSBuild integration passes the project's resolved references, which include the
+targeting pack's reference assemblies, automatically.
+
 **Known limitation**: a bare `<inheritdoc/>` that follows a *second* bare
 `<inheritdoc/>` hop after resolving into an externally referenced assembly is
 not currently supported. A single hop from your primary assembly into an
@@ -577,6 +601,9 @@ are meaningless inside a single flat document — the same reason parameter
 type cells are also rendered as plain text in that mode. The text of the
 reference is the same in both formats.
 
+The same rules apply to the `cref` references of the **See also:** line (see *Doc Comments*). A web reference
+(`<see href>`, `<seealso href>`, or `<a href>`) is a link in both formats.
+
 ## Documentation Coverage Enforcement
 
 ApiMark can enforce that your public API surface (or a broader visibility tier)
@@ -587,7 +614,9 @@ Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of:
 
 - `Public` — flags public types and members missing a `<summary>`.
 - `PublicAndProtected` — flags public and protected types and members.
-- `All` — flags every type and member regardless of access modifier.
+- `All` — flags every type and member regardless of access modifier, including a static constructor you write
+  (reported as `[Undocumented] Method: MyLib.Widget.static Widget()`); the static constructor the compiler adds for
+  static field initializers is not checked.
 
 This enforcement tier is independent of `--visibility`, which only controls
 what gets emitted into the generated Markdown; you can, for example, generate
@@ -667,10 +696,13 @@ ApiMark reads standard C# XML doc comments (`///`).
 | --- | --- |
 | `<summary>` | One-line description shown in index tables and at the top of detail pages |
 | `<remarks>` | Extended description rendered below the summary |
-| `<param name="...">` | Description for a method or constructor parameter |
-| `<returns>` | Description for the return value |
-| `<exception cref="...">` | Documents an exception the method may throw |
+| `<param name="...">` | Description for a method, constructor, indexer, or delegate parameter |
+| `<returns>` | Description for the return value of a method or delegate |
+| `<value>` | Description of the value of a property or indexer, shown as a **Value:** line |
+| `<exception cref="...">` | Documents an exception the method or delegate may throw |
 | `<example>` | Code example rendered in a fenced code block (see below) |
+| `<seealso cref="..."/>`, `<seealso href="..."/>` | Related documentation, listed in a **See also:** line (see below) |
+| `<see href="...">`, `<a href="...">` | Rendered as a Markdown link (see below) |
 | `<list>` | Bullet, numbered, and table lists rendered as their Markdown equivalents (see below) |
 | `<b>`, `<strong>` | Rendered as Markdown **bold** |
 | `<i>`, `<em>` | Rendered as Markdown *italic* |
@@ -681,6 +713,18 @@ Tag details:
 - `<summary>`, `<remarks>`: when a member's documentation holds several of them (a partial type documented on more
   than one part, or merged extension blocks), all are shown in declaration order: as separate paragraphs on detail
   pages, and joined by a space in index tables and lists. Empty ones are skipped.
+- `<param>`, `<returns>`, `<exception>` on a delegate: a delegate page lists them in Parameters, Returns, and
+  Exceptions sections after its Type Parameters (single-file output: a Parameters table, a **Returns:** line, and an
+  Exceptions table, as for a method).
+- `<value>`: written as a **Value:** line on a property's or indexer's page or section, where a method shows its
+  **Returns:** line.
+- `<seealso>`: the `<seealso>` elements written beside `<summary>` are listed, in order, in a **See also:** line that
+  closes the description of a type, delegate, extension block, or namespace (before any section heading) and ends a
+  member's page or section. A `cref` reads like an inline `<see cref>` (a code span, linked in gradual-disclosure output
+  when the target has a page), and an `href` is a link. A `<seealso>` inside the text is shown where it is written.
+- `<see href="url">text</see>`, `<seealso href="url">text</seealso>`, and an HTML `<a href="url">text</a>` become the
+  link `[text](url)`; without text the URL is the label. Spaces, parentheses, `<`, `>`, `\`, and `|` in the URL are
+  percent-encoded so the link stays valid, also in a table cell. A `cref` wins over an `href` on the same element.
 - `<example>`: a `<code lang="xml">` attribute selects the fence language; without it, or with an invalid value, the
   fence uses `csharp`.
 - `<list>`: bullet (`type="bullet"`), numbered (`type="number"`), and table (`type="table"`) lists are supported;

@@ -43,10 +43,11 @@ value means "no XML documentation file could be found or parsed for this
 reference assembly path", cached so repeated misses do not re-probe the file
 system.
 
-**_memberCache** (private `Dictionary<(string Hint, string MemberId), XElement?>`):
+**_memberCache** (private `Dictionary<(string Hint, string Path, string MemberId), XElement?>`):
 Cache of resolved member elements keyed by a composite of the
-declaring-assembly hint supplied to `TryGetMember(string, string?)` (or the
-empty string when none was supplied) and the member ID, spanning all
+declaring-assembly hint and loaded declaring-assembly path supplied to
+`TryGetMember(string, string?, string?)` (each the empty string when none was
+supplied) and the member ID, spanning all
 configured reference assembly paths. A `null` value means "not found in any
 configured reference assembly's XML documentation", cached so repeated
 misses do not re-scan every path. The hint is included in the key (rather
@@ -54,6 +55,10 @@ than caching by member ID alone) because XML documentation member IDs do not
 carry assembly identity: in the rare case where two unrelated configured
 assemblies declare a member with an identical ID, a lookup for one hint must
 never be served the other hint's cached result.
+
+**_directoryEntryCache** (private `Dictionary<string, string[]>`): Directory listings shared by
+every `PathHelpers.NormalizeCase` call that normalizes a loaded declaring-assembly path, so a
+folder is listed at most once per instance.
 
 ### Key Methods
 
@@ -120,7 +125,20 @@ expected path(s) first before falling back to a full search.
   path, resolution falls back to the same full, in-order scan of every
   configured reference path used by the parameterless overload, so a wrong
   or missing hint never causes a real match to be missed. The final result
-  (including `null`) is cached before returning.
+  (including `null`) is cached before returning. Equivalent to the
+  three-argument overload with no loaded path.
+
+**TryGetMember(memberId, declaringAssemblyHint, declaringAssemblyPath)**: Like the
+two-argument overload, but after the hinted paths and before the full scan it also
+looks in the XML documentation beside `declaringAssemblyPath`, the file Mono.Cecil
+actually loaded the declaring type from (normalized with `Path.GetFullPath` and
+`PathHelpers.NormalizeCase`, then located and parsed by the same `GetOrLoadMembers`,
+so the sibling-then-`ref/`↔`lib/` rule and the parse-once cache apply). Base types are
+loaded from the folders of the configured reference paths, so a declaring assembly
+need not be configured itself: with the targeting pack's `System.Runtime.dll`
+configured, `INotifyPropertyChanged` is loaded from `System.ObjectModel.dll` in the
+same folder and documented in `System.ObjectModel.xml` there. Cached per
+`(hint, path, memberId)`; a blank path skips the extra probe.
 
 **GetOrLoadMembers** (private): Returns the cached member index for a
 reference assembly path, parsing and caching it on first access via `LoadMembers`.
@@ -206,9 +224,9 @@ per target ID.
 
 - **DotNetGenerator.Parse** — constructs an `ExternalXmlDocResolver` from
   `DotNetGeneratorOptions.ReferencePaths` when non-empty, and wraps its
-  `TryGetMember(string, string?)` overload in a closure (rather than passing
+  `TryGetMember(string, string?, string?)` overload in a closure (rather than passing
   the method group directly) so each lookup can pass the target's
-  precomputed declaring-assembly hint from `BuildInheritanceChain`'s
+  precomputed declaring-assembly name and loaded file from `BuildInheritanceChain`'s
   `assemblyHints` result; the closure is passed as the external member lookup
   delegate to the `XmlDocReader` constructor.
 - **XmlDocReader.ResolveMemberElement** — invokes the injected
@@ -224,20 +242,24 @@ beyond that single segment swap, and it does not search arbitrary additional
 locations. A NuGet package that ships its XML documentation in neither the
 sibling location nor the swapped `ref/`/`lib/` location will simply not have
 its external members resolved — the corresponding `<inheritdoc />` content
-remains absent, with no error.
+remains absent, with no error. A framework implementation assembly (the shared
+runtime under `<dotnet>/shared/Microsoft.NETCore.App/<version>/`) ships no XML
+documentation at all; the documentation of framework members is beside the
+targeting pack's reference assemblies (`<dotnet>/packs/Microsoft.NETCore.App.Ref/<version>/ref/net10.0/`).
 
 ### External Interfaces
 
 `ExternalXmlDocResolver` is a `public sealed class` with a public constructor
 (`ExternalXmlDocResolver(IReadOnlyList<string> referenceAssemblyPaths)`) and
-two public lookup overloads — `TryGetMember(string memberId)` and
-`TryGetMember(string memberId, string? declaringAssemblyHint)` — so it is
+three public lookup overloads — `TryGetMember(string memberId)`,
+`TryGetMember(string memberId, string? declaringAssemblyHint)`, and
+`TryGetMember(string memberId, string? declaringAssemblyHint, string? declaringAssemblyPath)` — so it is
 part of `ApiMark.DotNet`'s public API surface, not an internal implementation
 detail. Its intended consumers are:
 
 - **`DotNetGenerator.Parse`** — the primary production consumer, which
   constructs an instance from `DotNetGeneratorOptions.ReferencePaths` and
-  wires the hinted `TryGetMember(string, string?)` overload into
+  wires the hinted `TryGetMember(string, string?, string?)` overload into
   `XmlDocReader` as the external member lookup delegate, supplying each
   target's precomputed declaring-assembly hint (see *Collaborators* above).
 - **Test code** (`ExternalXmlDocResolverTests`) — which instantiates the

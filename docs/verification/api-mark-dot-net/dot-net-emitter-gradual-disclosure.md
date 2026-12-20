@@ -54,6 +54,14 @@ service or network dependency is needed.
 - Init-only properties render `init`; generic method signatures include type parameters and constraints; record and
   struct kind keywords are correct.
 - Each fenced example block carries its own language; prose example parts are not fenced.
+- A delegate page documents the delegate's `<param>`, `<returns>`, and `<exception>` in Parameters, Returns, and
+  Exceptions sections after Type Parameters, with an External Types section for external parameter types.
+- Type, member, extension-block, and namespace pages write the `<seealso>` references as a `**See also:**` paragraph
+  (before any section heading on a type page, last on a member page), and property and indexer pages a `**Value:**`
+  paragraph.
+- At the `All` tier a static constructor written in source is listed after the instance constructors on the
+  constructors' page as `static Type()`; below `All`, and for a synthesized static constructor, it is not listed.
+- A derived positional record's primary constructor shows the standard constructor sentence.
 
 ### Test Scenarios
 
@@ -602,3 +610,60 @@ maps each conversion's implementation method to the conversion's section on the 
 `DotNetEmitterGradualDisclosure_Emit_ExtensionMemberCrefs_LinkToMemberPages`,
 `DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionMembers_IndexesMembersAndImplementations`, and
 `DotNetEmitterGradualDisclosure_BuildMemberPageIndex_ExtensionConversionOperators_IndexesImplementations`.
+
+**Delegate page documents parameters, return value, and exceptions**: Arrange the `DocHandler<in T>` fixture, whose doc
+comment has `<typeparam>`, `<param>`, `<returns>`, and `<exception>`. Expected: the headings `DocHandler\<T\>`,
+`Type Parameters`, `Parameters`, `Returns`, and `Exceptions` in that order, the row `value | T | The value to handle.`,
+the paragraph `` `true` when the value was handled. ``, and an exception row for `ArgumentNullException`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DelegatePage_ListsParametersReturnsAndExceptions`.
+
+**Delegate with ref and params parameters**: Arrange `DocRefDelegate(ref int slot, params object?[] rest)`. Expected:
+the headings `DocRefDelegate`, `Parameters`, and `Returns`, and the rows `slot | ref int | The slot to read.` and
+`rest | params object?[] | Additional arguments.`. Tested by
+`DotNetEmitterGradualDisclosure_Emit_RefDelegate_ListsRefAndParamsParameters`.
+
+**Delegate with an external parameter type**: Arrange `DocExternalCallback(ExternalBaseClass source)`. Expected: the
+headings `DocExternalCallback`, `Parameters`, and `External Types`, with `ExternalBaseClass` listed in its namespace.
+Tested by `DotNetEmitterGradualDisclosure_Emit_DelegateWithExternalParameterType_ListsExternalTypes`.
+
+**Delegate parameters come from Invoke**: Arrange the `DocRefDelegate` and `DocWidget` types. Expected:
+`DotNetEmitter.GetDocumentedParameters` returns `slot` and `rest` with the `Invoke` method as the nullable-context
+owner for the delegate, and nothing for the class. Tested by
+`DotNetEmitter_GetDocumentedParameters_Delegate_ReturnsInvokeParameters`.
+
+**See also line on a type page**: Arrange `DocWidget` with `<seealso cref="DocHandler{T}"/>`, a titled `href`, and an
+untitled `href` holding parentheses and a space, and `DocHandler<T>` with `<seealso cref="DocWidget"/>`. Expected:
+``**See also:** [`DocHandler<T>`](DocHandler{1}.md), [Online docs](https://example.com/docs), [https://example.com/a(b) c](https://example.com/a%28b%29%20c)``
+and ``**See also:** [`DocWidget`](DocWidget.md)``. Tested by
+`DotNetEmitterGradualDisclosure_Emit_SeeAlso_LinksCrefAndHref`.
+
+**See also line and anchor link on a member page**: Arrange `DocWidget.Run`, whose summary holds an `<a href>` and
+which has a cref and an `href` `<seealso>`. Expected: the summary
+`Runs the widget; see [the run guide](https://example.com/run).` and a last paragraph that starts with
+``**See also:** [`DocWidget.Count`](`` and ends with the URL link. Tested by
+`DotNetEmitterGradualDisclosure_Emit_MemberSeeAlsoAndAnchor_RenderLinks`.
+
+**Value line on property and indexer pages**: Arrange `DocWidget.Count` and the indexer `DocWidget[int]`, each with a
+`<value>`. Expected: `**Value:** The number of items; see [the count docs](https://example.com/count).` and
+``**Value:** The item at `index`.``. Tested by `DotNetEmitterGradualDisclosure_Emit_PropertyValue_RendersValueLine`.
+
+**Static constructor at the All tier**: Arrange `DocWidget`, which declares a documented static constructor and a
+parameterless instance constructor. Expected: the row `[DocWidget (2 overloads)](DocWidget/DocWidget.md)`, the
+constructors' page headings `DocWidget`, `DocWidget()`, and `static DocWidget()`, the signatures `public DocWidget()`
+and `static DocWidget()`, and the static constructor's summary. Tested by
+`DotNetEmitterGradualDisclosure_Emit_StaticConstructorAtAllTier_ListedWithConstructors`.
+
+**Undocumented and synthesized static constructors**: Arrange `DocUndocumentedStatic` (an undocumented static
+constructor) and `DocImplicitStatic` (a static field initializer only). Expected: the first's constructors' page has
+the heading `static DocUndocumentedStatic()` followed by the no-description placeholder; the second lists no static
+constructor. Tested by
+`DotNetEmitterGradualDisclosure_Emit_UndocumentedAndSynthesizedStaticConstructors_ListedOnlyWhenDeclared`.
+
+**Static constructor below the All tier**: Arrange the same fixtures at `PublicAndProtected`. Expected: the row
+`[DocWidget()](DocWidget/DocWidget.md)` and no static constructor row on either type page. Tested by
+`DotNetEmitterGradualDisclosure_Emit_StaticConstructorBelowAllTier_NotListed`.
+
+**Derived record primary constructor**: Arrange `DocPoint3(int X, int Y, int Z) : DocPoint(X, Y)` with a type summary
+that the compiler copies onto the constructor. Expected: the constructor page's description is
+``Initializes a new instance of the `DocPoint3` record.`` in both formats, never the type summary. Tested by
+`DotNetEmitterGradualDisclosure_Emit_DerivedRecordPrimaryConstructor_UsesStandardSummary`.

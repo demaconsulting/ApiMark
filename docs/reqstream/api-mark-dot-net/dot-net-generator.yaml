@@ -337,3 +337,17 @@ sections:
               its links portable.
             tests:
               - DotNetGenerator_Generate_ExternalLinksInvalidValue_WarnsAndFallsBack
+          - id: ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughBaseChainAndGenericImplementations
+            title: DotNetGenerator shall resolve a bare inheritdoc on an overriding method, property, or event to the member of the nearest base class that declares it, however far up the base-class chain, and on an implementation of a member of a constructed generic base class or interface to the open member, comparing signatures with the type arguments substituted.
+            justification: |
+              C# binds an override to the nearest base declaration, so an override of a member the
+              immediate base only inherits (ToString in Derived when Base does not override it) and an
+              implementation of IComparer<string>.Compare are documented by that member; matching only
+              the immediate base type, or comparing the open member's T with string, left their
+              inheritdoc unresolved.
+            tests:
+              - DotNetGenerator_Generate_OverrideOfGrandBaseMethod_InheritsDocumentation
+              - DotNetGenerator_Generate_OverrideOfGrandBaseProperty_InheritsDocumentation
+              - DotNetGenerator_Generate_OverrideOfGenericBaseMethod_InheritsDocumentation
+              - DotNetGenerator_Generate_ImplicitGenericInterfaceImplementation_InheritsDocumentation
+              - DotNetGenerator_Parse_ExternalGenericInterfaceImplementation_ResolvesWithReferencePaths

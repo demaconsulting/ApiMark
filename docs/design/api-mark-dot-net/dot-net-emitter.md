@@ -210,10 +210,18 @@ These helpers are grouped by concern:
   `IsGeneratedCode(ICustomAttributeProvider)`, `IsImplicitDefaultConstructor`,
   `IsObsolete`, `IsListedRecordSynthesizedMember`, `IsNamespaceDocCarrier`: categorize types
   and members to drive conditional rendering paths. `IsSpecialNameNonConstructor` is true for
-  every special-name method that is neither an instance constructor nor an operator, which
-  includes the static constructor (`.cctor`) besides property and event accessors, so a static
-  constructor is never listed or coverage-checked: it is always private, cannot be called, and
-  the compiler never requires its documentation. `IsCompilerGeneratedField`
+  every special-name method that is neither a constructor written in source nor an operator: property
+  and event accessors, and the static constructor (`.cctor`) the compiler synthesizes to run static
+  field initializers. `IsDeclaredStaticConstructor` tells the two kinds of static constructor apart:
+  the C# compiler marks a type `beforefieldinit` exactly when it declares no static constructor, so a
+  `.cctor` of a type without that flag was written in source. A declared static constructor is
+  therefore a candidate member, listed with the constructors (`IsConstructorMember`, ordered after the
+  instance constructors by `GetConstructorOrder`, also in `GetOrderedOverloads`, so it is never the
+  representative of the constructors' page) and coverage-checked; it is always private, so only the
+  `All` tier shows it. It is named `static Type` (`GetMethodGroupName`), so its heading and row read
+  `static Widget()`, `GetAccessibilityPrefix` gives it no `private`, `BuildMethodSignature` declares it
+  `static Widget()`, `GetMemberTypeRef` gives it no type (like an instance constructor), and
+  `DotNetNames.RawMemberName` names it after the type, so it shares the constructors' page. `IsCompilerGeneratedField`
   treats a field as compiler-generated when its name contains angle brackets
   (auto-property and primary-constructor-property backing fields) *or* it
   carries `CompilerGeneratedAttribute` — the latter check is required for a
@@ -437,9 +445,16 @@ These helpers are grouped by concern:
   sections, cref labels, and coverage reports of a type's indexers tell them apart as method overloads are
   told apart; an indexer renamed with `IndexerNameAttribute` keeps its metadata name (`Chars[int]`).
   `GetDocumentedParameters` returns the parameters a member's Parameters table
-  lists with the member that owns their nullable context: a method's parameters, or an indexer's
-  index parameters with the same governing accessor, so both emitters document index parameters
-  like method parameters.
+  lists with the member that owns their nullable context: a method's parameters, an indexer's
+  index parameters with the same governing accessor, or a delegate type's parameters with its
+  `Invoke` method (`GetDelegateInvoke`, also used by `BuildDelegateSignature`), so both emitters
+  document index parameters and delegate parameters like method parameters. A delegate's `<param>`
+  elements are on its `T:` entry, which `GetParameterDescription` reads like a member's.
+- *Shared paragraph builders* — `FormatReturns` (`**Returns:** text`), `FormatValue` (`**Value:** text`, for a
+  property or indexer only), and `FormatSeeAlso` (`**See also:** a, b` from `XmlDocReader.GetSeeAlso`), with
+  `WriteOptionalParagraph` (writes nothing for `null`) and `WriteExceptionTable` (the Exception/Description
+  table), so both emitters word and order these paragraphs identically. The See also line is a paragraph, not
+  a heading, so it adds no heading id and every computed anchor is unchanged.
 - *Operator anchors* — `GetOperatorAnchorToken` maps every C# operator IL name to a distinct
   readable word (`plus`, `minus`, `multiply`, `divide`, `modulus`, `negate`, `unary-plus`,
   `checked-plus`, `plus-assign`, `increment`, `increment-assign`, and so on, one per name, so unary
@@ -838,7 +853,10 @@ emitters as an "Inherited Members" section; they never enter `MemberPageIndex`, 
 documentation coverage, and the declaring type's link never adds to the External Types table.
 
 `IsRecordPrimaryConstructor` identifies a record's parameterized, non-copy constructor whose parameters all
-match properties; `GetMemberSummary` replaces its summary, when identical to the type summary, with
+match properties or fields (compared ignoring case) of the record or of a base type (private
+`DeclaresPositionalMember`, which walks the resolvable base chain), so the primary constructor of a derived
+positional record (`Point3(int X, int Y, int Z) : Point(X, Y)`), whose `X` and `Y` are the base record's
+properties, qualifies; `GetMemberSummary` replaces its summary, when identical to the type summary, with
 "Initializes a new instance of the `{Type}` record." (`record struct` for structs). Other constructor
 summaries are kept. When a member has no summary of its own and `IsImplicitDefaultConstructor` is `true`,
 `GetMemberSummary` returns "Initializes a new instance of the `{Type}` class with default values." (`record`

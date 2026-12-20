@@ -66,9 +66,10 @@ public sealed class ExternalXmlDocResolver
     private readonly Dictionary<string, Dictionary<string, XElement>?> _docsByReferencePath = new(PathHelpers.Comparer);
 
     /// <summary>
-    ///     Cache of resolved member elements keyed by a composite of the declaring-assembly hint
-    ///     supplied to <see cref="TryGetMember(string, string?)"/> (or the empty string when none
-    ///     was supplied) and the member ID, spanning all configured reference assembly paths. A
+    ///     Cache of resolved member elements keyed by a composite of the declaring-assembly hint and
+    ///     loaded declaring-assembly path supplied to <see cref="TryGetMember(string, string?, string?)"/>
+    ///     (each the empty string when none was supplied) and the member ID, spanning all configured
+    ///     reference assembly paths. A
     ///     <c>null</c> value means "not found in any configured reference assembly's XML
     ///     documentation", cached so repeated misses do not re-scan every path.
     /// </summary>
@@ -79,7 +80,15 @@ public sealed class ExternalXmlDocResolver
     ///     cache entry — otherwise the result resolved for the first hint would be incorrectly
     ///     served to the second. Including the hint in the cache key keeps such calls independent.
     /// </remarks>
-    private readonly Dictionary<(string Hint, string MemberId), XElement?> _memberCache = new();
+    private readonly Dictionary<(string Hint, string Path, string MemberId), XElement?> _memberCache = new();
+
+    /// <summary>
+    ///     Directory listings shared by every <see cref="PathHelpers.NormalizeCase"/> call that
+    ///     normalizes a loaded declaring-assembly path (see
+    ///     <see cref="TryGetMember(string, string?, string?)"/>), so the same folder is listed once
+    ///     for this instance.
+    /// </summary>
+    private readonly Dictionary<string, string[]> _directoryEntryCache = new(PathHelpers.Comparer);
 
     /// <summary>Initializes a new instance of <see cref="ExternalXmlDocResolver"/>.</summary>
     /// <param name="referenceAssemblyPaths">
@@ -204,9 +213,42 @@ public sealed class ExternalXmlDocResolver
     ///     <paramref name="memberId"/>, or <c>null</c>/empty when unknown.
     /// </param>
     /// <returns>The matching <c>&lt;member&gt;</c> element, or <c>null</c> when not found in any configured reference assembly.</returns>
-    public XElement? TryGetMember(string memberId, string? declaringAssemblyHint)
+    public XElement? TryGetMember(string memberId, string? declaringAssemblyHint) =>
+        TryGetMember(memberId, declaringAssemblyHint, declaringAssemblyPath: null);
+
+    /// <summary>
+    ///     Attempts to resolve <paramref name="memberId"/> like <see cref="TryGetMember(string, string?)"/>,
+    ///     additionally probing the XML documentation beside the declaring assembly file that was
+    ///     actually loaded, <paramref name="declaringAssemblyPath"/>, before the full search.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The base types and interfaces of the documented assembly are loaded from the folders of
+    ///         the configured reference paths, so a declaring assembly can be one that is not itself
+    ///         configured: with <c>--reference-paths .../ref/net10.0/System.Runtime.dll</c>,
+    ///         <c>INotifyPropertyChanged</c> is loaded from <c>System.ObjectModel.dll</c> in the same
+    ///         folder. Its documentation (<c>System.ObjectModel.xml</c>) is found here, by the same
+    ///         sibling-then-<c>ref/</c>&#8596;<c>lib/</c> rule (see <see cref="ResolveXmlDocPath"/>) as
+    ///         for a configured path, and parsed at most once like any configured path.
+    ///     </para>
+    ///     <para>
+    ///         The order is: the hinted configured paths, then the loaded file, then every configured
+    ///         path in order. Results are cached per (hint, path, <paramref name="memberId"/>).
+    ///     </para>
+    /// </remarks>
+    /// <param name="memberId">The XML doc member identifier to resolve.</param>
+    /// <param name="declaringAssemblyHint">
+    ///     The simple name (no extension) of the assembly expected to declare
+    ///     <paramref name="memberId"/>, or <c>null</c>/empty when unknown.
+    /// </param>
+    /// <param name="declaringAssemblyPath">
+    ///     The path of the assembly file the declaring type was loaded from, or <c>null</c>/empty when
+    ///     unknown.
+    /// </param>
+    /// <returns>The matching <c>&lt;member&gt;</c> element, or <c>null</c> when not found.</returns>
+    public XElement? TryGetMember(string memberId, string? declaringAssemblyHint, string? declaringAssemblyPath)
     {
-        var cacheKey = (Hint: declaringAssemblyHint ?? string.Empty, MemberId: memberId);
+        var cacheKey = (Hint: declaringAssemblyHint ?? string.Empty, Path: declaringAssemblyPath ?? string.Empty, MemberId: memberId);
         if (_memberCache.TryGetValue(cacheKey, out var cached))
         {
             return cached;
@@ -222,6 +264,14 @@ public sealed class ExternalXmlDocResolver
             && _referencePathsByAssemblyName.TryGetValue(declaringAssemblyHint, out var hintedPaths))
         {
             result = FindMember(hintedPaths, memberId);
+        }
+
+        // Then the documentation beside the assembly file actually loaded, which need not be a
+        // configured path (another assembly in a configured path's folder)
+        if (result == null && !string.IsNullOrWhiteSpace(declaringAssemblyPath))
+        {
+            var loadedPath = PathHelpers.NormalizeCase(Path.GetFullPath(declaringAssemblyPath), _directoryEntryCache);
+            result = FindMember([loadedPath], memberId);
         }
 
         // Fall back to searching every configured reference path in order — either no usable

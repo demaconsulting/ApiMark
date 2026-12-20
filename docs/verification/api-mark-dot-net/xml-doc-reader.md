@@ -162,6 +162,11 @@ checked operator methods those tests reference.
   reference, render literally (backslash-escaped); an ampersand that cannot start a reference is unchanged.
 - Several `<summary>` or `<remarks>` elements of one entry are all rendered in document order, empty ones left out:
   as separate paragraphs in multi-line text and joined by a space in the single-line summary.
+- A `<see>`/`<seealso>` with an `href` and no `cref`, and an `<a href>`, render as a Markdown link labeled with their
+  text (brackets escaped) or, without text, the escaped URL; spaces, parentheses, angle brackets, backslashes, and
+  pipes of the URL are percent-encoded.
+- `GetSeeAlso` returns the top-level `<seealso>` references in document order, rendered like inline references,
+  without empty ones, and resolved through `<inheritdoc/>`; `GetValue` returns the `<value>` text the same way.
 
 ### Test Scenarios
 
@@ -1041,3 +1046,41 @@ and a third. Expected: `First block.\nMore of the first block.\n\nThird block.`.
 `<summary>Later.</summary>`, and an entry whose two summaries are empty. Expected: both summary accessors return
 `Later.` for the first entry and `null` for the second. Tested by
 `XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary`.
+
+**A see href becomes a Markdown link**: Arrange a summary with `<see href="https://example.com/guide">the guide</see>`
+and a `<see>` holding both a `cref` and an `href` with the text `Baz`. Expected:
+`Read [the guide](https://example.com/guide) or Baz.` (the `cref` wins). Tested by
+`XmlDocReader_GetSummary_SeeHref_RendersMarkdownLink`.
+
+**A see href without text is labeled with its URL**: Arrange `<see href="https://example.com/a(b) c"/>` and
+`<see href="https://example.com/x|y\z?q=&lt;1&gt;"/>`. Expected: the URL as the label, escaped as a name
+(`\\`, `\<`, `\>`), and a destination with the space, parentheses, pipe, backslash, and angle brackets
+percent-encoded (`a%28b%29%20c`, `x%7Cy%5Cz?q=%3C1%3E`). Tested by
+`XmlDocReader_GetSummary_SeeHrefWithoutText_UsesUrlAsLabel`.
+
+**Brackets in a link label are escaped**: Arrange `<see href="https://example.com">[docs]</see>`. Expected:
+`[\[docs\]](https://example.com)`. Tested by `XmlDocReader_GetSummary_SeeHrefTextWithBrackets_EscapesBrackets`.
+
+**An HTML anchor becomes a Markdown link**: Arrange `<a href="https://example.com/run">the run guide</a>` and
+`<a name="x">plain</a>`. Expected: `[the run guide](https://example.com/run)` and `plain`. Tested by
+`XmlDocReader_GetSummary_HtmlAnchor_RendersMarkdownLink`.
+
+**See-also references in document order**: Arrange an entry whose summary holds an inline `<seealso>` and which has
+the top-level elements `<seealso cref="T:Foo.Baz"/>`, `<seealso href="https://example.com/docs">Online docs</seealso>`,
+an empty `<seealso/>`, and `<seealso href="https://example.com/raw"/>`. Expected: `` `Baz` ``,
+`[Online docs](https://example.com/docs)`, and `[https://example.com/raw](https://example.com/raw)`, without the
+inline or the empty one. Tested by `XmlDocReader_GetSeeAlso_CrefAndHref_ReturnsReferencesInOrder`.
+
+**No see-also references**: Arrange an entry without `<seealso>`. Expected: an empty list for it and for an unknown
+member. Tested by `XmlDocReader_GetSeeAlso_NoSeeAlso_ReturnsEmpty`.
+
+**See-also references through inheritdoc**: Arrange a member with a bare `<inheritdoc/>` whose chain names a base
+member with `<seealso href="https://example.com/run">Run guide</seealso>`. Expected:
+`[Run guide](https://example.com/run)`. Tested by `XmlDocReader_GetSeeAlso_InheritDoc_ReturnsInherited`.
+
+**Value text**: Arrange a property with `<value>The number of <c>items</c>.</value>` and one without `<value>`.
+Expected: ``The number of `items`.`` and `null`. Tested by `XmlDocReader_GetValue_MemberWithValue_ReturnsText`.
+
+**Value text through inheritdoc**: Arrange a property with a bare `<inheritdoc/>` whose chain names a base property
+with `<value>The base count.</value>`. Expected: `The base count.`. Tested by
+`XmlDocReader_GetValue_InheritDoc_ReturnsInherited`.

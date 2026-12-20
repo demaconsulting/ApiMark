@@ -593,6 +593,74 @@ public sealed partial class XmlDocReader
         return GetDocumentationText(member.Element("returns"), linkContext ?? _displayContext);
     }
 
+    /// <summary>
+    ///     Returns the trimmed <c>&lt;value&gt;</c> text (the value a property or indexer represents)
+    ///     for <paramref name="memberId"/>, or <c>null</c> if absent.
+    /// </summary>
+    /// <remarks>
+    ///     Rendered like <see cref="GetReturns(string)"/> (multi-line Markdown), and resolved through
+    ///     <c>&lt;inheritdoc /&gt;</c> the same way.
+    /// </remarks>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <returns>Trimmed value text, or <c>null</c>.</returns>
+    public string? GetValue(string memberId) => GetValue(memberId, null);
+
+    /// <summary>
+    ///     Overload of <see cref="GetValue(string)"/> accepting an optional
+    ///     <see cref="CrefLinkContext"/>. See <see cref="GetSummary(string, CrefLinkContext?)"/>.
+    /// </summary>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <param name="linkContext">See <see cref="GetSummary(string, CrefLinkContext?)"/>.</param>
+    /// <returns>Trimmed value text, or <c>null</c>.</returns>
+    internal string? GetValue(string memberId, CrefLinkContext? linkContext)
+    {
+        var member = ResolveMemberElement(memberId, new HashSet<string>(StringComparer.Ordinal));
+        if (member == null)
+        {
+            return null;
+        }
+
+        return GetDocumentationText(member.Element("value"), linkContext ?? _displayContext);
+    }
+
+    /// <summary>
+    ///     Returns the rendered references of the top-level <c>&lt;seealso&gt;</c> elements of
+    ///     <paramref name="memberId"/>, in document order.
+    /// </summary>
+    /// <remarks>
+    ///     A <c>&lt;seealso&gt;</c> written beside <c>&lt;summary&gt;</c> (not inside it) names related
+    ///     documentation. Each one renders exactly as an inline <c>&lt;see&gt;</c> would: a
+    ///     <c>cref</c> becomes the code-span label of the referenced symbol (a link in gradual-disclosure
+    ///     output when it resolves), and an <c>href</c> becomes a Markdown link <c>[text](url)</c>, with
+    ///     the URL as its label when the element has no text. References that render empty are left
+    ///     out. Resolved through <c>&lt;inheritdoc /&gt;</c> like the other accessors.
+    /// </remarks>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <returns>The single-line Markdown references; empty when there are none.</returns>
+    public IReadOnlyList<string> GetSeeAlso(string memberId) => GetSeeAlso(memberId, null);
+
+    /// <summary>
+    ///     Overload of <see cref="GetSeeAlso(string)"/> accepting an optional
+    ///     <see cref="CrefLinkContext"/>. See <see cref="GetSummary(string, CrefLinkContext?)"/>.
+    /// </summary>
+    /// <param name="memberId">The XML doc member identifier.</param>
+    /// <param name="linkContext">See <see cref="GetSummary(string, CrefLinkContext?)"/>.</param>
+    /// <returns>The single-line Markdown references; empty when there are none.</returns>
+    internal IReadOnlyList<string> GetSeeAlso(string memberId, CrefLinkContext? linkContext)
+    {
+        var member = ResolveMemberElement(memberId, new HashSet<string>(StringComparer.Ordinal));
+        if (member == null)
+        {
+            return Array.Empty<string>();
+        }
+
+        var context = linkContext ?? _displayContext;
+        return member.Elements("seealso")
+            .Select(e => NormalizeSingleLine(GetInlineReferenceText(e, context)))
+            .Where(text => text.Length > 0)
+            .ToList();
+    }
+
     /// <summary>Returns the trimmed example text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
     /// <remarks>
     ///     Returns <c>null</c> when the <c>&lt;example&gt;</c> element is absent or contains only
@@ -1277,6 +1345,10 @@ public sealed partial class XmlDocReader
             case "em":
                 AppendEmphasisElementText(builder, element, "*", singleLine, codeBlocks, linkContext);
                 break;
+            case "a" when !string.IsNullOrWhiteSpace(element.Attribute("href")?.Value):
+                // An HTML anchor becomes a Markdown link, like <see href>
+                builder.Append(FormatHrefLink(element, element.Attribute("href")!.Value));
+                break;
             default:
                 AppendNodeText(builder, element.Nodes(), singleLine, codeBlocks, linkContext);
                 break;
@@ -1864,7 +1936,8 @@ public sealed partial class XmlDocReader
 
     /// <summary>
     ///     Returns the display text for a <c>&lt;see&gt;</c> or <c>&lt;seealso&gt;</c>
-    ///     element, preferring the <c>langword</c> attribute, then explicit element text, then a
+    ///     element, preferring the <c>langword</c> attribute, then an <c>href</c> without a <c>cref</c>
+    ///     (a Markdown link, see <see cref="FormatHrefLink"/>), then explicit element text, then a
     ///     formatted <c>cref</c> attribute, and finally an empty string when none are present.
     /// </summary>
     /// <remarks>
@@ -1912,6 +1985,14 @@ public sealed partial class XmlDocReader
         {
             // A language keyword (null, true, ...) reads as code, like <c>
             return FormatAsInlineCodeSpan(langword);
+        }
+
+        // A web reference (<see href="url">text</see>) becomes a Markdown link; a cref, when both
+        // are present, wins, as it does for the compiler
+        var href = element.Attribute("href")?.Value;
+        if (!string.IsNullOrWhiteSpace(href) && string.IsNullOrWhiteSpace(element.Attribute("cref")?.Value))
+        {
+            return FormatHrefLink(element, href);
         }
 
         // If the element provides explicit display text, prefer it over formatting the cref,
@@ -2013,6 +2094,62 @@ public sealed partial class XmlDocReader
     {
         var builder = new StringBuilder();
         AppendMarkdownCodeSpan(builder, text);
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Renders a web reference — <c>&lt;see href&gt;</c>, <c>&lt;seealso href&gt;</c>, or an HTML
+    ///     <c>&lt;a href&gt;</c> — as a Markdown inline link <c>[label](destination)</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The label is the element's text, escaped like any text node (see <see cref="EscapeXmlText"/>)
+    ///     with every square bracket escaped too, so the label cannot close the link early or hold a
+    ///     nested link. Without text the label is the URL itself, escaped as a name (see
+    ///     <see cref="MarkdownEscaper.EscapeCompact"/>). The destination is the trimmed URL with the
+    ///     characters that would end or break a Markdown link destination percent-encoded (see
+    ///     <see cref="EncodeLinkDestination"/>), so the link stays valid in prose and in table cells.
+    /// </remarks>
+    /// <param name="element">The element carrying the reference.</param>
+    /// <param name="href">The non-blank <c>href</c> attribute value.</param>
+    /// <returns>The Markdown link.</returns>
+    private static string FormatHrefLink(XElement element, string href)
+    {
+        var url = href.Trim();
+        var text = NormalizeSingleLine(EscapeXmlText(element.Value));
+        var label = text.Length > 0
+            ? text.Replace("[", "\\[", StringComparison.Ordinal).Replace("]", "\\]", StringComparison.Ordinal)
+            : MarkdownEscaper.EscapeCompact(url);
+        return $"[{label}]({EncodeLinkDestination(url)})";
+    }
+
+    /// <summary>
+    ///     Percent-encodes the characters of <paramref name="url"/> that a Markdown link destination
+    ///     cannot hold as they are.
+    /// </summary>
+    /// <remarks>
+    ///     Encoded are ASCII control characters and spaces (they end the destination), parentheses
+    ///     (an unbalanced one ends it), angle brackets, backslashes (a backslash escapes the next
+    ///     character), and the pipe (it splits a table cell). Each is written as its UTF-8 byte in
+    ///     <c>%XX</c> form, which a browser decodes to the same URL. Every other character, including
+    ///     non-ASCII letters and existing <c>%XX</c> sequences, is kept.
+    /// </remarks>
+    /// <param name="url">The trimmed URL.</param>
+    /// <returns>The destination text.</returns>
+    private static string EncodeLinkDestination(string url)
+    {
+        var builder = new StringBuilder(url.Length + 8);
+        foreach (var c in url)
+        {
+            if (c <= ' ' || c == '\u007F' || c is '(' or ')' or '<' or '>' or '\\' or '|')
+            {
+                builder.Append('%').Append(((int)c).ToString("X2", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
+
         return builder.ToString();
     }
 

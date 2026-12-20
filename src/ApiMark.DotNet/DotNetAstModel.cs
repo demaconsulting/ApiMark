@@ -75,10 +75,15 @@ internal sealed record MethodDocContext(
 ///     XML-doc identifier of the carrier whose example parts should be used, or
 ///     <c>null</c> when no carrier has a non-empty <c>&lt;example&gt;</c>.
 /// </param>
+/// <param name="SeeAlsoMemberId">
+///     XML-doc identifier of the carrier whose <c>&lt;seealso&gt;</c> references should be used, or
+///     <c>null</c> when no carrier has any.
+/// </param>
 internal sealed record NamespaceDescription(
     string? SummaryMemberId,
     string? RemarksMemberId,
-    string? ExampleMemberId)
+    string? ExampleMemberId,
+    string? SeeAlsoMemberId = null)
 {
     /// <summary>
     ///     Fetches the namespace summary text, optionally resolving <c>&lt;see cref&gt;</c>
@@ -124,6 +129,16 @@ internal sealed record NamespaceDescription(
     /// </returns>
     internal IReadOnlyList<(bool IsCode, string Content, string Language)> GetExampleParts(XmlDocReader xmlDocs, CrefLinkContext? linkContext = null) =>
         ExampleMemberId is { } id ? xmlDocs.GetExampleBlocks(id, linkContext) : [];
+
+    /// <summary>
+    ///     Fetches the namespace's rendered <c>&lt;seealso&gt;</c> references, optionally resolving
+    ///     <c>cref</c> references to Markdown links via <paramref name="linkContext"/>.
+    /// </summary>
+    /// <param name="xmlDocs">Documentation index to read the references from.</param>
+    /// <param name="linkContext">Optional cross-reference linking context; <c>null</c> produces no links.</param>
+    /// <returns>The references, or empty when no carrier supplied any.</returns>
+    internal IReadOnlyList<string> GetSeeAlso(XmlDocReader xmlDocs, CrefLinkContext? linkContext = null) =>
+        SeeAlsoMemberId is { } id ? xmlDocs.GetSeeAlso(id, linkContext) : [];
 }
 
 /// <summary>

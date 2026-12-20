@@ -1466,4 +1466,53 @@ public class DocumentationCoverageCheckerTests
             File.Delete(docPath);
         }
     }
+
+    /// <summary>
+    ///     Validates that at the <see cref="ApiVisibility.All"/> tier an undocumented static constructor
+    ///     written in source is reported, named <c>Type.static Type()</c>.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_UndocumentedStaticConstructorAtAllTier_IsReported()
+    {
+        // Arrange
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(assembly, "ApiMark.DotNet.Fixtures.DocElements.DocUndocumentedStatic");
+
+        // Act
+        var result = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.All, includeObsolete: false, excludePatterns);
+
+        // Assert
+        Assert.Single(result.UndocumentedItems);
+        Assert.Contains(result.UndocumentedItems, i => i is
+        {
+            Kind: "Method",
+            DisplayName: "ApiMark.DotNet.Fixtures.DocElements.DocUndocumentedStatic.static DocUndocumentedStatic()",
+        });
+    }
+
+    /// <summary>
+    ///     Validates that a static constructor is not checked below the <see cref="ApiVisibility.All"/>
+    ///     tier (it is always private), and that the static constructor the compiler synthesizes for a
+    ///     static field initializer is never checked.
+    /// </summary>
+    [Fact]
+    public void DocumentationCoverageChecker_Check_StaticConstructorBelowAllTierOrSynthesized_IsNotChecked()
+    {
+        // Arrange
+        using var assembly = LoadFixtureAssembly();
+        var xmlDocs = new XmlDocReader(FixturePaths.GetFixtureXmlDoc());
+        var excludePatterns = ExcludeAllExcept(
+            assembly,
+            "ApiMark.DotNet.Fixtures.DocElements.DocUndocumentedStatic",
+            "ApiMark.DotNet.Fixtures.DocElements.DocImplicitStatic");
+
+        // Act
+        var publicResult = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.PublicAndProtected, includeObsolete: false, excludePatterns);
+        var allResult = DocumentationCoverageChecker.Check(assembly, xmlDocs, ApiVisibility.All, includeObsolete: false, excludePatterns);
+
+        // Assert
+        Assert.Empty(publicResult.UndocumentedItems);
+        Assert.DoesNotContain(allResult.UndocumentedItems, i => i.DisplayName.Contains("DocImplicitStatic", StringComparison.Ordinal));
+    }
 }

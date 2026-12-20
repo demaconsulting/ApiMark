@@ -744,4 +744,78 @@ public class ExternalXmlDocResolverTests
         var paths = Assert.IsType<System.Collections.ICollection>(pathsField!.GetValue(sut), exactMatch: false);
         Assert.Empty(paths);
     }
+
+    /// <summary>
+    ///     Validates that <see cref="ExternalXmlDocResolver.TryGetMember(string, string?, string?)"/>
+    ///     resolves a member from the XML documentation beside the loaded declaring assembly when that
+    ///     assembly is not a configured reference path, and that the two-argument overload, which does
+    ///     not know the loaded file, does not.
+    /// </summary>
+    [Fact]
+    public void ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathNotConfigured_ReadsSiblingXml()
+    {
+        // Arrange
+        var dir = CreateTempDirectory();
+        try
+        {
+            var configuredPath = Path.Join(dir, "Configured.dll");
+            var loadedPath = Path.Join(dir, "Loaded.dll");
+            File.WriteAllBytes(configuredPath, []);
+            File.WriteAllBytes(loadedPath, []);
+            WriteXmlDoc(Path.ChangeExtension(loadedPath, ".xml"), """
+                <member name="T:Foo.Bar">
+                    <summary>Loaded summary text.</summary>
+                </member>
+                """);
+            var sut = new ExternalXmlDocResolver([configuredPath]);
+
+            // Act
+            var withoutPath = sut.TryGetMember("T:Foo.Bar", "Loaded");
+            var withPath = sut.TryGetMember("T:Foo.Bar", "Loaded", loadedPath);
+
+            // Assert
+            Assert.Null(withoutPath);
+            Assert.NotNull(withPath);
+            Assert.Equal("Loaded summary text.", withPath.Element("summary")?.Value.Trim());
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a loaded declaring assembly file without documentation falls back to the
+    ///     configured paths.
+    /// </summary>
+    [Fact]
+    public void ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathWithoutXml_FallsBackToConfiguredPaths()
+    {
+        // Arrange
+        var dir = CreateTempDirectory();
+        try
+        {
+            var configuredPath = Path.Join(dir, "Configured.dll");
+            var loadedPath = Path.Join(dir, "Loaded.dll");
+            File.WriteAllBytes(configuredPath, []);
+            File.WriteAllBytes(loadedPath, []);
+            WriteXmlDoc(Path.ChangeExtension(configuredPath, ".xml"), """
+                <member name="T:Foo.Bar">
+                    <summary>Configured summary text.</summary>
+                </member>
+                """);
+            var sut = new ExternalXmlDocResolver([configuredPath]);
+
+            // Act
+            var member = sut.TryGetMember("T:Foo.Bar", null, loadedPath);
+
+            // Assert
+            Assert.NotNull(member);
+            Assert.Equal("Configured summary text.", member.Element("summary")?.Value.Trim());
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

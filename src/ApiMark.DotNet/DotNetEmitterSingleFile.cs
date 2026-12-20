@@ -201,6 +201,7 @@ internal sealed class DotNetEmitterSingleFile
         }
 
         WriteExampleParts(writer, nsDescription.GetExampleParts(xmlDocs));
+        WriteOptionalParagraph(writer, FormatSeeAlso(nsDescription.GetSeeAlso(xmlDocs)));
     }
 
     /// <summary>
@@ -226,8 +227,9 @@ internal sealed class DotNetEmitterSingleFile
 
     /// <summary>
     ///     Emits an H{depth+2} section for a single type, including the C# prototype, summary,
-    ///     remarks, type-level example blocks, a compact member bullet list, and H{depth+3}
-    ///     sections for each visible member. Recursively emits visible nested types afterward.
+    ///     remarks, type-level example blocks, the <c>**See also:**</c> line, a compact member bullet list, and H{depth+3}
+    ///     sections for each visible member (for a delegate, its Parameters table, <c>**Returns:**</c> line, and
+    ///     Exceptions table instead). Recursively emits visible nested types afterward.
     /// </summary>
     /// <param name="writer">The shared single-file Markdown writer.</param>
     /// <param name="depth">Top-level heading depth from <see cref="EmitConfig.HeadingDepth"/>.</param>
@@ -283,8 +285,9 @@ internal sealed class DotNetEmitterSingleFile
             writer.WriteParagraph(typeRemarks);
         }
 
-        // Emit structured example blocks for this type
+        // Emit structured example blocks for this type, then its <seealso> references
         WriteExampleParts(writer, _model.XmlDocs.GetExampleBlocks(typeMemberId));
+        WriteOptionalParagraph(writer, FormatSeeAlso(_model.XmlDocs.GetSeeAlso(typeMemberId)));
 
         // Document each generic type parameter the type declares (name and <typeparam> text)
         var ownTypeParameters = GetOwnGenericParameters(type);
@@ -295,19 +298,6 @@ internal sealed class DotNetEmitterSingleFile
                 BuildTypeParameterRows(ownTypeParameters, _model.XmlDocs.GetTypeParameters(typeMemberId)));
         }
 
-        // Delegates carry all their information in the declaration; no member listing is needed
-        if (IsDelegate(type))
-        {
-            return;
-        }
-
-        // Collect visible members: constructors first, then by name, compared by ordinal value so the
-        // order never depends on the machine's culture
-        var allMembers = _emitter.GetVisibleMembers(type)
-            .OrderBy(m => m.Name == DotNetEmitter.ConstructorMethodName ? 0 : 1)
-            .ThenBy(m => m.Name, StringComparer.Ordinal)
-            .ToList();
-
         var memberContext = new SingleFileMemberContext(
             writer,
             depth,
@@ -317,6 +307,23 @@ internal sealed class DotNetEmitterSingleFile
             namespaceFolderPath,
             sharedExternalTypes,
             _model.Options.Visibility);
+
+        // A delegate needs no member listing: its declaration carries the signature, and its
+        // parameters, return value, and exceptions are documented like a method's
+        if (IsDelegate(type))
+        {
+            WriteSingleFileParameterTable(memberContext, type, typeMemberId);
+            WriteOptionalParagraph(writer, FormatReturns(_model.XmlDocs.GetReturns(typeMemberId)));
+            WriteExceptionTable(writer, _model.XmlDocs.GetExceptionDetails(typeMemberId));
+            return;
+        }
+
+        // Collect visible members: constructors first, then by name, compared by ordinal value so the
+        // order never depends on the machine's culture
+        var allMembers = _emitter.GetVisibleMembers(type)
+            .OrderBy(GetConstructorOrder)
+            .ThenBy(m => m.Name, StringComparer.Ordinal)
+            .ToList();
 
         if (allMembers.Count > 0)
         {
@@ -398,6 +405,7 @@ internal sealed class DotNetEmitterSingleFile
         }
 
         WriteExampleParts(writer, _model.XmlDocs.GetExampleBlocks(blockId));
+        WriteOptionalParagraph(writer, FormatSeeAlso(_model.XmlDocs.GetSeeAlso(blockId)));
 
         if (block.MarkerType.HasGenericParameters)
         {
@@ -477,7 +485,8 @@ internal sealed class DotNetEmitterSingleFile
 
     /// <summary>
     ///     Emits an H{depth+3} section for a single member, including the C# signature,
-    ///     summary, parameter table (for methods and indexers), returns, exceptions, and example blocks.
+    ///     summary, parameter table (for methods and indexers), value (for properties and indexers), returns,
+    ///     exceptions, example blocks, and <c>**See also:**</c> line.
     /// </summary>
     /// <param name="context">Shared single-file rendering context constant across all members.</param>
     /// <param name="member">The member definition to document.</param>
@@ -529,39 +538,50 @@ internal sealed class DotNetEmitterSingleFile
         }
 
         // Emit the parameter table for methods and indexers with parameters
-        var (parameters, nullableOwner) = GetDocumentedParameters(member);
-        if (parameters.Count > 0)
-        {
-            var paramDocs = context.XmlDocs.GetParams(memberId);
-            var paramHeaders = new[] { "Parameter", "Type", DotNetEmitter.DescriptionColumnHeader };
-            var paramRows = parameters.Select(p =>
-            {
-                var desc = GetParameterDescription(member, p, paramDocs);
-                var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + context.Resolver.Linkify(p.ParameterType, context.NamespaceFolderPath, context.NamespaceName,
-                    // Shared throw-away accumulator — generateLinks is false so it is never populated or read
-                    context.SharedExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));
-                return new[] { EscapeMarkdownHeading(WithDefault(p.Name, p)), typeName, desc };
-            });
-            context.Writer.WriteTable(paramHeaders, paramRows);
-        }
+        WriteSingleFileParameterTable(context, member, memberId);
 
-        var returns = context.XmlDocs.GetReturns(memberId);
-        if (!string.IsNullOrEmpty(returns))
-        {
-            context.Writer.WriteParagraph($"**Returns:** {returns}");
-        }
+        // A property or indexer documents its value where a method documents its return value
+        WriteOptionalParagraph(context.Writer, FormatValue(member, context.XmlDocs.GetValue(memberId)));
+        WriteOptionalParagraph(context.Writer, FormatReturns(context.XmlDocs.GetReturns(memberId)));
 
         // Emit exception table when documented exceptions exist
-        var exceptions = context.XmlDocs.GetExceptionDetails(memberId);
-        if (exceptions.Count > 0)
+        WriteExceptionTable(context.Writer, context.XmlDocs.GetExceptionDetails(memberId));
+
+        // Emit structured example blocks for this member, then its <seealso> references
+        WriteExampleParts(context.Writer, context.XmlDocs.GetExampleBlocks(memberId));
+        WriteOptionalParagraph(context.Writer, FormatSeeAlso(context.XmlDocs.GetSeeAlso(memberId)));
+    }
+
+    /// <summary>
+    ///     Emits the Parameters table of a method, indexer, or delegate type: each parameter's
+    ///     declaration (with any default), its plain-text type with its <c>ref</c>/<c>out</c>/<c>in</c> and
+    ///     <c>params</c> keywords, and its description (see <see cref="DotNetEmitter.GetParameterDescription"/>).
+    /// </summary>
+    /// <remarks>
+    ///     Writes nothing for a member without parameters (see <see cref="DotNetEmitter.GetDocumentedParameters"/>).
+    /// </remarks>
+    /// <param name="context">Shared single-file rendering context.</param>
+    /// <param name="member">The method, indexer, or delegate type whose parameters to document.</param>
+    /// <param name="memberId">The XML doc identifier that holds the <c>&lt;param&gt;</c> elements.</param>
+    private static void WriteSingleFileParameterTable(SingleFileMemberContext context, IMemberDefinition member, string memberId)
+    {
+        var (parameters, nullableOwner) = GetDocumentedParameters(member);
+        if (parameters.Count == 0)
         {
-            var exHeaders = new[] { "Exception", DotNetEmitter.DescriptionColumnHeader };
-            var exRows = exceptions.Select(e => new[] { e.Type, e.Description ?? string.Empty });
-            context.Writer.WriteTable(exHeaders, exRows);
+            return;
         }
 
-        // Emit structured example blocks for this member
-        WriteExampleParts(context.Writer, context.XmlDocs.GetExampleBlocks(memberId));
+        var paramDocs = context.XmlDocs.GetParams(memberId);
+        var paramHeaders = new[] { "Parameter", "Type", DotNetEmitter.DescriptionColumnHeader };
+        var paramRows = parameters.Select(p =>
+        {
+            var desc = GetParameterDescription(member, p, paramDocs);
+            var typeName = GetRefKindKeyword(p) + GetParamsKeyword(p) + context.Resolver.Linkify(p.ParameterType, context.NamespaceFolderPath, context.NamespaceName,
+                // Shared throw-away accumulator — generateLinks is false so it is never populated or read
+                context.SharedExternalTypes, CreateNullability(p.CustomAttributes, nullableOwner));
+            return new[] { EscapeMarkdownHeading(WithDefault(p.Name, p)), typeName, desc };
+        });
+        context.Writer.WriteTable(paramHeaders, paramRows);
     }
 
     /// <summary>

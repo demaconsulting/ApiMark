@@ -132,6 +132,22 @@ which would otherwise corrupt the table.
 **GetReturns**: Returns trimmed returns text for `memberId`, or `null` if
 absent. Resolves `<inheritdoc />` first.
 
+**GetValue**: Returns the `<value>` text of `memberId` (what a property or indexer
+represents), rendered like `GetReturns` through `GetDocumentationText`, or `null` if
+absent. Resolves `<inheritdoc />` first. The emitters write it as a `**Value:**` line on
+property and indexer pages and sections.
+
+**GetSeeAlso**: Returns the top-level `<seealso>` elements of `memberId` (the direct
+children of its `<member>` entry, written beside `<summary>`), in document order, each
+rendered by `GetInlineReferenceText` exactly as an inline `<see>` would be and normalized to
+one line: a `cref` as its code-span label (linked when a `CrefLinkContext` resolves it to an
+emitted page), an `href` as a Markdown link (see *Web references* below). References that
+render empty are left out; an empty list when there are none or the member is absent.
+Resolves `<inheritdoc />` first. A `<seealso>` inside the text of another element is rendered
+where it is written and is not part of this list. Like the other accessors it has a public
+overload and an internal `CrefLinkContext` overload. The emitters write the list as a
+`**See also:** a, b` paragraph (`DotNetEmitter.FormatSeeAlso`).
+
 **GetExceptions**: Returns all `cref` attribute values from `<exception>`
 elements for `memberId` as `IReadOnlyList<string>`. Returns an empty list when
 the member is absent. Resolves `<inheritdoc />` first.
@@ -598,6 +614,27 @@ tuple.
   any other page-routing context, so making the reference an actual
   cross-reference link would require an architectural change beyond this
   method's scope.
+
+#### Web references (`href`)
+
+A `<see>` or `<seealso>` with a non-blank `href` and no `cref` (a `cref` wins when both
+are present, as for the compiler), and an HTML `<a>` with a non-blank `href` (handled in
+`AppendElementText`), render through `FormatHrefLink` as the Markdown inline link
+`[label](destination)`:
+
+- *Label*: the element's text, escaped like a text node (`EscapeXmlText`), on one line,
+  with every `[` and `]` backslash-escaped so the label cannot end the link early or hold a
+  nested link. Without text the label is the trimmed URL escaped as a name
+  (`MarkdownEscaper.EscapeCompact`).
+- *Destination*: the trimmed URL with `EncodeLinkDestination` percent-encoding (as the
+  `%XX` of the character) every ASCII control character and space, `(`, `)`, `<`, `>`, `\`,
+  and `|`, which would end the destination, start an escape, or split a table cell. Other
+  characters, including non-ASCII letters and existing `%XX` sequences, are kept.
+
+So `<see href="https://example.com/a(b) c"/>` reads
+`[https://example.com/a(b) c](https://example.com/a%28b%29%20c)` and
+`<a href="https://example.com/run">the run guide</a>` reads
+`[the run guide](https://example.com/run)`. An `<a>` without `href` keeps only its text.
 
 #### Member and type-only cref inline code span wrapping
 

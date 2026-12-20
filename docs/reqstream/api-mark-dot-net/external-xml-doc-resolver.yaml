@@ -64,3 +64,14 @@ sections:
               - ExternalXmlDocResolver_TryGetMemberWithHint_CorrectHint_OnlyProbesHintedPathNotOthers
               - ExternalXmlDocResolver_TryGetMemberWithHint_HintMatchesNoConfiguredPath_FallsBackToFullScan
               - ExternalXmlDocResolver_TryGetMemberWithHint_HintMatchesConfiguredPathButMemberMissing_FallsBackToFullScan
+          - id: ApiMarkDotNet-ExternalXmlDocResolver-ProbeLoadedAssemblyDocs
+            title: ExternalXmlDocResolver shall, after the hinted reference paths and before the full scan, look up a member in the XML documentation beside the assembly file its declaring type was loaded from, when that file is known.
+            justification: |
+              Base types are loaded from the folders of the configured reference paths, so a declaring
+              assembly need not be configured itself: with the targeting pack's System.Runtime.dll
+              configured, INotifyPropertyChanged is loaded from System.ObjectModel.dll beside it, and
+              its documentation is in System.ObjectModel.xml.
+            tests:
+              - ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathNotConfigured_ReadsSiblingXml
+              - ExternalXmlDocResolver_TryGetMember_DeclaringAssemblyPathWithoutXml_FallsBackToConfiguredPaths
+              - DotNetGenerator_Parse_DeclaringAssemblyInReferencePathFolder_ResolvesFromLoadedAssemblyXml

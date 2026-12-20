@@ -42,6 +42,7 @@ words:
   - APFS
   - archs
   - arities
+  - beforefieldinit
   - bicc
   - bodyless
   - casefold

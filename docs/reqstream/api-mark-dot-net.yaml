@@ -255,6 +255,18 @@ sections:
           - ApiMarkDotNet-ExternalXmlDocResolver-LocateAndCacheReferencedAssemblyDocs
           - ApiMarkDotNet-ExternalXmlDocResolver-RejectNullReferencePaths
           - ApiMarkDotNet-ExternalXmlDocResolver-ProbeHintedAssemblyBeforeFullScan
+          - ApiMarkDotNet-ExternalXmlDocResolver-ProbeLoadedAssemblyDocs
+          - ApiMarkDotNet-XmlDocReader-RenderHrefLinks
+          - ApiMarkDotNet-XmlDocReader-ProvideSeeAlsoReferences
+          - ApiMarkDotNet-XmlDocReader-ProvideValueText
+          - ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughBaseChainAndGenericImplementations
+          - ApiMarkDotNet-DotNetEmitter-ListStaticConstructorsAtAllTier
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-DelegateParametersReturnsExceptions
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitSeeAlso
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitPropertyValue
+          - ApiMarkDotNet-DotNetEmitterSingleFile-DelegateParametersReturnsExceptions
+          - ApiMarkDotNet-DotNetEmitterSingleFile-EmitSeeAlso
+          - ApiMarkDotNet-DotNetEmitterSingleFile-EmitPropertyValue
         tests:
           - ApiMarkDotNet_Generate_ValidAssemblyAndXml_ProducesMarkdown
           - ApiMark_DotNetGeneration
@@ -314,6 +326,7 @@ sections:
           - ApiMarkDotNet-DocumentationCoverageChecker-ExemptImplicitDefaultConstructor
           - ApiMarkDotNet-DocumentationCoverageChecker-CheckExplicitImplementations
           - ApiMarkDotNet-DocumentationCoverageChecker-CheckExtensionMembers
+          - ApiMarkDotNet-DocumentationCoverageChecker-CheckStaticConstructorsAtAllTier
         tests:
           - DotNetGenerator_CheckDocumentationCoverage_AfterParse_ReturnsViolationsAndAllowsSubsequentEmit
           - ApiMark_DotNetEnforceDocs

@@ -3873,4 +3873,186 @@ public partial class DotNetGeneratorTests
         Assert.Contains(rows, r => r.StartsWith("[IGenericSource\\<int\\>.GetItem()]", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, r => r.Contains("private", StringComparison.Ordinal));
     }
+
+    // =========================================================================
+    // Inheritance chain: base chain, generic substitution, loaded-assembly docs (issue #161, N18)
+    // =========================================================================
+
+    /// <summary>
+    ///     Validates that a bare <c>&lt;inheritdoc/&gt;</c> on an override of a method that the immediate
+    ///     base class only inherits resolves to the declaring base class two levels up.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_OverrideOfGrandBaseMethod_InheritsDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(PageText(factory, "DocChainLeaf/", "Describe"), t => t.Contains("Describes the chain root.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "DocChainLeaf/", "Describe"), t => t.Contains("The description of the chain root.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a bare <c>&lt;inheritdoc/&gt;</c> on an overriding property or event resolves
+    ///     to the base-class property or event it overrides, also when that base class is two levels up.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_OverrideOfGrandBaseProperty_InheritsDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(PageText(factory, "DocChainLeaf/", "Name"), t => t.Contains("Gets the name of the chain root.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "DocChainLeaf/", "Changed"), t => t.Contains("Raised when the chain changes.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "InheritedAbstractLeaf/", "Name"), t => t.Contains("Gets the name.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a bare <c>&lt;inheritdoc/&gt;</c> on an override of a member of a constructed
+    ///     generic base class (<c>DocGenericBase&lt;string&gt;.Accept(T)</c>) resolves after the type
+    ///     argument is substituted.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_OverrideOfGenericBaseMethod_InheritsDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(PageText(factory, "DocStringAcceptor/", "Accept"), t => t.Contains("Accepts an item of the generic base.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a bare <c>&lt;inheritdoc/&gt;</c> on an implicit implementation of a constructed
+    ///     generic interface of the same assembly (<c>IDocComparer&lt;string&gt;</c>) resolves to the open
+    ///     interface member.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Generate_ImplicitGenericInterfaceImplementation_InheritsDocumentation()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(BuildOptions());
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(PageText(factory, "DocStringComparer/", "CompareItems"), t => t.Contains("Compares two items of the documented comparer.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a bare <c>&lt;inheritdoc/&gt;</c> on an implicit implementation of a constructed
+    ///     generic interface of a referenced assembly (<c>IExternalGenericInterface&lt;int&gt;</c>) resolves
+    ///     from that assembly's XML documentation.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Parse_ExternalGenericInterfaceImplementation_ResolvesWithReferencePaths()
+    {
+        // Arrange
+        var options = BuildOptions();
+        options.ReferencePaths = [FixturePaths.GetExternalFixtureDll()];
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(options);
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(PageText(factory, "DocStringComparer/", "Transform"), t => t.Contains("Transforms a value of the external generic interface.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a base member declared in an assembly that is not itself a configured reference
+    ///     path, but is loaded from a configured path's folder, resolves from the XML documentation beside
+    ///     the loaded assembly file.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Parse_DeclaringAssemblyInReferencePathFolder_ResolvesFromLoadedAssemblyXml()
+    {
+        // Arrange: the configured path is another assembly of the folder that holds the external fixture
+        var options = BuildOptions();
+        options.ReferencePaths = [FixturePaths.GetGlobalFixtureDll()];
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(options);
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(
+            PageText(factory, "ExternalInheritDocClass/", "ExternalInterfaceMethod"),
+            t => t.Contains("Performs the external interface method's action.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates end to end that framework members resolve from the targeting pack's XML
+    ///     documentation when its <c>System.Runtime.dll</c> is passed as a reference path: an override of
+    ///     <c>Object.ToString</c> reached through two base classes, and an implicit implementation of
+    ///     <c>IComparer&lt;string&gt;.Compare</c>. Skipped when the SDK ships no targeting-pack XML.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Parse_FrameworkInheritDoc_ResolvesFromTargetingPackXml()
+    {
+        // Arrange
+        var systemRuntime = FindTargetingPackSystemRuntime();
+        if (systemRuntime == null)
+        {
+            Assert.Skip("No Microsoft.NETCore.App.Ref targeting pack with XML documentation was found.");
+        }
+
+        var options = BuildOptions();
+        options.ReferencePaths = [systemRuntime];
+        var factory = new InMemoryMarkdownWriterFactory();
+        var generator = new DotNetGenerator(options);
+
+        // Act
+        generator.Parse(new InMemoryContext()).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        Assert.Contains(PageText(factory, "DocChainLeaf/", "ToString"), t => t.Contains("Returns a string that represents the current object.", StringComparison.Ordinal));
+        Assert.Contains(PageText(factory, "DocStringComparer/", "/Compare"), t => t.Contains("Compares two objects", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Returns the <c>System.Runtime.dll</c> reference assembly of the targeting pack that matches the
+    ///     running runtime's major version and ships its XML documentation, or <see langword="null"/>.
+    /// </summary>
+    /// <returns>The reference assembly path, or <see langword="null"/>.</returns>
+    private static string? FindTargetingPackSystemRuntime()
+    {
+        // The shared runtime lives in <dotnet>/shared/Microsoft.NETCore.App/<version>/
+        var runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location);
+        if (runtimeDirectory == null)
+        {
+            return null;
+        }
+
+        var packRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", "..", "packs", "Microsoft.NETCore.App.Ref"));
+        if (!Directory.Exists(packRoot))
+        {
+            return null;
+        }
+
+        var targetFramework = $"net{Environment.Version.Major}.0";
+        return Directory.EnumerateDirectories(packRoot)
+            .Select(version => Path.Combine(version, "ref", targetFramework, "System.Runtime.dll"))
+            .Where(path => File.Exists(path) && File.Exists(Path.ChangeExtension(path, ".xml")))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .LastOrDefault();
+    }
 }
