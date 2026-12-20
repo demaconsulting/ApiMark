@@ -924,7 +924,7 @@ their source names and constraints and has a single static `<Extension>$` method
 receiver (its name is empty when unnamed; it carries the `ref` kind, nullability, and attributes). Blocks
 with an identical declaration share one marker type, and so one sub-section on the page and one documentation
 entry holding every block's `<summary>` and `<remarks>`, which `XmlDocReader` joins in declaration order (see
-*XmlDocReader*, "Repeated summary and remarks elements"). The static class holds one static *implementation*
+*XmlDocReader*, "Repeated documentation elements"). The static class holds one static *implementation*
 method per skeleton method or accessor, with the block's type parameters first and, for an instance member,
 the receiver as first parameter; no attribute links it to its skeleton. The XML documentation file holds the
 author's documentation under the skeleton IDs (`P:E.<G>$hash.Count`), the block's under the marker type's ID,

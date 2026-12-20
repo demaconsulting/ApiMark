@@ -5391,6 +5391,134 @@ public class XmlDocReaderTests
         }
     }
 
+    /// <summary>
+    ///     Validates that several <c>&lt;returns&gt;</c> elements of one entry render as separate
+    ///     paragraphs in document order, leaving out an empty one.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetReturns_RepeatedReturns_SeparateParagraphs()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run">
+              <returns>First.</returns>
+              <returns>   </returns>
+              <returns>Second <c>x</c>.</returns>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var returns = new XmlDocReader(path).GetReturns("M:Foo.Bar.Run");
+
+            // Assert
+            Assert.Equal("First.\n\nSecond `x`.", returns);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;value&gt;</c> elements of one entry render as separate
+    ///     paragraphs in document order, and that an empty first one does not hide a later one.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetValue_RepeatedValues_SeparateParagraphs()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Bar.Count">
+              <value/>
+              <value>The count.</value>
+              <value>Never negative.</value>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var value = new XmlDocReader(path).GetValue("P:Foo.Bar.Count");
+
+            // Assert
+            Assert.Equal("The count.\n\nNever negative.", value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that several <c>&lt;example&gt;</c> elements of one entry are all returned in
+    ///     document order, leaving out an empty one: joined by a blank line in the raw example text,
+    ///     and as consecutive parts in the structured example.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetExampleParts_RepeatedExamples_AllPartsInDocumentOrder()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Run">
+              <example>Call it once.</example>
+              <example/>
+              <example>Or twice: <code>Run(); Run();</code></example>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var parts = reader.GetExampleParts("M:Foo.Bar.Run");
+            var text = reader.GetExample("M:Foo.Bar.Run");
+
+            // Assert
+            Assert.Equal(
+                [(false, "Call it once."), (false, "Or twice:"), (true, "Run(); Run();")],
+                parts);
+            Assert.Equal("Call it once.\n\nOr twice: Run(); Run();", text);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an entry whose <c>&lt;returns&gt;</c>, <c>&lt;value&gt;</c>, and
+    ///     <c>&lt;example&gt;</c> elements are all empty has no returns, value, or example.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetReturns_AllRepeatedElementsEmpty_ReturnsNull()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="P:Foo.Bar.Item(System.Int32)">
+              <returns/>
+              <returns>  </returns>
+              <value/>
+              <value> </value>
+              <example/>
+              <example>  </example>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Null(reader.GetReturns("P:Foo.Bar.Item(System.Int32)"));
+            Assert.Null(reader.GetValue("P:Foo.Bar.Item(System.Int32)"));
+            Assert.Null(reader.GetExample("P:Foo.Bar.Item(System.Int32)"));
+            Assert.Empty(reader.GetExampleParts("P:Foo.Bar.Item(System.Int32)"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     #endregion
 
     #region Doc elements of issue 161

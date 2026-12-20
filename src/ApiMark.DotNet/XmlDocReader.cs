@@ -435,8 +435,9 @@ public sealed partial class XmlDocReader
     /// <remarks>
     ///     A member's XML entry can hold the same element more than once: the compiler merges the
     ///     doc comments of C# 14 extension blocks with identical declarations (which share one marker
-    ///     type) and of the parts of a partial type, and an <c>&lt;inheritdoc path&gt;</c> filter can
-    ///     match several elements. Each occurrence is part of the author's documentation, so all are
+    ///     type) and of the parts of a partial type, an <c>&lt;inheritdoc path&gt;</c> filter can
+    ///     match several elements, and an author can write an element such as <c>&lt;example&gt;</c>
+    ///     more than once. Each occurrence is part of the author's documentation, so all are
     ///     shown: as separate paragraphs (<see cref="ParagraphSeparator"/>) where Markdown blocks can
     ///     be written, and separated by one space (<see cref="SingleLineSeparator"/>) in single-line
     ///     contexts such as table cells and list entries.
@@ -571,7 +572,9 @@ public sealed partial class XmlDocReader
     /// <summary>Returns the trimmed returns text for <paramref name="memberId"/>, or <c>null</c> if absent.</summary>
     /// <remarks>
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the returns text is
-    ///     resolved from the referenced or inherited base member recursively.
+    ///     resolved from the referenced or inherited base member recursively. Several
+    ///     <c>&lt;returns&gt;</c> elements are joined in document order as separate paragraphs,
+    ///     like <see cref="GetRemarks(string)"/>.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier.</param>
     /// <returns>Trimmed returns text, or <c>null</c>.</returns>
@@ -592,7 +595,11 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("returns"), linkContext ?? _displayContext);
+        // Repeated <returns> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("returns").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
     }
 
     /// <summary>
@@ -600,8 +607,9 @@ public sealed partial class XmlDocReader
     ///     for <paramref name="memberId"/>, or <c>null</c> if absent.
     /// </summary>
     /// <remarks>
-    ///     Rendered like <see cref="GetReturns(string)"/> (multi-line Markdown), and resolved through
-    ///     <c>&lt;inheritdoc /&gt;</c> the same way.
+    ///     Rendered like <see cref="GetReturns(string)"/> (multi-line Markdown, several
+    ///     <c>&lt;value&gt;</c> elements joined in document order as separate paragraphs), and
+    ///     resolved through <c>&lt;inheritdoc /&gt;</c> the same way.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier.</param>
     /// <returns>Trimmed value text, or <c>null</c>.</returns>
@@ -622,7 +630,11 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        return GetDocumentationText(member.Element("value"), linkContext ?? _displayContext);
+        // Repeated <value> elements become separate paragraphs, in document order
+        var context = linkContext ?? _displayContext;
+        return JoinRepeatedTexts(
+            member.Elements("value").Select(e => GetDocumentationText(e, context)),
+            ParagraphSeparator);
     }
 
     /// <summary>
@@ -667,7 +679,9 @@ public sealed partial class XmlDocReader
     /// <remarks>
     ///     Returns <c>null</c> when the <c>&lt;example&gt;</c> element is absent or contains only
     ///     whitespace, matching the null-for-missing contract of <see cref="GetSummary(string)"/>,
-    ///     <see cref="GetRemarks(string)"/>, and <see cref="GetReturns(string)"/>.
+    ///     <see cref="GetRemarks(string)"/>, and <see cref="GetReturns(string)"/>. Several
+    ///     <c>&lt;example&gt;</c> elements are joined in document order, separated by a blank line,
+    ///     and whitespace-only ones are left out.
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the example is
     ///     resolved from the referenced or inherited base member recursively.
     ///     <para>
@@ -689,13 +703,12 @@ public sealed partial class XmlDocReader
             return null;
         }
 
-        var el = member.Element("example");
-
         // Treat whitespace-only content the same as a missing element — callers rely on
         // null to indicate no example is present, so an empty-after-trim value must not
-        // be returned as an empty string
-        var text = el?.Value.Trim();
-        return string.IsNullOrEmpty(text) ? null : text;
+        // be returned as an empty string; repeated <example> elements are joined in order
+        return JoinRepeatedTexts(
+            member.Elements("example").Select(e => e.Value.Trim()),
+            ParagraphSeparator);
     }
 
     /// <summary>
@@ -712,7 +725,9 @@ public sealed partial class XmlDocReader
     ///     accessors. This preserves inline references and inline code within a prose run rather
     ///     than emitting them as isolated, broken fragments.
     ///     When the member carries an <c>&lt;inheritdoc /&gt;</c> element, the example parts are
-    ///     resolved from the referenced or inherited base member recursively.
+    ///     resolved from the referenced or inherited base member recursively. Several
+    ///     <c>&lt;example&gt;</c> elements contribute their parts in document order, so each prose
+    ///     part stays its own paragraph.
     /// </remarks>
     /// <param name="memberId">The XML doc member identifier.</param>
     /// <returns>
@@ -742,7 +757,8 @@ public sealed partial class XmlDocReader
     ///     The language comes from the optional <c>lang</c> attribute on a <c>&lt;code&gt;</c> element
     ///     (for example <c>&lt;code lang="xml"&gt;</c>). It is sanitized to the characters
     ///     <c>[A-Za-z0-9_+#-]</c>; a missing, empty, or invalid value falls back to
-    ///     <c>csharp</c>. Prose parts carry an empty language, which consumers must ignore.
+    ///     <c>csharp</c>. Prose parts carry an empty language, which consumers must ignore. The parts
+    ///     of several <c>&lt;example&gt;</c> elements follow each other in document order.
     ///     <para>
     ///     Limitations: <c>lang</c> is honored for a <c>&lt;code&gt;</c> element that is a direct
     ///     child of <c>&lt;example&gt;</c> or is nested in a <c>&lt;para&gt;</c> within it. It is
@@ -757,16 +773,19 @@ public sealed partial class XmlDocReader
     internal IReadOnlyList<(bool IsCode, string Content, string Language)> GetExampleBlocks(string memberId, CrefLinkContext? linkContext = null)
     {
         var member = ResolveMemberElement(memberId, new HashSet<string>(StringComparer.Ordinal));
-        var el = member?.Element("example");
-        if (el == null)
+        if (member == null)
         {
             return Array.Empty<(bool, string, string)>();
         }
 
         // An <example> without any <code> child is prose (for example a sentence describing usage),
         // so it flows through the same mixed pipeline and is rendered as a paragraph rather than
-        // being mislabeled as a csharp code fence
-        return BuildMixedExampleParts(el, linkContext ?? _displayContext);
+        // being mislabeled as a csharp code fence. Repeated <example> elements contribute their
+        // parts in document order; an empty one contributes none
+        var context = linkContext ?? _displayContext;
+        return member.Elements("example")
+            .SelectMany(example => BuildMixedExampleParts(example, context))
+            .ToList();
     }
 
     /// <summary>Reads and sanitizes the <c>lang</c> attribute of a <c>&lt;code&gt;</c> element.</summary>

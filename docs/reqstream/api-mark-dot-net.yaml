@@ -252,6 +252,7 @@ sections:
           - ApiMarkDotNet-XmlDocReader-ProseCreatesNoHeadings
           - ApiMarkDotNet-XmlDocReader-RenderXmlEscapedCharactersLiterally
           - ApiMarkDotNet-XmlDocReader-JoinRepeatedSummaryAndRemarks
+          - ApiMarkDotNet-XmlDocReader-JoinRepeatedReturnsValueAndExample
           - ApiMarkDotNet-ExternalXmlDocResolver-LocateAndCacheReferencedAssemblyDocs
           - ApiMarkDotNet-ExternalXmlDocResolver-RejectNullReferencePaths
           - ApiMarkDotNet-ExternalXmlDocResolver-ProbeHintedAssemblyBeforeFullScan

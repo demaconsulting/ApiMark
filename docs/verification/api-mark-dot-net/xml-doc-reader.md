@@ -162,6 +162,9 @@ checked operator methods those tests reference.
   reference, render literally (backslash-escaped); an ampersand that cannot start a reference is unchanged.
 - Several `<summary>` or `<remarks>` elements of one entry are all rendered in document order, empty ones left out:
   as separate paragraphs in multi-line text and joined by a space in the single-line summary.
+- Several `<returns>`, `<value>`, or `<example>` elements of one entry are all rendered in document order, empty ones
+  left out: returns and value text as separate paragraphs, the raw example text joined by a blank line, and the
+  structured example parts of each element one after another; none when every element is empty.
 - A `<see>`/`<seealso>` with an `href` and no `cref`, and an `<a href>`, render as a Markdown link labeled with their
   text (brackets escaped) or, without text, the escaped URL; spaces, parentheses, angle brackets, backslashes, and
   pipes of the URL are percent-encoded.
@@ -1049,6 +1052,24 @@ and a third. Expected: `First block.\nMore of the first block.\n\nThird block.`.
 `<summary>Later.</summary>`, and an entry whose two summaries are empty. Expected: both summary accessors return
 `Later.` for the first entry and `null` for the second. Tested by
 `XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary`.
+
+**Repeated returns are separate paragraphs**: Arrange an entry with `<returns>First.</returns>`, a whitespace-only
+`<returns>`, and `<returns>Second <c>x</c>.</returns>`. Expected: ``First.\n\nSecond `x`.``. Tested by
+`XmlDocReader_GetReturns_RepeatedReturns_SeparateParagraphs`.
+
+**Repeated values are separate paragraphs**: Arrange a property with an empty `<value/>`, then `The count.` and
+`Never negative.`. Expected: `The count.\n\nNever negative.`. Tested by
+`XmlDocReader_GetValue_RepeatedValues_SeparateParagraphs`.
+
+**Repeated examples keep every part**: Arrange an entry with `<example>Call it once.</example>`, an empty
+`<example/>`, and `<example>Or twice: <code>Run(); Run();</code></example>`. Expected: the parts `Call it once.`
+(prose), `Or twice:` (prose), and `Run(); Run();` (code), and the raw example text
+`Call it once.\n\nOr twice: Run(); Run();`. Tested by
+`XmlDocReader_GetExampleParts_RepeatedExamples_AllPartsInDocumentOrder`.
+
+**All repeated elements empty**: Arrange an entry whose two `<returns>`, two `<value>`, and two `<example>` elements
+are empty or whitespace-only. Expected: `null` returns, value, and example text, and no example parts. Tested by
+`XmlDocReader_GetReturns_AllRepeatedElementsEmpty_ReturnsNull`.
 
 **A see href becomes a Markdown link**: Arrange a summary with `<see href="https://example.com/guide">the guide</see>`
 and a `<see>` holding both a `cref` and an `href` with the text `Baz`. Expected:

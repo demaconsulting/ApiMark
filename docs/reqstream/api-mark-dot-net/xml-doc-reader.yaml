@@ -495,6 +495,17 @@ sections:
               - XmlDocReader_GetSummaryMarkdown_RepeatedSummaries_SeparateParagraphs
               - XmlDocReader_GetRemarks_RepeatedRemarks_SeparateParagraphs
               - XmlDocReader_GetSummary_EmptyFirstSummary_UsesLaterSummary
+          - id: ApiMarkDotNet-XmlDocReader-JoinRepeatedReturnsValueAndExample
+            title: XmlDocReader shall render every returns, value, and example element of a member's documentation in document order, leaving out empty ones, with returns and value texts as separate paragraphs and the parts of each example following one another, and none when every element is empty.
+            justification: |
+              A merged extension block, a partial type, or a comment that repeats a tag holds several
+              returns, value, or example elements; each is documentation the author wrote, so reading
+              only the first loses the rest, and an empty first element would hide a later one.
+            tests:
+              - XmlDocReader_GetReturns_RepeatedReturns_SeparateParagraphs
+              - XmlDocReader_GetValue_RepeatedValues_SeparateParagraphs
+              - XmlDocReader_GetExampleParts_RepeatedExamples_AllPartsInDocumentOrder
+              - XmlDocReader_GetReturns_AllRepeatedElementsEmpty_ReturnsNull
           - id: ApiMarkDotNet-XmlDocReader-RenderHrefLinks
             title: XmlDocReader shall render a see or seealso element with an href and no cref, and an HTML anchor with an href, as a Markdown link labeled with the element text (its square brackets escaped) or, without text, with the escaped URL, and shall percent-encode the spaces, control characters, parentheses, angle brackets, backslashes, and pipes of the URL.
             justification: |

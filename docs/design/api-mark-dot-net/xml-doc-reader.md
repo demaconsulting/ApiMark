@@ -87,7 +87,7 @@ contexts such as table cells and bullet quick-index lines. Resolves
 number, or table), the list is rendered inline using single-line numbered
 markers (`(1) item one (2) item two`) via `AppendInlineMarkerList` rather than
 losing item separation — see "Single-line vs. multi-line list rendering" below.
-See "Repeated summary and remarks elements" below for an entry with several
+See "Repeated documentation elements" below for an entry with several
 `<summary>` elements.
 
 **GetSummaryMarkdown**: Returns the full multi-line Markdown rendering of the
@@ -103,20 +103,25 @@ single-line contract for table cells. Resolves `<inheritdoc />` first.
 **GetRemarks**: Returns trimmed remarks text for `memberId`, or `null` if
 absent. May contain multiple lines. Resolves `<inheritdoc />` first.
 
-**Repeated summary and remarks elements** (`JoinRepeatedTexts`): a member entry
+**Repeated documentation elements** (`JoinRepeatedTexts`): a member entry
 can hold the same element more than once — the compiler merges the doc comments
 of C# 14 extension blocks with identical declarations (one marker type, one
-entry) and of the parts of a partial type, and an `<inheritdoc path>` filter can
-match several elements. `GetSummary`, `GetSummaryMarkdown`, and `GetRemarks`
-render every `<summary>` (or `<remarks>`) element of the resolved entry
-(`member.Elements(name)`, document order) with their usual renderer, drop those
-that render empty, and join the rest: with a blank line (`ParagraphSeparator`,
-`"\n\n"`) in the multi-line accessors, so each element is its own paragraph, and
-with one space (`SingleLineSeparator`) in `GetSummary`, whose text goes into
-table cells and list entries. They return `null` when no element has text, so an
-empty first `<summary/>` no longer hides a later one, and
-`DocumentationCoverageChecker` (through `GetSummary`) accepts it. Other elements
-(`<returns>`, `<example>`, and so on) are still read from their first occurrence.
+entry) and of the parts of a partial type, an `<inheritdoc path>` filter can
+match several elements, and an author can write an element such as `<example>`
+twice. `GetSummary`, `GetSummaryMarkdown`, `GetRemarks`, `GetReturns`, and
+`GetValue` render every `<summary>` (or `<remarks>`, `<returns>`, `<value>`)
+element of the resolved entry (`member.Elements(name)`, document order) with
+their usual renderer, drop those that render empty, and join the rest: with a
+blank line (`ParagraphSeparator`, `"\n\n"`) in the multi-line accessors, so each
+element is its own paragraph, and with one space (`SingleLineSeparator`) in
+`GetSummary`, whose text goes into table cells and list entries (`<returns>` and
+`<value>` have no single-line accessor). They return `null` when no element has
+text, so an empty first element no longer hides a later one, and
+`DocumentationCoverageChecker` (through `GetSummary`) accepts it. `GetExample`
+joins the trimmed raw text of every `<example>` the same way, with a blank line,
+and `GetExampleBlocks` (and `GetExampleParts`) concatenate the parts of every
+`<example>` in document order, so each prose part stays its own paragraph and an
+empty `<example>` contributes nothing.
 
 **GetParams**: Returns parameter names and descriptions for `memberId` as
 `IReadOnlyList<(string Name, string? Description)>`. Returns an empty list
@@ -130,10 +135,12 @@ with no embedded literal newline rather than render as a fenced code block,
 which would otherwise corrupt the table.
 
 **GetReturns**: Returns trimmed returns text for `memberId`, or `null` if
-absent. Resolves `<inheritdoc />` first.
+absent. Resolves `<inheritdoc />` first. Several `<returns>` elements are joined
+as separate paragraphs (see "Repeated documentation elements" above).
 
 **GetValue**: Returns the `<value>` text of `memberId` (what a property or indexer
-represents), rendered like `GetReturns` through `GetDocumentationText`, or `null` if
+represents), rendered like `GetReturns` through `GetDocumentationText` (several
+`<value>` elements joined as separate paragraphs), or `null` if
 absent. Resolves `<inheritdoc />` first. The emitters write it as a `**Value:**` line on
 property and indexer pages and sections.
 
@@ -162,7 +169,8 @@ via `GetSingleLineDocumentationText` for the same table-cell safety reason —
 every caller writes it into a Markdown table cell.
 
 **GetExample**: Returns trimmed example text for `memberId`, or `null` when
-the `<example>` element is absent or contains only whitespace. Resolves
+every `<example>` element is absent or contains only whitespace. Several
+`<example>` elements are joined with a blank line. Resolves
 `<inheritdoc />` first.
 
 > **Note**: `GetExample` returns raw text content using `element?.Value.Trim()`
@@ -178,7 +186,8 @@ either directly or nested in a `<para>`, the entire text is returned as a single
 code block after applying `DedentCode`, with the default language. When a `<code>`
 child is present directly or under a `<para>`, text nodes become prose blocks and
 `<code>` elements become code blocks with `DedentCode` applied to each, honoring
-`lang` for nested code. Resolves `<inheritdoc />` first.
+`lang` for nested code. The parts of several `<example>` elements follow each
+other in document order. Resolves `<inheritdoc />` first.
 
 - **Language**: a code block's language is the trimmed `lang` attribute of its
   `<code>` element. The value is accepted only if it is non-empty and consists

@@ -710,9 +710,10 @@ ApiMark reads standard C# XML doc comments (`///`).
 
 Tag details:
 
-- `<summary>`, `<remarks>`: when a member's documentation holds several of them (a partial type documented on more
-  than one part, or merged extension blocks), all are shown in declaration order: as separate paragraphs on detail
-  pages, and joined by a space in index tables and lists. Empty ones are skipped.
+- `<summary>`, `<remarks>`, `<returns>`, `<value>`, `<example>`: when a member's documentation holds several of them (a
+  partial type documented on more than one part, merged extension blocks, or a tag written twice), all are shown in
+  declaration order: as separate paragraphs on detail pages, and (for `<summary>`) joined by a space in index tables
+  and lists. Empty ones are skipped.
 - `<param>`, `<returns>`, `<exception>` on a delegate: a delegate page lists them in Parameters, Returns, and
   Exceptions sections after its Type Parameters (single-file output: a Parameters table, a **Returns:** line, and an
   Exceptions table, as for a method).
