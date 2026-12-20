@@ -21,7 +21,7 @@
     <PackageReference Include="Microsoft.Build.Framework" Version="18.13.1" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.13.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <PackageReference Include="NSubstitute" Version="5.*" />
+    <PackageReference Include="NSubstitute" Version="6.2.0" />
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <!-- Microsoft.Testing.Platform extension that writes the TRX report (the report-trx option of dotnet test); coverlet.MTP above is the coverage extension -->
