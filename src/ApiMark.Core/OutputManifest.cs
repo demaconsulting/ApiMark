@@ -20,7 +20,9 @@ namespace ApiMark.Core;
 ///     <para>
 ///         Ownership holds by content, not only by name: each entry records the start of the SHA-256
 ///         of the page as ApiMark wrote it, and a stale page is deleted only while its content still
-///         matches. A page the user edited, or a file the user created at a listed path after
+///         matches: FileScope hashes the opened file and deletes that same file
+///         (<see cref="Scope.TryDeleteIf"/>), so a file replaced or changed during the check is kept.
+///         A page the user edited, or a file the user created at a listed path after
 ///         ApiMark's page was deleted, is kept with a warning and dropped from the list; so is an entry
 ///         without a recorded content (a list written before contents were recorded) and a listed page
 ///         that was replaced by a symbolic link or junction, which ApiMark never writes.
@@ -37,7 +39,8 @@ namespace ApiMark.Core;
 ///         mode over the folder's real path: decisions are made on handles walked from the held folder,
 ///         so nothing is read or deleted through a symbolic link or junction inside the output folder,
 ///         also when the link appears while the run checks the page (on local file systems; on network
-///         and unknown file systems FileScope falls back to name-based checks). The output folder
+///         and unknown file systems FileScope falls back to name-based checks), and a refused link is
+///         named as FileScope reports it (<see cref="PathDecision.LinkPath"/>). The output folder
 ///         itself is the user's choice and may be reached through a link. Only the pages this run
 ///         wrote are read back through a trusted scope (faster): the page writer created them without
 ///         passing a link, so a link swapped in since then can only change the recorded content, never
@@ -56,7 +59,11 @@ namespace ApiMark.Core;
 ///         before any page is deleted, still naming the pages about to be deleted, so a run that stops
 ///         at any moment never loses the ownership of a page; a list that cannot be written deletes
 ///         nothing, and the list on disk (the earlier or the new one) still names the stale pages for
-///         a later run. One run at a time may use an output folder; each list is replaced atomically by
+///         a later run. Folders that the deletion of stale pages leaves empty are removed
+///         (<see cref="Scope.TryDeleteEmptyFolder"/>), never the output folder itself, and so are the
+///         temporary files of killed writes once they are 10 minutes old
+///         (<see cref="Scope.TryDeleteStaleTemporaries"/>). One run at a time may use an output folder;
+///         each list is replaced atomically by
 ///         FileScope (written to a temporary file next to it and renamed over it), so a concurrent
 ///         reader never sees a partial list. A symbolic link or junction at the list's name is never
 ///         read or written through: it is left in place, with a warning, and nothing is deleted.
@@ -116,6 +123,12 @@ public static class OutputManifest
         "# A later run deletes listed files that it does not write again, if they are unchanged.",
     ];
 
+    /// <summary>
+    ///     How old a temporary file of an interrupted write must be before a run removes it, so that the
+    ///     temporary file of a write still running in another process is never reached.
+    /// </summary>
+    private static readonly TimeSpan StaleTemporaryAge = TimeSpan.FromMinutes(10);
+
     /// <summary>What <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> does with one stale entry.</summary>
     private enum StalePageAction
     {
@@ -136,14 +149,21 @@ public static class OutputManifest
         Deleted,
 
         /// <summary>
-        ///     The page was not deleted: it was replaced or changed after its content was checked (its
-        ///     identity, size, or last write time differs, or it is no longer a file).
+        ///     The page was not deleted because its content differs from the content ApiMark recorded:
+        ///     it is the user's now (an edit, or a new file at a path whose page was deleted).
+        /// </summary>
+        Declined,
+
+        /// <summary>
+        ///     The page was not deleted: FileScope found it replaced or changed while its content was
+        ///     checked (<see cref="PathFault.Changed"/>), or a link appeared at or on the way to it.
         /// </summary>
         Changed,
 
-        /// <summary>The page could not be checked again or deleted (a refusal or an operating-system error).</summary>
+        /// <summary>The page could not be checked or deleted (a refusal or an operating-system error).</summary>
         Failed,
     }
+
 
     /// <summary>What a path on disk is, as far as it can be determined (see <see cref="GetPathState"/>).</summary>
     internal enum PathState
@@ -191,22 +211,46 @@ public static class OutputManifest
     /// <param name="scope">The scope to ask. Must not be null.</param>
     /// <param name="path">The path to probe, absolute or relative to the scope's base folder.</param>
     /// <returns>The state of the path.</returns>
-    internal static PathState GetPathState(Scope scope, string path)
+    internal static PathState GetPathState(Scope scope, string path) => GetPathState(scope, path, out _);
+
+    /// <summary>
+    ///     Determines what is at a path through a FileScope scope, as
+    ///     <see cref="GetPathState(Scope, string)"/> does, and names the link that makes it
+    ///     <see cref="PathState.Link"/>.
+    /// </summary>
+    /// <param name="scope">The scope to ask. Must not be null.</param>
+    /// <param name="path">The path to probe, absolute or relative to the scope's base folder.</param>
+    /// <param name="linkPath">
+    ///     For <see cref="PathState.Link"/>, the symbolic link or junction at or on the way to the path
+    ///     as FileScope names it in the caller's text (<see cref="PathDecision.LinkPath"/>; the path
+    ///     itself when the entry is a link), or <see langword="null"/> when FileScope cannot name it;
+    ///     otherwise <see langword="null"/>.
+    /// </param>
+    /// <returns>The state of the path.</returns>
+    internal static PathState GetPathState(Scope scope, string path, out string? linkPath)
     {
+        linkPath = null;
         try
         {
             if (scope.TryGetInfo(path, out var info, out var decision))
             {
+                if (info.Kind == EntryKind.Link)
+                {
+                    linkPath = path;
+                    return PathState.Link;
+                }
+
                 return info.Kind switch
                 {
                     EntryKind.File => PathState.File,
                     EntryKind.Folder => PathState.Directory,
-                    EntryKind.Link => PathState.Link,
                     _ => PathState.Other,
                 };
             }
 
-            return ClassifyRefusal(decision.Fault);
+            var state = ClassifyRefusal(decision.Fault);
+            linkPath = state == PathState.Link ? decision.LinkPath : null;
+            return state;
         }
         catch (Exception ex) when (IsFileScopeFailure(ex))
         {
@@ -295,8 +339,8 @@ public static class OutputManifest
     ///     name is not: <c>.apimark-manifest</c> and <c>.apimark-manifest-&lt;key&gt;</c> with a valid
     ///     lower-case key, both in exactly that case. The pack exclusion of the MSBuild package uses the
     ///     same grammar. A name that holds a folder separator is never a page list. No temporary name
-    ///     is recognized: the temporary files of a page (<c>.apimark-&lt;hex&gt;.tmp</c>) and of a page
-    ///     list (FileScope's <c>.fs-&lt;hex&gt;.tmp</c>) are neither page lists nor pages. Stateless and
+    ///     is recognized: the temporary file of a page or page list write is FileScope's
+    ///     (<see cref="Scope.IsTemporaryName"/>) and is neither a page list nor a page. Stateless and
     ///     thread-safe.
     /// </remarks>
     /// <param name="fileName">The file name (or relative path with <c>/</c> separators) to check; must not be null.</param>
@@ -399,7 +443,7 @@ public static class OutputManifest
     /// <summary>
     ///     Records the files written by this run in the plain page list (<see cref="FileName"/>) and, when
     ///     <paramref name="removeStale"/> is <see langword="true"/>, deletes the files the previous run
-    ///     listed that this run did not write again; it never deletes a folder.
+    ///     listed that this run did not write again, with the folders that deletion leaves empty.
     /// </summary>
     /// <remarks>
     ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/> with
@@ -433,7 +477,8 @@ public static class OutputManifest
     /// <summary>
     ///     Records the files written by this run in this output's page list and, when
     ///     <paramref name="removeStale"/> is <see langword="true"/>, deletes the files the previous run with
-    ///     the same list listed that this run did not write again; it never deletes a folder.
+    ///     the same list listed that this run did not write again, with the folders that deletion leaves
+    ///     empty.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -446,7 +491,7 @@ public static class OutputManifest
     ///         avoids two lists protecting a page from each other forever).
     ///     </para>
     ///     <para>
-    ///         With no earlier page list (the first run, or the first run after an upgrade), nothing is
+    ///         With no earlier page list (the first run, or the first run after an upgrade), no page is
     ///         deleted, because ApiMark cannot tell its own old pages from the user's files. When
     ///         <paramref name="removeStale"/> is <see langword="true"/> and the folder holds Markdown files
     ///         that neither this run wrote nor another page list names, one <c>Warning:</c> line says so,
@@ -455,19 +500,22 @@ public static class OutputManifest
     ///     <para>
     ///         Each entry records the content of its page (the first 16 lower-case hex digits of the
     ///         SHA-256 of the file, read back after it was written), and a stale page is deleted only
-    ///         when its current content still matches. A page that changed since (edited, or re-created
-    ///         by the user after ApiMark's page was deleted), whose entry records no content, or that
-    ///         was replaced by a symbolic link or junction is kept on disk, dropped from the list, and
-    ///         named in one <c>Warning:</c> line; a page that cannot be read to check it stays listed so
-    ///         a later run retries it, and so does a page that was replaced or changed between that
-    ///         check and its deletion (its identity, size, and last write time are compared again right
-    ///         before the deletion). Entries carried over keep the content recorded when ApiMark wrote
-    ///         the page; only pages written by this run are read.
+    ///         when its current content still matches, checked and deleted in one FileScope operation
+    ///         (<see cref="Scope.TryDeleteIf"/>) on the very file that was hashed. A page that changed
+    ///         since (edited, or re-created by the user after ApiMark's page was deleted), whose entry
+    ///         records no content, or that was replaced by a symbolic link or junction is kept on disk,
+    ///         dropped from the list, and named in one <c>Warning:</c> line; a page that cannot be read
+    ///         to check it, or that is inside a linked folder, stays listed so a later run retries it,
+    ///         and so does a page that FileScope found replaced or changed while it was checked.
+    ///         Entries carried over keep the content recorded when ApiMark wrote the page.
     ///     </para>
     ///     <para>
-    ///         Side effects: deletes files under <paramref name="outputDirectory"/> (never a folder, so a
-    ///         folder that the deletion leaves empty stays in place),
-    ///         reads the other page lists in the root, replaces this output's page list there, and writes
+    ///         Side effects: deletes stale pages under <paramref name="outputDirectory"/>, then each
+    ///         folder that this leaves empty (from the deepest up, never the output folder itself; a
+    ///         folder that still has entries or is a link is kept without a message), and, before that,
+    ///         the temporary files of killed writes that are at least 10 minutes old
+    ///         (<see cref="Scope.TryDeleteStaleTemporaries"/>) in the output folder and in the folders
+    ///         of the pages written or deleted; none of these in keep mode. It reads the other page lists in the root, replaces this output's page list there, and writes
     ///         <c>Warning:</c> and <c>Note:</c> lines to <paramref name="context"/> through
     ///         <see cref="IContext.WriteLine"/> for entries that are ignored, pages that could not be
     ///         deleted, and pages kept for another list. When this output's earlier page list exists but
@@ -483,10 +531,10 @@ public static class OutputManifest
     ///     <para>
     ///         Replaces the page list before it deletes any page, naming the pages it is about to
     ///         delete, so a run that stops at any moment leaves a list that owns every page still on
-    ///         disk; once the pages are deleted, the list is written again without them (best effort:
-    ///         when that fails, the published list still names the deleted pages with the content
-    ///         ApiMark wrote, so the next run drops those entries and never deletes a file the user
-    ///         created at such a path later, because its content differs). When
+    ///         disk; once the pages are deleted, the list is written again without them and without the
+    ///         pages found changed (best effort: when that fails, the published list still names them
+    ///         with the content ApiMark wrote, so the next run drops those entries and never deletes a
+    ///         file the user created at such a path later, because its content differs). When
     ///         the list cannot be written, it deletes nothing and writes a warning; the list on disk is
     ///         then either the earlier one or the new one, and both still name the stale pages for a
     ///         later run.
@@ -525,7 +573,7 @@ public static class OutputManifest
 
     /// <summary>
     ///     Same as <see cref="Update(string, string?, IReadOnlyCollection{string}, bool, IContext)"/>, with
-    ///     a filter applied to every existence probe and a hook called right before each deletion.
+    ///     a filter applied to every existence probe and a hook called while each stale page is checked.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -536,10 +584,17 @@ public static class OutputManifest
     ///         the state FileScope reported. Production code always passes the identity filter.
     ///     </para>
     ///     <para>
-    ///         A test also passes a hook that replaces or changes a stale page after its content was
-    ///         checked and before it is deleted, to check that such a page is kept. The hook receives the
-    ///         full path of the page as the user sees it, after the page list is published and before the
-    ///         page is checked again and deleted. Production code passes none.
+    ///         A test also passes a hook that tries to replace or change a stale page while FileScope
+    ///         holds it for the content check, to check that a page is never deleted unchecked. The hook
+    ///         receives the full path of the page as the user sees it, after the page list is published,
+    ///         inside the check and before the content is hashed. Production code passes none.
+    ///     </para>
+    ///     <para>
+    ///         A test also passes a filter that marks successful deletions as performed with reduced
+    ///         guarantees (<see cref="PathDecision.ReducedGuarantees"/>), which FileScope reports only on
+    ///         overlay, network, and unknown file systems, to check on every machine that such a run
+    ///         writes its one <c>Note:</c> line. The filter receives the full path of the deleted page or
+    ///         folder as the user sees it and the flag FileScope reported. Production code passes none.
     ///     </para>
     /// </remarks>
     /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
@@ -548,9 +603,14 @@ public static class OutputManifest
     /// <param name="removeStale"><see langword="true"/> to delete stale pages; <see langword="false"/> for keep mode.</param>
     /// <param name="context">Receives the warning and note lines. Must not be null.</param>
     /// <param name="probeFilter">Maps the full path and the probed state to the state to use. Must not be null.</param>
-    /// <param name="beforeDelete">
-    ///     Called with the full path of each stale page right before it is checked again and deleted;
-    ///     <see langword="null"/> (the default) for none.
+    /// <param name="whileChecking">
+    ///     Called with the full path of each stale page while it is held for the content check, before
+    ///     it is hashed; <see langword="null"/> (the default) for none.
+    /// </param>
+    /// <param name="reducedFilter">
+    ///     Maps the full path of each deleted page or folder and the <see cref="PathDecision.ReducedGuarantees"/>
+    ///     flag FileScope reported to the flag to use; <see langword="null"/> (the default) uses the flag
+    ///     as reported.
     /// </param>
     /// <exception cref="ArgumentException">
     ///     Thrown when <paramref name="outputDirectory"/> is null, empty, white space, or a path form
@@ -567,7 +627,8 @@ public static class OutputManifest
         bool removeStale,
         IContext context,
         Func<string, PathState, PathState> probeFilter,
-        Action<string>? beforeDelete = null)
+        Action<string>? whileChecking = null,
+        Func<string, bool, bool>? reducedFilter = null)
     {
         // Validate the arguments before touching the disk
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
@@ -608,7 +669,7 @@ public static class OutputManifest
 
         // Every read, listing, check, write, and deletion below goes through one scope in the block
         // link mode over the folder, so nothing is ever read or deleted through a link inside it
-        using var folder = OutputFolder.TryOpen(workingDirectory, root, probeFilter, out var openFailure);
+        using var folder = OutputFolder.TryOpen(workingDirectory, root, probeFilter, reducedFilter, out var openFailure);
         if (folder == null)
         {
             context.WriteLine($"Warning: could not check the output folder '{root}', so no stale pages were deleted and the page list was left unchanged: {openFailure}");
@@ -632,16 +693,15 @@ public static class OutputManifest
 
         // Decide what happens to each earlier entry without deleting anything yet: vanished pages are
         // dropped, kept pages are carried over so a later run can still remove them, pages another
-        // list names are handed over to that list, and stale pages are marked for deletion together
-        // with the stamp of the file whose content was checked. Carried and pending entries keep the
-        // content recorded when ApiMark wrote the page
+        // list names are handed over to that list, and stale pages with a recorded content are marked
+        // for deletion. Carried and pending entries keep the content recorded when ApiMark wrote the page
         var carried = new List<KeyValuePair<string, string?>>();
-        var pending = new List<(KeyValuePair<string, string?> Entry, FileStamp Stamp)>();
+        var pending = new List<KeyValuePair<string, string?>>();
         var keptForOthers = 0;
         var keepingLists = new SortedSet<string>(StringComparer.Ordinal);
         if (previous == null)
         {
-            // First run: nothing is known to be ApiMark's, so nothing is deleted; the pages of
+            // First run: nothing is known to be ApiMark's, so no page is deleted; the pages of
             // other lists are known to be ApiMark's, so they are not counted as unlisted
             if (removeStale)
             {
@@ -669,10 +729,9 @@ public static class OutputManifest
                 // Keep mode deletes nothing and reads no stale page: every earlier page still on
                 // disk, or that cannot be checked, stays listed with its recorded content
                 var action = StalePageAction.Drop;
-                var stamp = default(FileStamp);
                 if (removeStale)
                 {
-                    action = ClassifyStalePage(folder, entry, earlier.Value, written, context, out stamp);
+                    action = ClassifyStalePage(folder, entry, earlier.Value, written, context);
                 }
                 else if (folder.GetState(entry) is PathState.File or PathState.Inaccessible or PathState.Link)
                 {
@@ -685,7 +744,7 @@ public static class OutputManifest
                 }
                 else if (action == StalePageAction.Delete)
                 {
-                    pending.Add((earlier, stamp));
+                    pending.Add(earlier);
                 }
             }
         }
@@ -708,35 +767,128 @@ public static class OutputManifest
         // a run that stops at any later moment leaves a list that owns every page still on disk, and
         // a list that cannot be written leaves every page as it was (the earlier list, or the new one
         // when the refusal came after the replacement; both name every stale page)
-        var published = writtenEntries.Concat(carried).Concat(pending.Select(p => p.Entry)).ToList();
+        var published = writtenEntries.Concat(carried).Concat(pending).ToList();
         if (!folder.WriteText(manifestName, BuildManifestText(published), out var writeFailure))
         {
             context.WriteLine($"Warning: could not write the ApiMark page list '{folder.DisplayPath(manifestName)}', so no stale pages were deleted; the list on disk is either the earlier or the new one, and both still name the stale pages for a later run: {writeFailure}");
             return;
         }
 
-        // Delete the stale pages and track exactly the ones that are gone; a page that cannot be
-        // deleted, or that was replaced or changed since its content was checked, is not tracked
-        var deleted = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (earlier, stamp) in pending)
+        // Keep mode deletes nothing at all, temporary files and folders included
+        if (!removeStale)
         {
-            beforeDelete?.Invoke(folder.DisplayPath(earlier.Key));
-            if (TryDeleteStalePage(folder, earlier.Key, stamp, context))
+            return;
+        }
+
+        // Remove the temporary files that killed writes left in the folders this run wrote to or is
+        // about to delete pages from; a folder holding only a stale page and such a leftover can then
+        // be removed with the page
+        var touchedFolders = written
+            .Concat(pending.Select(entry => entry.Key))
+            .Select(ParentOf)
+            .Prepend(string.Empty)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+        foreach (var touched in touchedFolders)
+        {
+            folder.DeleteStaleTemporaries(touched);
+        }
+
+        // Delete the stale pages, each only while its content is still what ApiMark wrote, and track
+        // the entries that leave the list: pages that are gone and pages the user changed. A page that
+        // cannot be checked or deleted, or that changed while it was checked, stays listed
+        var deleted = new HashSet<string>(StringComparer.Ordinal);
+        var dropped = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var earlier in pending)
+        {
+            switch (TryDeleteStalePage(folder, earlier.Key, earlier.Value!, context, whileChecking))
             {
-                deleted.Add(earlier.Key);
+                case DeleteOutcome.Deleted:
+                    deleted.Add(earlier.Key);
+                    dropped.Add(earlier.Key);
+                    break;
+
+                case DeleteOutcome.Declined:
+                    dropped.Add(earlier.Key);
+                    break;
             }
         }
 
-        // Rewrite the published list minus exactly the deleted pages, so every other entry (a written
-        // or carried page, and a pending page that was not deleted) stays listed with its recorded
-        // content and a later run checks it again. Best effort and silent: the published list is
-        // already consistent, and it names each deleted page with the content ApiMark wrote, so the
-        // next run drops the entry and keeps any file created at that path since (other content)
-        if (deleted.Count > 0)
+        // Remove the folders the deletion left empty, never the output folder itself
+        DeleteEmptiedFolders(folder, deleted, context);
+
+        // Reduced guarantees are accepted, so cleanup still works in containers and on network shares,
+        // but never hidden: one line per run says that deletions there were checked by name only
+        if (folder.DeletedWithReducedGuarantees)
         {
-            _ = folder.WriteText(manifestName, BuildManifestText(published.Where(entry => !deleted.Contains(entry.Key))), out _);
+            context.WriteLine(
+                $"Note: the file system of the output folder '{root}' could not confirm file identity for deletions, " +
+                "so ApiMark checked the stale pages and emptied folders it deleted by name.");
+        }
+
+        // Rewrite the published list minus exactly the dropped pages, so every other entry (a written
+        // or carried page, and a pending page that was kept for a later run) stays listed with its
+        // recorded content and a later run checks it again. Best effort and silent: the published
+        // list is already consistent, and it names each dropped page with the content ApiMark wrote,
+        // so the next run drops the entry and keeps any file at that path whose content differs
+        if (dropped.Count > 0)
+        {
+            _ = folder.WriteText(manifestName, BuildManifestText(published.Where(entry => !dropped.Contains(entry.Key))), out _);
         }
     }
+
+    /// <summary>
+    ///     Deletes the folders that the deletion of stale pages left empty, from the deepest up, walking
+    ///     up only within the output folder and never deleting the output folder itself.
+    /// </summary>
+    /// <param name="folder">The output folder.</param>
+    /// <param name="deletedPages">The entries of the stale pages that were deleted or are gone.</param>
+    /// <param name="context">Receives a warning when an emptied folder cannot be deleted for another reason.</param>
+    /// <remarks>
+    ///     Each folder is removed through FileScope's <see cref="Scope.TryDeleteEmptyFolder"/>, which
+    ///     removes only a real folder (never a symbolic link or junction) that has no entries at the
+    ///     moment of removal, relative to its verified parent. A folder that still has entries (another
+    ///     page, a user's file), that is a link, or that is already gone is kept silently and ends the
+    ///     walk up from it; so does a folder whose removal fails otherwise, with a warning. A folder is
+    ///     tried only after a page or a folder in it was removed, so a folder the user left empty on
+    ///     purpose is never touched.
+    /// </remarks>
+    private static void DeleteEmptiedFolders(OutputFolder folder, IEnumerable<string> deletedPages, IContext context)
+    {
+        var candidates = new HashSet<string>(deletedPages.Select(ParentOf).Where(parent => parent.Length > 0), StringComparer.Ordinal);
+        while (candidates.Count > 0)
+        {
+            // The deepest folders first, so a parent is tried only once its emptied children are gone
+            var depth = candidates.Max(FolderDepth);
+            var level = candidates.Where(candidate => FolderDepth(candidate) == depth).Order(StringComparer.Ordinal).ToList();
+            foreach (var candidate in level)
+            {
+                candidates.Remove(candidate);
+                if (folder.DeleteEmptyFolder(candidate, context))
+                {
+                    var parent = ParentOf(candidate);
+                    if (parent.Length > 0)
+                    {
+                        candidates.Add(parent);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Gets the folder of an entry, or the empty string for an entry in the output folder's root.</summary>
+    /// <param name="entry">A valid entry.</param>
+    /// <returns>The entry up to its last <c>/</c>, or the empty string.</returns>
+    private static string ParentOf(string entry)
+    {
+        var separator = entry.LastIndexOf(EntrySeparator);
+        return separator < 0 ? string.Empty : entry[..separator];
+    }
+
+    /// <summary>Gets how deep a folder entry lies below the output folder.</summary>
+    /// <param name="entry">A non-empty folder entry.</param>
+    /// <returns>The number of <c>/</c> separators in the entry.</returns>
+    private static int FolderDepth(string entry) => entry.Count(c => c == EntrySeparator);
 
     /// <summary>
     ///     Reads the entries of every other page list in the root of the output folder: every file-system
@@ -1024,32 +1176,26 @@ public static class OutputManifest
     /// </param>
     /// <param name="written">The entries written by this run.</param>
     /// <param name="context">Receives a warning when the page is kept on disk.</param>
-    /// <param name="stamp">
-    ///     For <see cref="StalePageAction.Delete"/>, the identity, size, and last write time of the file
-    ///     whose content was checked, taken right before it was read, so the deletion can check that it
-    ///     is still that file; otherwise <see langword="default"/>.
-    /// </param>
     /// <returns>
     ///     <see cref="StalePageAction.Drop"/> when the page is gone, may be the file just written, has
-    ///     no recorded content, changed since ApiMark wrote it, or is now a link;
-    ///     <see cref="StalePageAction.Carry"/> when a safety rule keeps it for a later run (including a
-    ///     page or folder that cannot be checked, and a page inside a linked folder);
-    ///     otherwise (the page is unchanged) <see cref="StalePageAction.Delete"/>.
+    ///     no recorded content, or is now a link; <see cref="StalePageAction.Carry"/> when a safety rule
+    ///     keeps it for a later run (a page or spelling that cannot be checked, and a page inside a
+    ///     linked folder); otherwise <see cref="StalePageAction.Delete"/>, and the deletion compares the
+    ///     content (see <see cref="TryDeleteStalePage"/>).
     /// </returns>
     /// <remarks>
-    ///     The scope refuses links before the page is read, so nothing is ever read through a link.
-    ///     Only a page proven missing is dropped as gone; one that cannot be checked stays listed.
+    ///     The scope refuses links, so nothing is ever read through a link; FileScope names the link it
+    ///     refuses (<see cref="PathDecision.LinkPath"/>), which tells a page that is itself a link from
+    ///     a page inside a linked folder. Only a page proven missing is dropped as gone; one that
+    ///     cannot be checked stays listed.
     /// </remarks>
     private static StalePageAction ClassifyStalePage(
         OutputFolder folder,
         string entry,
         string? recordedHash,
         HashSet<string> written,
-        IContext context,
-        out FileStamp stamp)
+        IContext context)
     {
-        stamp = default;
-
         // A name that changed only in case may be the very file just written, on a file system that
         // ignores case; delete only when both spellings exist as separate entries on disk. A spelling
         // that cannot be checked proves nothing, so the entry is kept listed for a later run
@@ -1077,26 +1223,27 @@ public static class OutputManifest
 
         // A page that is already gone (or a folder the user put at its path) needs nothing more; one
         // that cannot be checked may still be there, so it stays listed for a later run
-        var pageState = folder.GetState(entry);
+        var pageState = folder.GetState(entry, out var linkPath);
         if (pageState == PathState.Inaccessible)
         {
             WarnUncheckableStalePage(entry, context);
             return StalePageAction.Carry;
         }
 
-        // Never read or delete through a linked folder, or one that cannot be checked: it may point
-        // outside. The scope refuses a path through a link, so a linked folder is found here too
-        if (pageState is PathState.File or PathState.Link && IsInsideLinkedFolder(folder, entry))
-        {
-            context.WriteLine($"Warning: did not delete stale page '{entry}': it is inside a linked folder or one that cannot be checked.");
-            return StalePageAction.Carry;
-        }
-
-        // A page that the user replaced by a link is not the file ApiMark wrote: keep it for good
         if (pageState == PathState.Link)
         {
-            context.WriteLine($"Warning: did not delete stale page '{entry}': it is now a symbolic link or junction, which ApiMark never writes, so ApiMark no longer lists it.");
-            return StalePageAction.Drop;
+            // A page that the user replaced by a link is not the file ApiMark wrote: keep it for good
+            if (string.Equals(linkPath, entry, StringComparison.Ordinal))
+            {
+                context.WriteLine($"Warning: did not delete stale page '{entry}': it is now a symbolic link or junction, which ApiMark never writes, so ApiMark no longer lists it.");
+                return StalePageAction.Drop;
+            }
+
+            // Never read or delete through a linked folder: it may point outside. A link FileScope
+            // cannot name may be the page or a folder on the way, so the page stays listed
+            var where = linkPath == null ? "a linked folder" : $"the linked folder '{linkPath}'";
+            context.WriteLine($"Warning: did not delete stale page '{entry}': it is inside {where} (a symbolic link or junction), so it stays listed for a later run.");
+            return StalePageAction.Carry;
         }
 
         if (pageState != PathState.File)
@@ -1111,23 +1258,6 @@ public static class OutputManifest
             return StalePageAction.Drop;
         }
 
-        // A page that cannot be read now may be readable later, so it stays listed for a retry. The
-        // stamp of the file is taken before it is read, so any change after that shows at the deletion
-        var currentHash = folder.ComputeContentHash(entry, out var checkedStamp, out var readFailure);
-        if (currentHash == null)
-        {
-            context.WriteLine($"Warning: could not read stale page '{entry}' to check it, so it was not deleted: {readFailure}");
-            return StalePageAction.Carry;
-        }
-
-        // Changed content is the user's (an edit, or a new file at a path whose page was deleted)
-        if (!string.Equals(currentHash, recordedHash, StringComparison.Ordinal))
-        {
-            context.WriteLine($"Warning: did not delete stale page '{entry}': it changed since ApiMark wrote it, so ApiMark no longer lists it.");
-            return StalePageAction.Drop;
-        }
-
-        stamp = checkedStamp;
         return StalePageAction.Delete;
     }
 
@@ -1187,76 +1317,53 @@ public static class OutputManifest
         Convert.ToHexStringLower(SHA256.HashData(stream), 0, ContentHashLength / 2);
 
     /// <summary>
-    ///     Deletes one stale page, unless it was replaced or changed since its content was checked; the
-    ///     folders it was in are never deleted, also when they are now empty.
+    ///     Deletes one stale page, but only while its content is still the content ApiMark recorded.
     /// </summary>
     /// <param name="folder">The output folder.</param>
     /// <param name="entry">An entry that <see cref="ClassifyStalePage"/> marked for deletion.</param>
-    /// <param name="checkedStamp">The stamp of the file whose content <see cref="ClassifyStalePage"/> checked.</param>
+    /// <param name="recordedHash">The content recorded for the entry when ApiMark wrote the page.</param>
     /// <param name="context">Receives a warning when the page is not deleted.</param>
+    /// <param name="whileChecking">The test seam called while the page is held for the check, or <see langword="null"/>.</param>
     /// <returns>
-    ///     <see langword="true"/> when the page was deleted or is gone; <see langword="false"/> when it
-    ///     was not deleted (it cannot be deleted, or it is no longer the file that was checked) and must
-    ///     stay listed so a later run checks it again.
+    ///     <see cref="DeleteOutcome.Deleted"/> when the page was deleted or is gone;
+    ///     <see cref="DeleteOutcome.Declined"/> when its content differs (kept, and dropped from the
+    ///     list); <see cref="DeleteOutcome.Changed"/> or <see cref="DeleteOutcome.Failed"/> when it
+    ///     was not deleted and must stay listed so a later run checks it again.
     /// </returns>
     /// <remarks>
-    ///     <para>
-    ///         The content check and the deletion are separate steps, and FileScope cannot delete the
-    ///         very handle that was hashed, so right before the deletion the file's identity, size, and
-    ///         last write time are compared with those taken before the hash; a page replaced (for
-    ///         example by a rename over it) or rewritten in between is kept. A swap in the short moment
-    ///         between this check and the deletion by name, or a rewrite that keeps identity, size, and
-    ///         time, is not detected (pending demaconsulting/FileScope#31); the one-run-per-folder rule
-    ///         excludes both in practice.
-    ///     </para>
-    ///     <para>
-    ///         FileScope has no race-safe deletion of an empty folder (only a name-based one, which a link
-    ///         swapped in on the way could redirect), and an empty folder holds no stale content, so
-    ///         emptied folders are left in place (pending demaconsulting/FileScope#30).
-    ///     </para>
+    ///     The content check and the deletion are one FileScope operation
+    ///     (<see cref="Scope.TryDeleteIf"/>): the page is opened relative to its verified folder, its
+    ///     content is hashed from that open file, and that same file is deleted only when the hash
+    ///     matches. A file replaced or changed during the check is refused and kept, so ApiMark never
+    ///     deletes a file whose content it did not check.
     /// </remarks>
-    private static bool TryDeleteStalePage(OutputFolder folder, string entry, FileStamp checkedStamp, IContext context)
+    private static DeleteOutcome TryDeleteStalePage(
+        OutputFolder folder,
+        string entry,
+        string recordedHash,
+        IContext context,
+        Action<string>? whileChecking)
     {
-        switch (folder.Delete(entry, checkedStamp, out var deleteFailure))
+        var outcome = folder.DeleteIfContentMatches(entry, recordedHash, whileChecking, out var reason);
+        switch (outcome)
         {
-            case DeleteOutcome.Deleted:
-                return true;
+            case DeleteOutcome.Declined:
+                // Changed content is the user's (an edit, or a new file at a path whose page was deleted)
+                context.WriteLine($"Warning: did not delete stale page '{entry}': it changed since ApiMark wrote it, so ApiMark no longer lists it.");
+                break;
 
             case DeleteOutcome.Changed:
                 // Not the file whose content was checked: it may be the user's, so check it again later
-                context.WriteLine($"Warning: did not delete stale page '{entry}': it was replaced or changed after ApiMark checked it, so it stays listed for a later run.");
-                return false;
+                context.WriteLine($"Warning: did not delete stale page '{entry}': it was replaced or changed while ApiMark checked it, so it stays listed for a later run.");
+                break;
 
-            default:
-                // A read-only or locked page, or one the scope now refuses, stays listed so a later run retries it
-                context.WriteLine($"Warning: could not delete stale page '{entry}': {deleteFailure}");
-                return false;
-        }
-    }
-
-    /// <summary>
-    ///     Determines whether any folder between the output folder and an entry's file is a link, or
-    ///     cannot be checked.
-    /// </summary>
-    /// <param name="folder">The output folder (itself not checked; the user chose it).</param>
-    /// <param name="entry">A valid entry.</param>
-    /// <returns>
-    ///     <see langword="true"/> when a folder on the way is a symbolic link or junction, or cannot be
-    ///     checked.
-    /// </returns>
-    private static bool IsInsideLinkedFolder(OutputFolder folder, string entry)
-    {
-        var segments = entry.Split(EntrySeparator);
-        for (var depth = 1; depth < segments.Length; depth++)
-        {
-            var state = folder.GetState(string.Join(EntrySeparator, segments[..depth]));
-            if (state is PathState.Inaccessible or PathState.Link)
-            {
-                return true;
-            }
+            case DeleteOutcome.Failed:
+                // A read-only, locked, or unreadable page, or one the scope now refuses, stays listed for a retry
+                context.WriteLine($"Warning: could not check or delete stale page '{entry}', so it stays listed for a later run: {reason}");
+                break;
         }
 
-        return false;
+        return outcome;
     }
 
     /// <summary>
@@ -1401,29 +1508,6 @@ public static class OutputManifest
         ex is IOException or UnauthorizedAccessException or PathException;
 
     /// <summary>
-    ///     The identity, size, and last write time of a stale page, taken from FileScope's
-    ///     <see cref="ScopedEntryInfo"/> right before its content is read, and compared again right
-    ///     before it is deleted.
-    /// </summary>
-    /// <remarks>
-    ///     FileScope cannot delete the very handle whose content was hashed, so the deletion checks that
-    ///     the name still leads to the same, unchanged file: a different <see cref="FileId"/> means it was
-    ///     replaced (for example by a rename over it), a different size or time means it was rewritten.
-    ///     Under reduced guarantees the identity may be <see langword="default"/> on both sides, and then
-    ///     only the size and time tell.
-    /// </remarks>
-    /// <param name="Id">The identity of the file (volume and index, or device and inode).</param>
-    /// <param name="Length">The length of the file in bytes.</param>
-    /// <param name="LastWriteTimeUtc">The time the file's content was last written, in UTC.</param>
-    private readonly record struct FileStamp(FileId Id, long Length, DateTime LastWriteTimeUtc)
-    {
-        /// <summary>Takes the stamp of a queried entry.</summary>
-        /// <param name="info">The metadata FileScope read from the entry's handle.</param>
-        /// <returns>The stamp.</returns>
-        public static FileStamp Of(ScopedEntryInfo info) => new(info.FileId, info.Length, info.LastWriteTimeUtc);
-    }
-
-    /// <summary>
     ///     The output folder as the page list machinery reads, lists, checks, writes, and deletes in it:
     ///     one FileScope scope in the block link mode over the folder's real path.
     /// </summary>
@@ -1435,12 +1519,17 @@ public static class OutputManifest
     ///         path one name at a time from it without following links, deciding on the opened handles:
     ///         a symbolic link or junction at or on the way to an entry is refused
     ///         (<see cref="PathFault.LinkRefused"/>), also when it appears while the run checks the
-    ///         entry. <see cref="ScopeOptions.AllowHardLinks"/> is set, because ApiMark only hashes a
+    ///         entry; FileScope names such a link in the entry's own text (<see cref="PathDecision.LinkPath"/>),
+    ///         because entries are given to the scope relative to its base folder, the real output folder.
+    ///         <see cref="ScopeOptions.AllowHardLinks"/> is set, because ApiMark only hashes a
     ///         stale page and removes one name, both harmless for a file with a second hard link (for
     ///         example after a copy with hard links). <see cref="ScopeOptions.AcceptReducedGuarantees"/>
     ///         is set, so stale pages are still removed in containers (overlay file systems), on network
     ///         shares, and on other file systems that FileScope does not know to be local; there it
-    ///         falls back to name-based checks, which are never weaker than plain .NET calls.
+    ///         falls back to name-based checks, which are never weaker than plain .NET calls but can let
+    ///         a file swapped in between a check and a deletion be deleted. A run in which a stale page
+    ///         or an emptied folder was deleted that way says so in one <c>Note:</c> line
+    ///         (<see cref="DeletedWithReducedGuarantees"/>).
     ///     </para>
     ///     <para>
     ///         Entries are <c>/</c>-separated paths relative to the output folder, already checked by
@@ -1463,6 +1552,9 @@ public static class OutputManifest
         /// <summary>The test seam applied to every existence probe (identity in production).</summary>
         private readonly Func<string, PathState, PathState> _probeFilter;
 
+        /// <summary>The test seam applied to the reduced-guarantees flag of every deletion (none in production).</summary>
+        private readonly Func<string, bool, bool>? _reducedFilter;
+
         /// <summary>
         ///     Initializes a new instance that owns <paramref name="scope"/>.
         /// </summary>
@@ -1470,16 +1562,30 @@ public static class OutputManifest
         /// <param name="root">The full path of the output folder as the user gave it.</param>
         /// <param name="realRoot">The real path of the output folder.</param>
         /// <param name="probeFilter">The test seam applied to every existence probe.</param>
-        private OutputFolder(Scope scope, string root, string realRoot, Func<string, PathState, PathState> probeFilter)
+        /// <param name="reducedFilter">The test seam applied to the reduced-guarantees flag of every deletion, or <see langword="null"/>.</param>
+        private OutputFolder(
+            Scope scope,
+            string root,
+            string realRoot,
+            Func<string, PathState, PathState> probeFilter,
+            Func<string, bool, bool>? reducedFilter)
         {
             _scope = scope;
             Root = root;
             _realRoot = realRoot;
             _probeFilter = probeFilter;
+            _reducedFilter = reducedFilter;
         }
 
         /// <summary>Gets the full path of the output folder as the user gave it, for messages.</summary>
         public string Root { get; }
+
+        /// <summary>
+        ///     Gets a value indicating whether a stale page or an emptied folder was deleted with reduced
+        ///     guarantees (<see cref="PathDecision.ReducedGuarantees"/>): FileScope fell back to checks by
+        ///     name, so a file swapped in between its check and its deletion could have been deleted.
+        /// </summary>
+        public bool DeletedWithReducedGuarantees { get; private set; }
 
         /// <summary>
         ///     Creates the block-mode scope over an existing output folder.
@@ -1487,12 +1593,14 @@ public static class OutputManifest
         /// <param name="workingDirectory">The trusted scope of the run, used to find the real path.</param>
         /// <param name="root">The full path of an existing output folder.</param>
         /// <param name="probeFilter">The test seam applied to every existence probe.</param>
+        /// <param name="reducedFilter">The test seam applied to the reduced-guarantees flag of every deletion, or <see langword="null"/>.</param>
         /// <param name="reason">Why the scope could not be created; empty when it was.</param>
         /// <returns>The output folder, or <see langword="null"/> when the scope cannot be created.</returns>
         public static OutputFolder? TryOpen(
             Scope workingDirectory,
             string root,
             Func<string, PathState, PathState> probeFilter,
+            Func<string, bool, bool>? reducedFilter,
             out string reason)
         {
             try
@@ -1512,7 +1620,7 @@ public static class OutputManifest
                     AcceptReducedGuarantees = true,
                 });
                 reason = string.Empty;
-                return new OutputFolder(scope, root, realRoot, probeFilter);
+                return new OutputFolder(scope, root, realRoot, probeFilter, reducedFilter);
             }
             catch (Exception ex) when (IsFileScopeFailure(ex))
             {
@@ -1529,7 +1637,22 @@ public static class OutputManifest
         /// <summary>Determines what is at an entry, with the probe filter applied.</summary>
         /// <param name="entry">A valid entry, or the empty string for the output folder.</param>
         /// <returns>The state of the entry; <see cref="PathState.Link"/> for a link at or on the way to it.</returns>
-        public PathState GetState(string entry) => _probeFilter(DisplayPath(entry), GetPathState(_scope, RealPath(entry)));
+        public PathState GetState(string entry) => GetState(entry, out _);
+
+        /// <summary>Determines what is at an entry, with the probe filter applied, and names the link that makes it a link.</summary>
+        /// <param name="entry">A valid entry, or the empty string for the output folder.</param>
+        /// <param name="linkPath">
+        ///     For <see cref="PathState.Link"/>, the link at or on the way to the entry as an entry
+        ///     relative to the output folder (<see cref="PathDecision.LinkPath"/>), or
+        ///     <see langword="null"/> when FileScope cannot name it; otherwise <see langword="null"/>.
+        /// </param>
+        /// <returns>The state of the entry; <see cref="PathState.Link"/> for a link at or on the way to it.</returns>
+        public PathState GetState(string entry, out string? linkPath)
+        {
+            var state = _probeFilter(DisplayPath(entry), GetPathState(_scope, ScopePath(entry), out var found));
+            linkPath = state == PathState.Link ? found : null;
+            return state;
+        }
 
         /// <summary>Lists a folder without following links; a link is listed as <see cref="EntryKind.Link"/>.</summary>
         /// <param name="entry">A valid folder entry, or the empty string for the output folder.</param>
@@ -1544,7 +1667,7 @@ public static class OutputManifest
         {
             try
             {
-                if (_scope.TryList(RealPath(entry), out var listing, out var decision))
+                if (_scope.TryList(ScopePath(entry), out var listing, out var decision))
                 {
                     failure = PathState.Directory;
                     reason = string.Empty;
@@ -1571,7 +1694,7 @@ public static class OutputManifest
         {
             try
             {
-                if (_scope.TryReadAllText(RealPath(entry), out var text, out var decision))
+                if (_scope.TryReadAllText(ScopePath(entry), out var text, out var decision))
                 {
                     reason = string.Empty;
                     return text;
@@ -1588,95 +1711,107 @@ public static class OutputManifest
         }
 
         /// <summary>
-        ///     Computes the recorded content of a file from the very handle the scope decided on, and the
-        ///     stamp of the file taken right before it is read.
+        ///     Deletes one file, relative to its verified folder and never through a link, only when the
+        ///     content of that very file still has the recorded hash; a file that is already gone counts
+        ///     as deleted.
         /// </summary>
         /// <param name="entry">A valid file entry.</param>
-        /// <param name="stamp">
-        ///     The identity, size, and last write time of the file, taken before its content is read, so
-        ///     any change after that moment shows when it is compared again; <see langword="default"/>
-        ///     when the file cannot be read.
+        /// <param name="recordedHash">The content hash ApiMark recorded when it wrote the file.</param>
+        /// <param name="whileChecking">
+        ///     The test seam called with the full path as the user sees it while FileScope holds the file
+        ///     for the check, before it is hashed; <see langword="null"/> in production.
         /// </param>
-        /// <param name="reason">Why the file cannot be read; empty when it was.</param>
-        /// <returns>The content hash, or <see langword="null"/> when the file cannot be queried or read.</returns>
-        public string? ComputeContentHash(string entry, out FileStamp stamp, out string reason)
-        {
-            stamp = default;
-            try
-            {
-                // Take the stamp first: a change between the stamp and the read then shows at the deletion
-                var path = RealPath(entry);
-                if (!_scope.TryGetInfo(path, out var info, out var infoDecision))
-                {
-                    reason = infoDecision.Message;
-                    return null;
-                }
-
-                if (_scope.TryOpenRead(path, out var file, out var decision))
-                {
-                    using var opened = file;
-                    var hash = HashContent(opened.Stream);
-                    stamp = FileStamp.Of(info);
-                    reason = string.Empty;
-                    return hash;
-                }
-
-                reason = decision.Message;
-            }
-            catch (Exception ex) when (IsFileScopeFailure(ex))
-            {
-                reason = ex.Message;
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        ///     Removes one file as a name relative to its verified folder, never following a link, but
-        ///     only while it is still the file that was checked; a file that is already gone counts as
-        ///     deleted.
-        /// </summary>
-        /// <param name="entry">A valid file entry.</param>
-        /// <param name="expected">The stamp taken right before the file's content was checked.</param>
-        /// <param name="reason">Why the file could not be checked again or deleted; empty otherwise.</param>
+        /// <param name="reason">Why the file could not be checked or deleted; empty otherwise.</param>
         /// <returns>
         ///     <see cref="DeleteOutcome.Deleted"/> when the file was deleted or is gone;
-        ///     <see cref="DeleteOutcome.Changed"/> when it is no longer a file with the expected stamp,
-        ///     and was not deleted; otherwise <see cref="DeleteOutcome.Failed"/>, with the reason.
+        ///     <see cref="DeleteOutcome.Declined"/> when its content differs and it was kept;
+        ///     <see cref="DeleteOutcome.Changed"/> when FileScope found it replaced or changed during the
+        ///     check, or a link at or on the way to it, and kept it; otherwise
+        ///     <see cref="DeleteOutcome.Failed"/>, with the reason.
         /// </returns>
         /// <remarks>
-        ///     The stamp is checked again right before the deletion, which narrows the window between
-        ///     the content check and the deletion by name to the moment between these two calls.
+        ///     <see cref="Scope.TryDeleteIf"/> gives the predicate a read-only stream over the opened file
+        ///     and deletes that same file only when the predicate accepts it: on Windows the file is held
+        ///     so nobody can write, rename, or delete it in between; on Linux and macOS a file changed
+        ///     during the check, or a name that no longer holds it, is refused with
+        ///     <see cref="PathFault.Changed"/>.
         /// </remarks>
-        public DeleteOutcome Delete(string entry, FileStamp expected, out string reason)
+        public DeleteOutcome DeleteIfContentMatches(string entry, string recordedHash, Action<string>? whileChecking, out string reason)
         {
             reason = string.Empty;
+            var displayPath = DisplayPath(entry);
             try
             {
-                // Check again that the name still leads to the very file whose content was checked
-                var path = RealPath(entry);
-                if (!_scope.TryGetInfo(path, out var info, out var infoDecision))
+                if (_scope.TryDeleteIf(ScopePath(entry), Matches, out var deleted, out var decision))
                 {
-                    if (infoDecision.Fault == PathFault.NotFound)
+                    if (!deleted)
                     {
-                        return DeleteOutcome.Deleted;
+                        return DeleteOutcome.Declined;
                     }
 
-                    reason = infoDecision.Message;
-                    return DeleteOutcome.Failed;
-                }
-
-                if (info.Kind != EntryKind.File || FileStamp.Of(info) != expected)
-                {
-                    return DeleteOutcome.Changed;
-                }
-
-                // Delete it as one name; a file that vanished in the meantime counts as deleted
-                if (_scope.TryDelete(path, out var decision) || decision.Fault == PathFault.NotFound)
-                {
+                    RecordReducedGuarantees(displayPath, decision);
                     return DeleteOutcome.Deleted;
                 }
 
+                // A file that vanished in the meantime counts as deleted; one replaced or changed
+                // during the check, or swapped for a link, is not the file that was checked
+                switch (decision.Fault)
+                {
+                    case PathFault.NotFound:
+                        return DeleteOutcome.Deleted;
+
+                    case PathFault.Changed:
+                    case PathFault.LinkRefused:
+                        return DeleteOutcome.Changed;
+
+                    default:
+                        reason = decision.Message;
+                        return DeleteOutcome.Failed;
+                }
+            }
+            catch (Exception ex) when (IsFileScopeFailure(ex))
+            {
+                reason = ex.Message;
+                return DeleteOutcome.Failed;
+            }
+
+            // The inspection: the hash of the opened file, compared with the recorded one
+            bool Matches(Stream content)
+            {
+                whileChecking?.Invoke(displayPath);
+                return string.Equals(HashContent(content), recordedHash, StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>
+        ///     Deletes a folder that a deletion of stale pages may have left empty, relative to its
+        ///     verified parent, only when it is a real folder (never a link) with no entries.
+        /// </summary>
+        /// <param name="entry">A non-empty folder entry; never the output folder itself.</param>
+        /// <param name="context">Receives a warning when the folder cannot be deleted for another reason.</param>
+        /// <returns><see langword="true"/> when the folder was deleted; otherwise <see langword="false"/>.</returns>
+        /// <remarks>
+        ///     A folder that still has entries (<see cref="PathFault.NotEmpty"/>), is a symbolic link or
+        ///     junction (<see cref="PathFault.LinkRefused"/>), or is gone or not a folder
+        ///     (<see cref="PathFault.NotFound"/>) is not an error: it is kept without a message. Any other
+        ///     refusal or operating-system error keeps it with a warning.
+        /// </remarks>
+        public bool DeleteEmptyFolder(string entry, IContext context)
+        {
+            string reason;
+            try
+            {
+                if (_scope.TryDeleteEmptyFolder(ScopePath(entry), out var decision))
+                {
+                    RecordReducedGuarantees(DisplayPath(entry), decision);
+                    return true;
+                }
+
+                if (decision.Fault is PathFault.NotEmpty or PathFault.LinkRefused or PathFault.NotFound)
+                {
+                    return false;
+                }
+
                 reason = decision.Message;
             }
             catch (Exception ex) when (IsFileScopeFailure(ex))
@@ -1684,7 +1819,34 @@ public static class OutputManifest
                 reason = ex.Message;
             }
 
-            return DeleteOutcome.Failed;
+            context.WriteLine($"Warning: could not delete the folder '{entry}' that the deletion of stale pages left empty: {reason}");
+            return false;
+        }
+
+        /// <summary>
+        ///     Removes, from one folder, the temporary files that FileScope's atomic writes left behind when
+        ///     they were killed (<see cref="Scope.IsTemporaryName"/>), once they are at least
+        ///     <see cref="StaleTemporaryAge"/> old; best effort and silent.
+        /// </summary>
+        /// <param name="entry">A folder entry, or the empty string for the output folder.</param>
+        /// <remarks>
+        ///     <see cref="Scope.TryDeleteStaleTemporaries"/> considers only the direct entries of the
+        ///     folder, removes only regular files whose name matches FileScope's stable temporary-name
+        ///     pattern exactly, never follows a link, and skips a file a running write still holds. A
+        ///     folder that is gone, is a link, or cannot be reached is skipped: a leftover temporary file
+        ///     is never a page, is never packed, and a later run tries again.
+        /// </remarks>
+        public void DeleteStaleTemporaries(string entry)
+        {
+            try
+            {
+                _ = _scope.TryDeleteStaleTemporaries(ScopePath(entry), StaleTemporaryAge, out _, out _);
+            }
+            catch (Exception ex) when (IsFileScopeFailure(ex))
+            {
+                // Best effort: the leftovers stay for a later run
+                _ = ex;
+            }
         }
 
         /// <summary>
@@ -1694,10 +1856,11 @@ public static class OutputManifest
         /// </summary>
         /// <remarks>
         ///     Uses FileScope's stream write (<c>TryWrite</c>), which closes the temporary file before it
-        ///     replaces the destination, not <c>TryWriteAllText</c>: in FileScope 0.1.0 the text write
-        ///     confirms the destination by name while the temporary file is still open, which WSL2 DrvFs
-        ///     (9p) cannot answer, so every write there was refused as changed although it had replaced
-        ///     the file (demaconsulting/FileScope#42).
+        ///     replaces the destination, not <c>TryWriteAllText</c>: FileScope's text write (0.1.0 and
+        ///     0.2.0) confirms the destination by name while the temporary file is still open, which WSL2
+        ///     DrvFs (9p) cannot answer, so every write there was refused as changed although it had
+        ///     replaced the file (demaconsulting/FileScope#42, open). The scope keeps the default
+        ///     <see cref="Durability.Durable"/>: the page list decides what a later run deletes.
         /// </remarks>
         /// <param name="entry">A valid file entry.</param>
         /// <param name="text">The text to write.</param>
@@ -1712,7 +1875,7 @@ public static class OutputManifest
             try
             {
                 var bytes = Utf8NoBom.GetBytes(text);
-                if (_scope.TryWrite(RealPath(entry), stream => stream.Write(bytes), out var decision))
+                if (_scope.TryWrite(ScopePath(entry), stream => stream.Write(bytes), out var decision))
                 {
                     reason = string.Empty;
                     return true;
@@ -1731,9 +1894,24 @@ public static class OutputManifest
         /// <summary>Closes the held handle of the output folder.</summary>
         public void Dispose() => _scope.Dispose();
 
-        /// <summary>Gets the path of an entry below the real path of the output folder, for the scope.</summary>
+        /// <summary>
+        ///     Remembers that a deletion ran with reduced guarantees, with the test seam applied.
+        /// </summary>
+        /// <param name="displayPath">The full path of the deleted page or folder as the user sees it.</param>
+        /// <param name="decision">The allowed decision of the deletion.</param>
+        private void RecordReducedGuarantees(string displayPath, PathDecision decision)
+        {
+            var reduced = _reducedFilter?.Invoke(displayPath, decision.ReducedGuarantees) ?? decision.ReducedGuarantees;
+            DeletedWithReducedGuarantees |= reduced;
+        }
+
+        /// <summary>Gets the path of an entry as the scope is given it.</summary>
         /// <param name="entry">A valid entry, or the empty string for the output folder.</param>
-        /// <returns>The full path below the real output folder.</returns>
-        private string RealPath(string entry) => entry.Length == 0 ? _realRoot : FsPath.ResolveUnder(_realRoot, entry);
+        /// <returns>
+        ///     The real path of the output folder for the empty entry; otherwise the entry itself,
+        ///     relative to the scope's base folder (the real output folder), so FileScope names a link it
+        ///     refuses as an entry (<see cref="PathDecision.LinkPath"/>).
+        /// </returns>
+        private string ScopePath(string entry) => entry.Length == 0 ? _realRoot : entry;
     }
 }

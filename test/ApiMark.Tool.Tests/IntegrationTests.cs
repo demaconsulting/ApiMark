@@ -235,8 +235,8 @@ public class IntegrationTests
     /// <summary>
     ///     Test that rerunning the tool deletes exactly the pages of its earlier run that it does not write
     ///     again: the pages of a removed type, and the gradual pages after a switch to single-file output,
-    ///     while every folder stays (an emptied one without files) and a file the user put in the output
-    ///     folder is never touched.
+    ///     together with the folders that this leaves empty, while a file the user put in the output folder
+    ///     is never touched.
     /// </summary>
     [Fact]
     public void ApiMarkTool_StalePages_ItemRemovedAndFormatSwitched_DeletesOnlyPagesItWrote()
@@ -259,29 +259,25 @@ public class IntegrationTests
             var thermostatPageAfterRemoval = File.Exists(Path.Join(output, "ApiMarkSample", "Thermostat.md"));
             var thermostatFolder = Path.Join(output, "ApiMarkSample", "Thermostat");
             var thermostatFolderAfterRemoval = Directory.Exists(thermostatFolder);
-            var thermostatFilesAfterRemoval = thermostatFolderAfterRemoval
-                ? Directory.GetFiles(thermostatFolder, "*", SearchOption.AllDirectories)
-                : [];
             var readingPageAfterRemoval = File.Exists(Path.Join(output, "ApiMarkSample", "Reading.md"));
             var thirdExit = Runner.Run(out var thirdOutput, "dotnet", [.. common, "--format", "single-file"]);
 
-            // Assert: every run succeeds; the removed type's pages go after the second run, and its
-            // emptied folder stays without files
+            // Assert: every run succeeds; the removed type's pages and its emptied folder go after the
+            // second run
             Assert.True(firstExit == 0, firstOutput);
             Assert.True(secondExit == 0, secondOutput);
             Assert.True(thirdExit == 0, thirdOutput);
             Assert.True(thermostatPageWritten);
             Assert.False(thermostatPageAfterRemoval);
-            Assert.True(thermostatFolderAfterRemoval);
-            Assert.Empty(thermostatFilesAfterRemoval);
+            Assert.False(thermostatFolderAfterRemoval);
             Assert.True(readingPageAfterRemoval);
 
-            // Assert: after the format switch the only files left are the page list, api.md, and the
-            // user file; the gradual folders stay without files
-            var files = Directory.GetFiles(output, "*", SearchOption.AllDirectories)
+            // Assert: after the format switch the only entries left are the page list, api.md, and the
+            // user file; the emptied gradual folders are gone
+            var entries = Directory.GetFileSystemEntries(output, "*", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(output, path).Replace('\\', '/'))
                 .Order(StringComparer.Ordinal);
-            Assert.Equal([".apimark-manifest", "api.md", "notes.md"], files);
+            Assert.Equal([".apimark-manifest", "api.md", "notes.md"], entries);
             Assert.Equal("# My notes\n", File.ReadAllText(userFile));
         }
         finally
@@ -503,7 +499,7 @@ public class IntegrationTests
 
     /// <summary>
     ///     Test that a folder link inside the output folder (a junction on Windows, a symbolic link
-    ///     elsewhere) on the way to a page fails the run with an error that names the page, and that
+    ///     elsewhere) on the way to a page fails the run with an error that names the link, and that
     ///     nothing is written into the folder the link leads to.
     /// </summary>
     [Fact]
@@ -540,7 +536,7 @@ public class IntegrationTests
 
         // Assert: the run fails with the error, and the outside folder stays empty
         Assert.Equal(1, exitCode);
-        Assert.Contains("symbolic link or junction inside the output folder", output, StringComparison.Ordinal);
+        Assert.Contains("the symbolic link or junction 'ApiMarkSample' inside the output folder", output, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFileSystemEntries(outside));
     }
 

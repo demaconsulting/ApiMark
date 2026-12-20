@@ -144,9 +144,10 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         // Act: try to write a page in that folder
         var exception = Record.Exception(() => factory.CreateMarkdown("Ns", "Page"));
 
-        // Assert: refused with the page named, and nothing outside or listed
+        // Assert: refused with the page and the link named, and nothing outside or listed
         var refusal = Assert.IsType<UnauthorizedAccessException>(exception);
         Assert.Contains("'Ns/Page.md'", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("the symbolic link or junction 'Ns'", refusal.Message, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFileSystemEntries(outside));
         Assert.Empty(factory.WrittenFiles);
     }
@@ -201,7 +202,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
     /// <summary>
     ///     Verifies that a folder link at the page path (a junction on Windows, a symbolic link
     ///     elsewhere) is replaced by the page, never written through, and that the folder it led to keeps
-    ///     its content. On Windows the rename fails for a folder link, so the link itself is removed first.
+    ///     its content: FileScope's commit replaces the link as a name.
     /// </summary>
     [Fact]
     public void FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget()

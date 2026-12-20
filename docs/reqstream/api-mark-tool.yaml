@@ -98,14 +98,16 @@ sections:
           - ApiMarkTool_LogFlag_FolderCannotBeCreated_ReportsError
           - ApiMarkTool_ResultsFlag_FolderCannotBeCreated_ReportsError
       - id: ApiMarkTool-RemoveStalePages
-        title: ApiMarkTool shall, when it writes pages to an output folder that it has written to before, delete the pages of its earlier run that it does not write again, and shall never delete a file that it did not write or any folder.
+        title: ApiMarkTool shall, when it writes pages to an output folder that it has written to before, delete the pages of its earlier run that it does not write again and the folders that this leaves empty, and shall never delete a file that it did not write, other than an old temporary file of a killed write, or any other folder.
         tags: [system]
         justification: |
           Pages of removed or renamed API items, or of the other output format after a format
           switch, mislead readers and AI agents and get shipped when the folder is packed. Users
           may keep their own files in the output folder, so emptying the folder is not an option.
-          An emptied folder holds no stale content and is not packed, and removing it by name
-          cannot be made safe against a link swapped in at the same moment, so it stays.
+          A folder that held only stale pages is left empty and clutters the output, so it goes
+          too, but only while it is a real, empty folder, so a folder holding a user's file or a
+          link swapped in is never removed. A temporary file of a killed write is never a user's
+          file and is removed once it is old.
         children:
           - ApiMarkTool-Program-RemoveStalePages
           - ApiMarkTool-Cli-Context-ParseKeepStalePagesFlag
@@ -114,6 +116,7 @@ sections:
           - ApiMarkCore-OutputManifest-DeleteOnlyUnchangedPages
           - ApiMarkCore-OutputManifest-KeepPageChangedAfterCheck
           - ApiMarkCore-OutputManifest-DeleteStalePages
+          - ApiMarkCore-OutputManifest-ReportReducedGuarantees
           - ApiMarkCore-OutputManifest-KeepUnlistedFiles
           - ApiMarkCore-OutputManifest-StayInsideOutputFolder
           - ApiMarkCore-OutputManifest-KeepPageRenamedByCase

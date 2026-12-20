@@ -51,28 +51,30 @@ writes it to the log file, and the exit code is still `1`.
 
 Each run writes a list of the files it wrote, its page list, in the root of the `--output` folder: `.apimark-manifest`,
 or `.apimark-manifest-<key>` with `--manifest-key <key>`. The next run with the same list deletes the pages that list
-names but this run does not write again. It never deletes a folder, so a folder that this leaves empty stays in place
-(delete it by hand if you like). So the pages of removed or renamed items disappear, and switching between
-`--format gradual` and `--format single-file` removes the pages of the other format. The list records the content
-ApiMark wrote to each page (the start of its SHA-256), and a page is deleted only while its content is still what
-ApiMark wrote: a page you edited, or a file you created at a listed path, is kept with a `Warning:` line and no longer
-listed; so is a listed page that you replaced by a symbolic link or junction. Files that ApiMark did not write are never
-deleted, temporary files included. Every page and page list is replaced in one step, so a reader never sees a
-half-written file, a page whose generation fails partway keeps its earlier content, and a link at a page path is
-replaced, never written through; a page behind a symbolic link or junction inside the output folder is not written and
-the run fails with an error; a symbolic link or junction at a page list path is left in place and never read or written
-through, and the run deletes no pages, with a `Warning:` line; a run killed in the middle of a write can leave a
-temporary `.apimark-<hex>.tmp` or `.fs-<hex>.tmp` file next to the file it was writing, which you may delete. The first
-run of a list in a folder deletes no pages and prints one `Warning:` line when the folder holds Markdown files that it
-did not write and that no other page list names; delete stale pages from an earlier version by hand once. A run that
-fails while writing pages deletes no pages. Pages behind a symbolic link or junction inside the output folder (no page
-list or stale page is read or deleted through such a link, also when it appears during the run; see
-[Security](security.md)), pages that cannot be checked or deleted, and all pages when the run's own list cannot be read
-or accessed, are kept with a `Warning:` line, so a later run can still remove them. When the own list cannot be read or
-accessed, it is left unchanged, so the pages that run writes are not added to it: if a later run no longer writes one of
-them, delete it by hand. The new page list is written before any page is deleted; when it cannot be written, nothing is
-deleted, with a `Warning:` line, and the exit code does not change: the list on disk is either the earlier one or the
-new one, and both still name the stale pages for a later run.
+names but this run does not write again, and then the folders that this leaves empty (never the output folder itself,
+and never a folder that still holds a file or is a symbolic link or junction). So the pages of removed or renamed items
+disappear, and switching between `--format gradual` and `--format single-file` removes the pages of the other format.
+The list records the content ApiMark wrote to each page (the start of its SHA-256), and a page is deleted only while its
+content is still what ApiMark wrote: a page you edited, or a file you created at a listed path, is kept with a
+`Warning:` line and no longer listed; so is a listed page that you replaced by a symbolic link or junction. The content
+check and the deletion are one step on the same file, so a file put at the page's name while ApiMark checks it is never
+deleted unchecked. Files that ApiMark did not write are never deleted. Every page and page list is replaced in one step,
+so a reader never sees a half-written file, a page whose generation fails partway keeps its earlier content, and a link
+at a page path is replaced, never written through; a page behind a symbolic link or junction inside the output folder is
+not written and the run fails with an error; a symbolic link or junction at a page list path is left in place and never
+read or written through, and the run deletes no pages, with a `Warning:` line; a run killed in the middle of a write can
+leave a temporary `.fs-<12 hex>.tmp` file next to the file it was writing, which a later run that deletes stale pages
+removes once it is 10 minutes old (only in the output folder and the folders of the pages it writes or deletes), and
+which you may delete. The first run of a list in a folder deletes no pages and prints one `Warning:` line when the
+folder holds Markdown files that it did not write and that no other page list names; delete stale pages from an earlier
+version by hand once. A run that fails while writing pages deletes no pages. Pages behind a symbolic link or junction
+inside the output folder (no page list or stale page is read or deleted through such a link, also when it appears during
+the run; see [Security](security.md)), pages that cannot be checked or deleted, and all pages when the run's own list
+cannot be read or accessed, are kept with a `Warning:` line, so a later run can still remove them. When the own list
+cannot be read or accessed, it is left unchanged, so the pages that run writes are not added to it: if a later run no
+longer writes one of them, delete it by hand. The new page list is written before any page is deleted; when it cannot be
+written, nothing is deleted, with a `Warning:` line, and the exit code does not change: the list on disk is either the
+earlier one or the new one, and both still name the stale pages for a later run.
 
 Runs that share one output folder use different `--manifest-key` values, and then never delete each other's pages: a
 run deletes only pages of its own earlier list, and never a page that another page list in the folder names. Such a

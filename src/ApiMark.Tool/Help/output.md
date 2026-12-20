@@ -83,8 +83,9 @@ Each run lists the files it wrote in a page list in the folder:
 .apimark-manifest, or .apimark-manifest-KEY with --manifest-key KEY. The
 next run with that list deletes the listed pages that it does not write
 again, so pages of removed or renamed items, or of the other format, go
-away; folders are never deleted. Files that {{tool}} did not write, pages
-changed since, and pages another list names, are never deleted. Every page
+away, with the folders this empties. Files that {{tool}} did not write
+(except old .fs-HEX.tmp files of killed writes), pages changed since, and
+pages another list names, are never deleted. Every page
 and page list is replaced in one step, and a page whose generation fails
 partway keeps its earlier content. A link at a page path is replaced, never
 written through; a page behind a link inside the folder is an error. Page

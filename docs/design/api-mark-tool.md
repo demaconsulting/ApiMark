@@ -173,11 +173,12 @@ N/A - not a safety-classified software item.
    published. It writes the run's page list in the output folder (`.apimark-manifest`, or
    `.apimark-manifest-<key>` with a key) and, unless `--keep-stale-pages` was given, deletes the
    pages that list named before that this run did not write, but never a page that another page
-   list in the folder names, so runs with different keys can share a folder. It never deletes a
-   folder, so a folder this leaves empty stays. Files that ApiMark did not write are never deleted,
-   temporary files included.
+   list in the folder names, so runs with different keys can share a folder. It then deletes the
+   folders this leaves empty (never the output folder itself) and the temporary files that killed
+   writes left behind once they are 10 minutes old; other files that ApiMark did not write are never
+   deleted.
    Every page and page list is replaced in one step, and a page whose emitter throws before
-   completing it is not published. Pages are created, and page lists and stale pages are read,
+   completing it is not published. Pages are written, and page lists and stale pages are read,
    checked, and deleted, through a block-mode scope, so not through a link inside the output folder;
    only the read-back of this run's pages for their hash follows links. When `Emit` fails, the
    published pages are listed but no page is deleted.
@@ -210,8 +211,8 @@ N/A - not a safety-classified software item.
   references (ANTLR, Mono.Cecil, FileScope) into the SBOM with the versions the projects restore.
   A project that is bundled but not listed is caught by the package test that compares the shipped
   assemblies with the SBOM.
-- Output folders and files: the `--log` and `--results` files are written with plain .NET I/O,
-  creating a missing folder. Each page is written to a temporary file created through a block-mode
-  FileScope scope and renamed over the page, so a link inside the output folder never redirects it
-  and a link at the page path is replaced, never written through; pages are not flushed to storage
-  one by one. See *FileScope* for which operations use FileScope and why.
+- Output folders and files: the `--log` and `--results` files are written with plain .NET I/O, creating a missing
+  folder. Each page is written through FileScope's atomic write in a block-mode scope and replaces the page in one step
+  when it is complete, so a link inside the output folder never redirects it and a link at the page path is replaced,
+  never written through; pages are not flushed to storage one by one (relaxed durability), while the page list is. See
+  *FileScope* for which operations use FileScope and why.

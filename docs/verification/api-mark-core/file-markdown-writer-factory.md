@@ -139,13 +139,14 @@ its content. Tested by `FileMarkdownWriterFactory_CreateMarkdown_SymbolicLinkAtP
 
 **CreateMarkdown replaces a folder link at the page path**: Verifies that a page path that is a folder
 link (a junction on Windows, a symbolic link elsewhere) to an outside folder becomes a regular file
-with the new page, and the outside folder keeps exactly its file; on Windows this exercises the removal
-of the link before the rename is retried. Tested by
+with the new page, and the outside folder keeps exactly its file: FileScope's commit replaces the link as
+a name. Tested by
 `FileMarkdownWriterFactory_CreateMarkdown_FolderLinkAtPagePath_ReplacesLinkAndKeepsTarget`.
 
 **CreateMarkdown refuses a folder link inside the output folder**: Verifies that when the page's folder
 inside the output folder is a link to an outside folder, `CreateMarkdown` throws
-`UnauthorizedAccessException` naming the page, the outside folder stays empty, and nothing is listed.
+`UnauthorizedAccessException` naming the page and the link (`'Ns'`), the outside folder stays empty, and
+nothing is listed.
 Tested by `FileMarkdownWriterFactory_CreateMarkdown_FolderLinkInsideOutputFolder_ThrowsAndWritesNothingOutside`.
 
 **CreateMarkdown follows a linked output folder**: Verifies that an output folder given as a link to a

@@ -13,6 +13,6 @@ package ApiMarkCore_FileMarkdownWriter {
         }
     }
 
-    // Removes the page's temporary file, or a folder link at the page path, through the block-mode scope
+    // Commits or discards the page's atomic write, opened through the block-mode scope
     dependency FileMarkdownWriter to SharedPackages::FileScope;
 }

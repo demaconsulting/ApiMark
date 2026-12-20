@@ -103,15 +103,16 @@ Every build rewrites all pages, so a page for a type or member that was removed 
 `ApiMarkOutputDir` and be packed with `ApiMarkPackDocs`. ApiMark therefore keeps a list of the files it wrote, its
 page list, in the output folder: `.apimark-manifest` for a project without `ApiMarkOutput` items, and
 `.apimark-manifest-<name>` for each `ApiMarkOutput` item. On the next build it deletes the pages that list names but
-it does not write again, but never a page that another page list in the folder names; it never deletes a folder, so
-a folder this leaves empty stays in place. Files that ApiMark did not write, such as your own notes, are never deleted,
-even when they are Markdown files.
+it does not write again, but never a page that another page list in the folder names, and then the folders this leaves
+empty (never the output folder itself, and never a folder that still holds a file). Files that ApiMark did not write,
+such as your own notes, are never deleted, even when they are Markdown files.
 The list records the content ApiMark wrote to each page, and a page is deleted only while its content is still what
 ApiMark wrote: a page you edited, or a file you created at a listed path, is kept with a `Warning:` line and no longer
 listed; so is a listed page that you replaced by a symbolic link or junction. Every page and page list is replaced in
 one step, so a reader never sees a half-written file. A build killed in the middle of a write can leave a temporary
-`.apimark-<hex>.tmp` or `.fs-<hex>.tmp` file next to the file it was writing; ApiMark never deletes it, it is never
-packed, and you may delete it.
+`.fs-<12 hex>.tmp` file next to the file it was writing; it is never packed, a later build that deletes stale pages
+removes it once it is 10 minutes old (in the output folder and the folders of the pages it writes or deletes), and you
+may delete it.
 
 - **First build after an upgrade**: there is no list yet, so no page is deleted. When the folder holds Markdown files
   that the build did not write, the build log shows one `Warning:` line (a normal message, so `TreatWarningsAsErrors`
@@ -151,7 +152,7 @@ The feature works with both `dotnet pack` and `dotnet pack --no-build` — the d
 included if they already exist on disk at pack time.
 
 The page lists (`.apimark-manifest`, `.apimark-manifest-<name>`) in the root of the folder, and the temporary
-`.apimark-<hex>.tmp` and `.fs-<hex>.tmp` files that a killed build can leave in any folder, are not packed; any other
+`.fs-<12 hex>.tmp` files that a killed build can leave in any folder, are not packed; any other
 file is, under its own name, whatever characters it holds, even one whose name starts with `.apimark-manifest`. Because
 each build deletes the pages of removed or renamed items (see *Stale Pages*), the package holds only the current pages
 and any files you placed in the folder yourself.

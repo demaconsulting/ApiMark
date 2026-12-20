@@ -13,9 +13,10 @@ documentation files, and reference folders), `@file` response files, and the C++
 itself reads). Stale pages are deleted through a block-mode scope, so a link inside the output folder never
 redirects a deletion. The page lists that drive those deletions are read, written, and checked through the
 same scope, and the content hash of each page this run wrote is read back through FileScope. The
-`--page-list-peer` check compares real paths. Each page's temporary file is created through a block-mode
-scope, so a link inside the output folder cannot redirect a page write. The self-validation scratch folder
-is deleted without following links.
+`--page-list-peer` check compares real paths. Each page is written through FileScope's atomic write in a
+block-mode scope, so a link inside the output folder cannot redirect a page write. The same scope that
+deletes stale pages also removes the folders that deletion leaves empty and the temporary files that killed
+writes left behind. The self-validation scratch folder is deleted without following links.
 
 On the input side, the C++ `--includes` and `--api-headers` options and the VHDL `--source` option are expanded with
 FileScope's glob (`GlobFileCollector`), which never enters a link to a folder that it finds while walking (each is
@@ -26,12 +27,12 @@ links, so a source file that is a link to a file elsewhere is not read, whatever
 for clang (the combined header, the comment header, and clang's output) are kept in a scratch folder of their own,
 removed without following links.
 
-Two residual risks remain on the output side: folders emptied by stale-page deletion are left in place,
-because FileScope has no race-safe deletion of an empty folder (demaconsulting/FileScope#30), and a stale
-page is deleted by name after its identity re-check, leaving a short window in which a swapped-in file
-would be deleted unchecked (demaconsulting/FileScope#31). The page list is written with the stream form
-`TryWrite`, not `TryWriteAllText`, to work around demaconsulting/FileScope#42 (see *Assumptions and Known
-Limits*).
+Since FileScope 0.2.0 a stale page is checked and deleted in one operation on the same opened file
+(`TryDeleteIf`), emptied folders are removed race-safely (`TryDeleteEmptyFolder`), the temporary files of
+killed writes follow a stable, documented name (`Scope.IsTemporaryName`) and are removed with
+`TryDeleteStaleTemporaries`, pages are written with relaxed durability, and a link refusal names the link
+(`PathDecision.LinkPath`). The page list is still written with the stream form `TryWrite`, not
+`TryWriteAllText`, to work around demaconsulting/FileScope#42 (see *Assumptions and Known Limits*).
 
 ### Advertised Features Consumed
 
@@ -40,14 +41,18 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
 - **Trusted scope** (`FileScope-Scope-TrustedScope`) — `Scope.Trusted()` and `Scope.Trusted(string)`
   create a scope that follows symbolic links and junctions, enforces no roots, and resolves a relative
   path against the base folder captured when the scope was created (`Scope.Resolve`).
-- **Atomic page list writes** (`FileScope-Write-AtomicReplace`) — `Scope.TryWrite(string,
-  Action<Stream>, out PathDecision)` writes a temporary file next to the page list, closes it, and renames
-  it over the list in one step, and leaves the list as it was when the write fails before the rename (the
-  temporary file is removed on every failure except a killed process). A `PathFault.Changed` refusal from
-  the check after the rename can come when the list was already replaced.
-- **Exclusive creation** (`FileScope-Write-CreateNew`) — `Scope.CreateNew` creates a new file, creating
-  missing folders, and refuses an existing name, a link included; in the block link mode the folders on
-  the way are reached on handles from the held root, so a link inside the root is refused.
+- **Atomic writes** (`FileScope-Write-AtomicReplace`) — `Scope.TryWrite(string, Action<Stream>, out
+  PathDecision)` (the page list) and `Scope.OpenWriteAtomic(string)` with `AtomicWriteStream.Commit()` (the
+  pages) write a temporary file next to the destination, creating missing folders, close it, and replace the
+  destination with it in one step; a symbolic link, junction, or hard link at the destination is replaced as
+  a name and never written through. A write that fails before the replacement, and a stream disposed without
+  a commit, removes the temporary file and leaves the destination as it was (a killed process leaves the
+  temporary file; see *Stale temporary files*). A `PathFault.Changed` refusal from the check after the
+  replacement can come when the destination was already replaced.
+- **Relaxed durability** (`FileScope-Write-RelaxedDurability`) — `ScopeOptions.Durability =
+  Durability.Relaxed` makes an atomic write flush nothing to storage while it still replaces the destination
+  in one step. The default, `Durability.Durable`, flushes the content before the replacement and, on Linux
+  and macOS, the folder after it.
 - **Block link mode** (`FileScope-Scope-BlockLinks`) — `Scope.Create` with `LinkMode.Block` opens and
   holds the root, walks every path one name at a time from it without following links, and decides on the
   opened handles, so a symbolic link or junction at or below the root is refused (`PathFault.LinkRefused`)
@@ -61,17 +66,32 @@ Each feature has one requirement in `docs/reqstream/shared/file-scope.yaml`.
   `PathFault.NotFound`, never as an access refusal, report every other refusal with a stable
   `PathFault`, and throw operating-system errors that are not decisions (`IOException`,
   `UnauthorizedAccessException`).
-- **Entry identity** (`FileScope-Query-EntryIdentity`) — the `ScopedEntryInfo` that `TryGetInfo` returns
-  carries the `FileId` of the entry (volume and file index, or device and inode), its `Length`, and its
-  `LastWriteTimeUtc`, read from the handle of the entry the scope decided on; a file replaced at the same
-  name (for example by a rename over it) has a different `FileId`. Under reduced guarantees the `FileId`
-  may be `default`.
+- **Conditional deletion** (`FileScope-Delete-IfInspected`) — `TryDeleteIf(path, predicate, out deleted, out
+  decision)` opens one regular file relative to its verified folder without following a link, gives the
+  predicate a read-only, seekable stream over it, and deletes that same file only when the predicate returns
+  true (`deleted`), removing only the name it was given. On Windows the file is held from the open to the
+  deletion so nobody can write, rename, or delete it in between (a file another process holds for writing is
+  a sharing violation, an `IOException`); on Linux and macOS a file changed during the check, or a name that
+  no longer holds it, is refused with `PathFault.Changed` and kept. A file that is already gone is
+  `PathFault.NotFound`; a link at or on the way to the name is `PathFault.LinkRefused`.
 - **Listings** (`FileScope-List-NamesAndKinds`) — `TryList` lists a folder's entries with their names as
   stored and their `EntryKind`, reporting a symbolic link or junction as `EntryKind.Link` without
   following it.
-- **One-name deletion** (`FileScope-Delete-OneName`) — `TryDelete` removes one file or link as a name
-  relative to its verified folder without following it, refuses a folder (`PathFault.NotRegularFile`),
-  and reports a file that is already gone as `PathFault.NotFound`.
+- **Empty-folder deletion** (`FileScope-Delete-EmptyFolder`) — `TryDeleteEmptyFolder` removes a folder
+  relative to its verified parent only when it is a real folder (not a symbolic link, junction, or other
+  name-surrogate reparse point) with no entries at the moment of removal, decided by the operating system on
+  the folder itself; a folder with entries is `PathFault.NotEmpty`, a link `PathFault.LinkRefused`, and a
+  missing name or a file `PathFault.NotFound`.
+- **Stale temporary files** (`FileScope-Delete-StaleTemporaries`) — every replacing write names its temporary
+  file `.fs-`, exactly 12 lowercase hexadecimal digits, and `.tmp`, a stable contract since 0.2.0 that
+  `Scope.IsTemporaryName` tests; `TryDeleteStaleTemporaries(folder, minimumAge, out deleted, out decision)`
+  removes, from the direct entries of one folder reached through the scope, the regular files with exactly
+  that name whose last write is at least `minimumAge` ago, never following a link and skipping a file a
+  running write still holds (on Windows) or that cannot be removed.
+- **Named link refusals** (`FileScope-Decision-LinkPath`) — a `PathFault.LinkRefused` refusal names the link
+  that caused it in `PathDecision.LinkPath` and `PathAccessException.LinkPath`, in the caller's own text (the
+  written prefix through the link, for example `Ns` for `Ns/Page.md`, or the path itself when it is the link);
+  it is `null` when the link cannot be named in that text (for example a link above the written path).
 - **Containment of untrusted relative paths** (`FileScope-Path-ResolveUnder`) — `FsPath.ResolveUnder` and
   `FsPath.TryResolveUnder` refuse rooted, drive-relative, root-relative, and device paths, invalid and
   reserved names, and paths whose `..` segments leave the root (`PathException`, which derives from
@@ -117,9 +137,11 @@ The tests also use the link fixtures of `ScratchDirectory` (`TryCreateLink`, `Re
 state, so they have no requirement of their own; the CI test step sets `FILESCOPE_REQUIRE_LINKS=1`, so a
 test that cannot create a link it needs fails instead of skipping.
 
-FileScope also offers replace-on-open streams, path-to-path identity comparison (`FileId.IsSameFile`),
-brace expansion and depth limits for globs, and a banned-API list for the Roslyn
-analyzer. ApiMark does not use them and does not claim them.
+FileScope also offers replace-on-open streams, exclusive creation (`CreateNew`), plain one-name deletion
+(`TryDelete`), entry metadata such as `FileId`, length, and time from `TryGetInfo`, path-to-path identity
+comparison (`FileId.IsSameFile`), brace expansion and depth limits for globs, and a banned-API list for the
+Roslyn analyzer. ApiMark does not use them and does not claim them; it uses `TryGetInfo` only for the kind of
+an entry.
 
 ### Integration Pattern
 
@@ -131,44 +153,52 @@ analyzer. ApiMark does not use them and does not claim them.
   `FsPath.ResolveUnder` after its own name rules, and, on the first page, creates the output folder and
   takes its real path with `TryGetRealPath`. For each page it creates a scope with `Scope.Create(new
   ScopeOptions { BaseDirectory = realRoot, Roots = [realRoot], LinkMode = LinkMode.Block,
-  AcceptReducedGuarantees = true })` and creates the temporary file `.apimark-<12 hex>.tmp` in the page's
-  folder with `CreateNew`; a refusal with `PathFault.LinkRefused` becomes an `UnauthorizedAccessException`
-  that names the page. `IMarkdownWriter.Complete` flushes the text into the temporary file, closes it, and
-  renames it over the page with `File.Move(..., overwrite: true)`; no flush to storage. A rename replaces
-  a link at the page path as a name. On Windows a folder link at the page path makes the rename fail; then,
-  only when `TryGetInfo` of the page reports `LinkRefused`, `TryDelete` removes that link and the rename is
-  tried once more. Any failure, and disposing a writer without `Complete`, removes the temporary file
-  with `TryDelete`, so the earlier page is unchanged.
+  AcceptReducedGuarantees = true, Durability = Durability.Relaxed })` and opens the page with
+  `OpenWriteAtomic(relativePath)`, which creates missing folders; a refusal with `PathFault.LinkRefused`
+  becomes an `UnauthorizedAccessException` that names the page and the link (`PathAccessException.LinkPath`,
+  relative to the output folder because the page path is). `IMarkdownWriter.Complete` flushes the text into
+  the stream and commits it, which replaces the page (or a link at the page path) in one step; nothing is
+  flushed to storage. Any failure, and disposing a writer without `Complete`, disposes the stream without a
+  commit, which removes the temporary file, so the earlier page is unchanged.
 - **Page lists and stale pages.** `OutputManifest.Update` resolves the output folder with a trusted scope
   over the working directory, probes the folder itself through it (the user's folder may be reached
   through a link), finds its real path with `TryGetRealPath`, and then creates one contained scope per
   update with `Scope.Create(new ScopeOptions { BaseDirectory = realRoot, Roots = [realRoot], LinkMode =
-  LinkMode.Block, AllowHardLinks = true, AcceptReducedGuarantees = true })`, disposed at the end of the
-  update. Every read of a page list (`TryReadAllText`), listing (`TryList`), existence probe
-  (`TryGetInfo`), content hash of a stale page (`TryOpenRead`, hashed on the very handle that was
-  decided on), write of the page list (`TryWrite` with the UTF-8 bytes of the text, no byte-order mark),
-  and deletion (`TryDelete`) goes through it.
-  Right before a stale page is read for its hash, `TryGetInfo` gives its stamp (`FileId`, `Length`,
-  `LastWriteTimeUtc`); right before it is deleted, `TryGetInfo` is asked again, and the page is deleted
-  only when the stamp is unchanged, so a file that replaced or changed the page after the check is kept.
-  Only the pages this run wrote are read back through the trusted scope (`TryOpenRead`), which is
-  cheaper: the writer created them without passing a link, so a link swapped in since then can only change
-  the recorded hash, never what is deleted.
+  LinkMode.Block, AllowHardLinks = true, AcceptReducedGuarantees = true })` (durable, the default),
+  disposed at the end of the update. Entries are given to it relative to its base folder, so a refused link
+  is named as an entry. Every read of a page list (`TryReadAllText`), listing (`TryList`), existence probe
+  (`TryGetInfo`), write of the page list (`TryWrite` with the UTF-8 bytes of the text, no byte-order mark),
+  and deletion goes through it. A stale page is deleted with `TryDeleteIf`, whose predicate hashes the
+  stream it is given and compares the hash with the one recorded in the list, so the file deleted is the
+  file whose content was checked. In remove mode, after the list is published, `TryDeleteStaleTemporaries`
+  with a minimum age of 10 minutes runs on the output folder and on each folder of a page written or about
+  to be deleted, and after the deletions `TryDeleteEmptyFolder` runs on the folder of each deleted page and
+  then on its parents, deepest first, stopping at the first folder that is not removed and never reaching
+  the output folder itself. Only the pages this run wrote are read back through the trusted scope
+  (`TryOpenRead`), which is cheaper: the writer wrote them without passing a link, so a link swapped in
+  since then can only change the recorded hash, never what is deleted.
 - **Why the block mode.** It enforces the documented rule that nothing is written, read, or deleted
   through a symbolic link or junction inside the output folder, and makes it race-safe on local file
   systems: a
   link swapped in between the check and the deletion is refused, which the earlier name-based checks
   could not guarantee. `LinkMode.Within` was rejected because it would follow a link whose target is
   inside the output folder.
-- **Why hard links are allowed.** ApiMark only hashes a stale page and removes its one name; both are
+- **Why hard links are allowed.** ApiMark only checks a stale page and removes its one name; both are
   harmless for a file with a second hard link (for example after a copy step with hard links). Refusing
   such a page would warn about it on every run.
+- **Why relaxed durability for pages only.** A run writes many small pages, and a power loss at worst loses
+  pages of that run, which the next run writes again; a flush per page would only slow the run (on Linux and
+  macOS the durable default also flushes the folder after every write). The page list decides what a later
+  run deletes, so it keeps the durable default.
 - **Why reduced guarantees are accepted.** Without the opt-in, the contained scope is refused on overlay
   file systems (most containers), network shares, FAT and exFAT, and other file systems FileScope does
   not know to be local, and stale pages would never be removed there. With it, FileScope keeps the
   handle-based decisions where it can and falls back to name-based checks otherwise, which is never
-  weaker than the earlier .NET calls. An operation that ran with reduced guarantees
-  (`PathDecision.ReducedGuarantees`) is not reported, because it would warn on every container build. A
+  weaker than the earlier .NET calls. A stale-page or emptied-folder deletion that ran with reduced
+  guarantees (`PathDecision.ReducedGuarantees` on the allowed decision of `TryDeleteIf` or
+  `TryDeleteEmptyFolder`) gives one `Note:` line per run that names the output folder; it is not a
+  warning, because it would appear on every container build. Other operations with reduced guarantees are
+  not reported. A
   volume mounted inside the output folder is still refused (`PathFault.MountCrossing`), so its pages are
   kept, the safe direction.
 - **Same-folder check.** `OutputManifest.FindPeerSharingFolder` resolves the `--output` folder and every
@@ -235,48 +265,50 @@ never fails the run:
   folder" warning; nothing is deleted and the page list is unchanged.
 - **A failed `TryWrite` of the page list** gives the "could not write the ApiMark page list" warning;
   nothing is deleted. The list on disk is then the earlier or the new one, and both name every stale page.
-- **A failed `TryDelete`** with another fault than `NotFound` gives the "could not delete stale page" warning;
-  the entry stays listed.
-- **A stamp that differs at the re-check before `TryDelete`** (another `FileId`, length, or last write time,
-  or no longer a file) gives the "did not delete stale page ... replaced or changed after ApiMark checked
-  it" warning; the entry stays listed. A refused re-check gives the "could not delete stale page" warning,
-  and `NotFound` counts as deleted.
+- **`TryDeleteIf` of a stale page**: a declined predicate (the content differs) gives the "did not delete
+  stale page ... changed since ApiMark wrote it" warning and drops the entry; `PathFault.Changed` or
+  `PathFault.LinkRefused` gives the "replaced or changed while ApiMark checked it" warning and keeps the entry
+  listed; `NotFound` counts as deleted; any other fault, and a thrown `IOException`,
+  `UnauthorizedAccessException`, or `PathException` (a read-only page, a sharing violation, an unreadable
+  page), gives the "could not check or delete stale page" warning and keeps the entry listed.
+- **`TryDeleteEmptyFolder` of an emptied folder**: `NotEmpty`, `LinkRefused`, and `NotFound` keep the folder
+  without a message and end the walk up from it; any other fault or thrown error keeps it with a "could not
+  delete the folder" warning.
+- **`TryDeleteStaleTemporaries`**: every refusal and thrown error is ignored; the leftovers stay for a later
+  run.
+- **A link refusal** names the link from `PathDecision.LinkPath`: equal to the stale page's entry, the page
+  itself is a link and is dropped; otherwise, or when it is `null`, the page is inside a linked folder and
+  stays listed.
 
 ### Assumptions and Known Limits
 
-- **Temporary file names.** A page write that a killed process interrupts leaves ApiMark's own
-  `.apimark-<hex>.tmp`; a page list write leaves FileScope's `.fs-<hex>.tmp`. FileScope's name is observed
-  behavior of the release in use, not an advertised contract (an advertised pattern is requested in
-  demaconsulting/FileScope#32). The MSBuild package's pack exclusion relies on both names, and ApiMark
-  never deletes such a file.
-- **No non-recursive folder deletion.** FileScope has no deletion of an empty folder: `TryDelete`
-  refuses a folder and `TryDeleteTree` is recursive. A name-based `Directory.Delete(path, recursive:
-  false)` after the block scope's check would leave a window in which a link swapped in on the way could
-  redirect it, so `OutputManifest` deletes no folder at all: a folder emptied by deleting stale pages stays
-  in place. An empty folder holds no stale content and is not packed. A handle-relative deletion of an
-  empty folder in FileScope (demaconsulting/FileScope#30) would let ApiMark remove emptied folders again
-  without that window.
-- **No conditional deletion.** A stale page is hashed on the opened handle and then deleted by name, and
-  `ScopedFile` exposes no identity to tie the deletion to the handle that was hashed. ApiMark narrows the
-  window by comparing the `TryGetInfo` stamp taken before the hash with one taken right before the
-  deletion. What remains is the moment between that re-check and the deletion by name, in which a
-  swapped-in file would be deleted unchecked, and a rewrite that keeps the identity, length, and last
-  write time (timestamps are coarse on some file systems, and under reduced guarantees the `FileId` may be
-  `default`, so only length and time are compared). A deletion conditional on the identity in FileScope
-  (demaconsulting/FileScope#31) would close it; the one-run-per-folder rule excludes it in practice.
-- **Page rename by name.** FileScope has no rename, so `File.Move` finds the page's folder by name. A
-  folder swapped for a link between the creation of the temporary file and the rename is followed; the
-  rename then fails, unless the link's target holds a file with the temporary file's random name. Pages
-  are not flushed to storage, so a power loss can lose the pages of the last run but never leaves a
-  half-written page.
-- **Text write refused on WSL DrvFs.** In FileScope 0.1.0, `TryWriteAllText` and `TryWriteFile` confirm
-  the destination by name after the rename while the temporary file is still open. On WSL2 DrvFs (9p,
-  `/mnt/c/...`) a renamed file that is still open cannot be found by name for a short moment, so every
-  such write was refused as `PathFault.Changed` although it had replaced the file, and stale pages were
-  never deleted there (demaconsulting/ApiMark#167). `TryWrite` with a stream callback closes the
-  temporary file before it renames and confirms, and works there, so `OutputManifest` writes the page list
-  through it with the same bytes. When demaconsulting/FileScope#42 is fixed, `TryWriteAllText` can be used
-  again.
+- **Temporary file names.** A page or page list write that a killed process interrupts leaves FileScope's
+  `.fs-<12 hex>.tmp`, a stable contract of FileScope since 0.2.0 (`Scope.IsTemporaryName`). `OutputManifest`
+  removes such files once they are 10 minutes old, in remove mode only and only in the output folder and the
+  folders of the pages it wrote or deletes, so a leftover in another subfolder stays until a run writes or
+  deletes a page there. The MSBuild package targets `netstandard2.0` and cannot call FileScope, so its pack
+  exclusion repeats the pattern as `^\.fs-[0-9a-f]{12}\.tmp\z` and must follow FileScope's contract.
+  ApiMark itself writes no temporary file of its own name any more; a `.apimark-<hex>.tmp` left by an
+  earlier version is an ordinary file to it.
+- **Deletions with reduced guarantees.** On overlay, network, and unknown file systems FileScope checks
+  and deletes by name (the managed fallback), so a file swapped in between the content check and the
+  deletion of a stale page could be deleted unchecked, and an emptied folder that gains an entry or is
+  swapped for a link between its check and its removal could be removed. ApiMark accepts this so that
+  stale pages are still removed in containers and on network shares (FileScope reports such a deletion as
+  reduced, and ApiMark writes one `Note:` line per run when it happened); the one-run-per-folder rule
+  excludes it in practice.
+- **Conditional deletion on Linux and macOS.** POSIX cannot delete through a handle, so FileScope checks the
+  name again immediately before it removes the file; FileScope documents the instant that remains as a
+  correctness residual of its own (threat model R23), which a writer replacing the page at exactly that
+  instant could hit. Windows has no such window. The one-run-per-folder rule excludes it in practice.
+- **Text write refused on WSL DrvFs.** In FileScope 0.1.0 and 0.2.0, `TryWriteAllText` and `TryWriteFile` confirm the
+  destination by name after the rename while the temporary file is still open. On WSL2 DrvFs (9p, `/mnt/c/...`) a
+  renamed file that is still open cannot be found by name for a short moment, so every such write was refused as
+  `PathFault.Changed` although it had replaced the file, and stale pages were never deleted there
+  (demaconsulting/ApiMark#167). `TryWrite` with a stream callback closes the temporary file before it renames and
+  confirms, and works there, so `OutputManifest` writes the page list through it with the same bytes; the pages use
+  `OpenWriteAtomic` and `Commit`, the same publish path. When demaconsulting/FileScope#42 is fixed, `TryWriteAllText`
+  can be used again.
 - **Match paths are lexical.** `GlobMatch.FullPath` is the literal base as written joined with the names
   as stored, with links not resolved, so a file reached through a linked folder is named through the link;
   ApiMark relies on this to show the paths the user wrote. In the follow mode of a trusted scope, a link to
@@ -291,6 +323,7 @@ never fails the run:
 - **Nested mounts.** A volume mounted inside a VHDL source folder is refused by the within-mode scope
   (`PathFault.MountCrossing`); its sources are reported as not read. Naming the mounted folder in its own
   `--source` pattern makes it a root of its own.
-- **Link segment.** `PathFault.LinkRefused` does not say which name on the way is the link, so
-  `OutputManifest` probes the folders above a refused page to tell "inside a linked folder" from "the page
-  itself is a link". Reporting the refused component is requested in demaconsulting/FileScope#34.
+- **Link segment.** `PathDecision.LinkPath` is `null` when FileScope cannot name the link in the caller's
+  text (a link above the written path, a link met after the walk already followed another link, or a link
+  that changed before the walk could find it again). `OutputManifest` then treats the stale page as inside a
+  linked folder and keeps it listed, the safe direction, and the page writer's message names no link.

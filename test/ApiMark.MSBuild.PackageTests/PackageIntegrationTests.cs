@@ -216,8 +216,8 @@ public class PackageIntegrationTests
                 pack.ExitCode == 0,
                 $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
 
-            // Assert: on disk, no file of the old type is left (its emptied folders may stay), the new
-            // type is documented, and the user file stays
+            // Assert: on disk, no file of the old type is left (ApiMark removes the folders it empties), the
+            // new type is documented, and the user file stays
             var entries = Directory.GetFiles(outputDir, "*", SearchOption.AllDirectories);
             Assert.DoesNotContain(entries, path => Path.GetFileName(path).Contains("SampleClass", StringComparison.Ordinal));
             Assert.Contains(entries, path => Path.GetFileName(path).StartsWith("RenamedClass", StringComparison.Ordinal) &&
@@ -375,8 +375,8 @@ public class PackageIntegrationTests
                 pack.ExitCode == 0,
                 $"dotnet pack failed (exit {pack.ExitCode}).\nstdout:\n{pack.Output}\nstderr:\n{pack.Error}");
 
-            // Assert: no file of the old type is left (its emptied folders may stay), the new type is
-            // documented by both items, and the user file stays
+            // Assert: no file of the old type is left (ApiMark removes the folders it empties), the new
+            // type is documented by both items, and the user file stays
             var entries = Directory.GetFiles(outputDir, "*", SearchOption.AllDirectories);
             Assert.DoesNotContain(entries, path => Path.GetFileName(path).Contains("SampleClass", StringComparison.Ordinal));
             var pages = PageNames(outputDir);
@@ -489,21 +489,24 @@ public class PackageIntegrationTests
                 $"dotnet build failed (exit {build.ExitCode}).\nstdout:\n{build.Output}\nstderr:\n{build.Error}");
             Assert.True(File.Exists(Path.Join(outputDir, ".apimark-manifest")));
 
-            // Arrange: user files with names like a page list (ApiMark writes no temporary page list of its
-            // own any more), and the temporary files that a killed page or page list write leaves behind
+            // Arrange: user files with names like a page list or a temporary file (ApiMark writes no
+            // temporary file of its own any more), and the temporary file that a killed page or page list
+            // write leaves behind (FileScope's stable pattern, Scope.IsTemporaryName)
             string[] userFiles =
             [
                 ".apimark-manifest.notes.md",
                 ".apimark-manifest-notes.md",
                 ".apimark-manifest.bak",
                 $".apimark-manifest.{Guid.NewGuid():N}.tmp",
+                ".apimark-0123456789ab.tmp",
+                ".fs-0123456789a.tmp",
             ];
             foreach (var userFile in userFiles)
             {
                 File.WriteAllText(Path.Join(outputDir, userFile), "user notes");
             }
 
-            string[] temporaryFiles = [".fs-0123456789ab.tmp", ".apimark-0123456789ab.tmp"];
+            string[] temporaryFiles = [".fs-0123456789ab.tmp"];
             foreach (var temporaryFile in temporaryFiles)
             {
                 File.WriteAllText(Path.Join(outputDir, temporaryFile), "partial page");
