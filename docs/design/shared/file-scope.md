@@ -194,8 +194,11 @@ an entry.
   file systems (most containers), network shares, FAT and exFAT, and other file systems FileScope does
   not know to be local, and stale pages would never be removed there. With it, FileScope keeps the
   handle-based decisions where it can and falls back to name-based checks otherwise, which is never
-  weaker than the earlier .NET calls. An operation that ran with reduced guarantees
-  (`PathDecision.ReducedGuarantees`) is not reported, because it would warn on every container build. A
+  weaker than the earlier .NET calls. A stale-page or emptied-folder deletion that ran with reduced
+  guarantees (`PathDecision.ReducedGuarantees` on the allowed decision of `TryDeleteIf` or
+  `TryDeleteEmptyFolder`) gives one `Note:` line per run that names the output folder; it is not a
+  warning, because it would appear on every container build. Other operations with reduced guarantees are
+  not reported. A
   volume mounted inside the output folder is still refused (`PathFault.MountCrossing`), so its pages are
   kept, the safe direction.
 - **Same-folder check.** `OutputManifest.FindPeerSharingFolder` resolves the `--output` folder and every
@@ -287,6 +290,13 @@ never fails the run:
   exclusion repeats the pattern as `^\.fs-[0-9a-f]{12}\.tmp\z` and must follow FileScope's contract.
   ApiMark itself writes no temporary file of its own name any more; a `.apimark-<hex>.tmp` left by an
   earlier version is an ordinary file to it.
+- **Deletions with reduced guarantees.** On overlay, network, and unknown file systems FileScope checks
+  and deletes by name (the managed fallback), so a file swapped in between the content check and the
+  deletion of a stale page could be deleted unchecked, and an emptied folder that gains an entry or is
+  swapped for a link between its check and its removal could be removed. ApiMark accepts this so that
+  stale pages are still removed in containers and on network shares (FileScope reports such a deletion as
+  reduced, and ApiMark writes one `Note:` line per run when it happened); the one-run-per-folder rule
+  excludes it in practice.
 - **Conditional deletion on Linux and macOS.** POSIX cannot delete through a handle, so FileScope checks the
   name again immediately before it removes the file; FileScope documents the instant that remains as a
   correctness residual of its own (threat model R23), which a writer replacing the page at exactly that

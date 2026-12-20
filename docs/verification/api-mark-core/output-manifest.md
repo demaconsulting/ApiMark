@@ -235,6 +235,16 @@ stale pages, and so is the folder that held only the stale page and the leftover
 hour-old files whose names only resemble the pattern (the temporary page list of an earlier ApiMark version,
 an earlier `.apimark-<hex>.tmp` page file, upper-case hex digits, 11 digits) stay, and no line is written.
 
+**OutputManifest_Update_DeletionsWithReducedGuarantees_WriteOneNote**: through the internal `reducedFilter`
+seam, which marks deletions as performed with reduced guarantees (FileScope reports them only on overlay,
+network, and unknown file systems, which the test machines do not use), a run deletes a stale page in the root,
+two stale pages alone in a folder, and that folder; every deletion passes the seam, and exactly one `Note:`
+line names the output folder and says that the deletions were checked by name.
+
+**OutputManifest_Update_FolderDeletionWithReducedGuarantees_WritesNote**: a run whose deletions all ran with
+full guarantees writes no line; a later run in which only the emptied-folder deletion is marked as reduced
+writes the one `Note:` line.
+
 **OutputManifest_Update_RemoveStaleFalse_KeepsStaleTemporaryFiles**: a keep-mode run leaves an hour-old file
 with FileScope's temporary name in place.
 

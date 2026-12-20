@@ -589,6 +589,13 @@ public static class OutputManifest
     ///         receives the full path of the page as the user sees it, after the page list is published,
     ///         inside the check and before the content is hashed. Production code passes none.
     ///     </para>
+    ///     <para>
+    ///         A test also passes a filter that marks successful deletions as performed with reduced
+    ///         guarantees (<see cref="PathDecision.ReducedGuarantees"/>), which FileScope reports only on
+    ///         overlay, network, and unknown file systems, to check on every machine that such a run
+    ///         writes its one <c>Note:</c> line. The filter receives the full path of the deleted page or
+    ///         folder as the user sees it and the flag FileScope reported. Production code passes none.
+    ///     </para>
     /// </remarks>
     /// <param name="outputDirectory">Output folder, absolute or relative. Must not be null, empty, or white space.</param>
     /// <param name="key">Key that names this output's page list, or <see langword="null"/> for the plain list.</param>
@@ -599,6 +606,11 @@ public static class OutputManifest
     /// <param name="whileChecking">
     ///     Called with the full path of each stale page while it is held for the content check, before
     ///     it is hashed; <see langword="null"/> (the default) for none.
+    /// </param>
+    /// <param name="reducedFilter">
+    ///     Maps the full path of each deleted page or folder and the <see cref="PathDecision.ReducedGuarantees"/>
+    ///     flag FileScope reported to the flag to use; <see langword="null"/> (the default) uses the flag
+    ///     as reported.
     /// </param>
     /// <exception cref="ArgumentException">
     ///     Thrown when <paramref name="outputDirectory"/> is null, empty, white space, or a path form
@@ -615,7 +627,8 @@ public static class OutputManifest
         bool removeStale,
         IContext context,
         Func<string, PathState, PathState> probeFilter,
-        Action<string>? whileChecking = null)
+        Action<string>? whileChecking = null,
+        Func<string, bool, bool>? reducedFilter = null)
     {
         // Validate the arguments before touching the disk
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
@@ -656,7 +669,7 @@ public static class OutputManifest
 
         // Every read, listing, check, write, and deletion below goes through one scope in the block
         // link mode over the folder, so nothing is ever read or deleted through a link inside it
-        using var folder = OutputFolder.TryOpen(workingDirectory, root, probeFilter, out var openFailure);
+        using var folder = OutputFolder.TryOpen(workingDirectory, root, probeFilter, reducedFilter, out var openFailure);
         if (folder == null)
         {
             context.WriteLine($"Warning: could not check the output folder '{root}', so no stale pages were deleted and the page list was left unchanged: {openFailure}");
@@ -803,6 +816,15 @@ public static class OutputManifest
 
         // Remove the folders the deletion left empty, never the output folder itself
         DeleteEmptiedFolders(folder, deleted, context);
+
+        // Reduced guarantees are accepted, so cleanup still works in containers and on network shares,
+        // but never hidden: one line per run says that deletions there were checked by name only
+        if (folder.DeletedWithReducedGuarantees)
+        {
+            context.WriteLine(
+                $"Note: the file system of the output folder '{root}' could not confirm file identity for deletions, " +
+                "so ApiMark checked the stale pages and emptied folders it deleted by name.");
+        }
 
         // Rewrite the published list minus exactly the dropped pages, so every other entry (a written
         // or carried page, and a pending page that was kept for a later run) stays listed with its
@@ -1504,7 +1526,10 @@ public static class OutputManifest
     ///         example after a copy with hard links). <see cref="ScopeOptions.AcceptReducedGuarantees"/>
     ///         is set, so stale pages are still removed in containers (overlay file systems), on network
     ///         shares, and on other file systems that FileScope does not know to be local; there it
-    ///         falls back to name-based checks, which are never weaker than plain .NET calls.
+    ///         falls back to name-based checks, which are never weaker than plain .NET calls but can let
+    ///         a file swapped in between a check and a deletion be deleted. A run in which a stale page
+    ///         or an emptied folder was deleted that way says so in one <c>Note:</c> line
+    ///         (<see cref="DeletedWithReducedGuarantees"/>).
     ///     </para>
     ///     <para>
     ///         Entries are <c>/</c>-separated paths relative to the output folder, already checked by
@@ -1527,6 +1552,9 @@ public static class OutputManifest
         /// <summary>The test seam applied to every existence probe (identity in production).</summary>
         private readonly Func<string, PathState, PathState> _probeFilter;
 
+        /// <summary>The test seam applied to the reduced-guarantees flag of every deletion (none in production).</summary>
+        private readonly Func<string, bool, bool>? _reducedFilter;
+
         /// <summary>
         ///     Initializes a new instance that owns <paramref name="scope"/>.
         /// </summary>
@@ -1534,16 +1562,30 @@ public static class OutputManifest
         /// <param name="root">The full path of the output folder as the user gave it.</param>
         /// <param name="realRoot">The real path of the output folder.</param>
         /// <param name="probeFilter">The test seam applied to every existence probe.</param>
-        private OutputFolder(Scope scope, string root, string realRoot, Func<string, PathState, PathState> probeFilter)
+        /// <param name="reducedFilter">The test seam applied to the reduced-guarantees flag of every deletion, or <see langword="null"/>.</param>
+        private OutputFolder(
+            Scope scope,
+            string root,
+            string realRoot,
+            Func<string, PathState, PathState> probeFilter,
+            Func<string, bool, bool>? reducedFilter)
         {
             _scope = scope;
             Root = root;
             _realRoot = realRoot;
             _probeFilter = probeFilter;
+            _reducedFilter = reducedFilter;
         }
 
         /// <summary>Gets the full path of the output folder as the user gave it, for messages.</summary>
         public string Root { get; }
+
+        /// <summary>
+        ///     Gets a value indicating whether a stale page or an emptied folder was deleted with reduced
+        ///     guarantees (<see cref="PathDecision.ReducedGuarantees"/>): FileScope fell back to checks by
+        ///     name, so a file swapped in between its check and its deletion could have been deleted.
+        /// </summary>
+        public bool DeletedWithReducedGuarantees { get; private set; }
 
         /// <summary>
         ///     Creates the block-mode scope over an existing output folder.
@@ -1551,12 +1593,14 @@ public static class OutputManifest
         /// <param name="workingDirectory">The trusted scope of the run, used to find the real path.</param>
         /// <param name="root">The full path of an existing output folder.</param>
         /// <param name="probeFilter">The test seam applied to every existence probe.</param>
+        /// <param name="reducedFilter">The test seam applied to the reduced-guarantees flag of every deletion, or <see langword="null"/>.</param>
         /// <param name="reason">Why the scope could not be created; empty when it was.</param>
         /// <returns>The output folder, or <see langword="null"/> when the scope cannot be created.</returns>
         public static OutputFolder? TryOpen(
             Scope workingDirectory,
             string root,
             Func<string, PathState, PathState> probeFilter,
+            Func<string, bool, bool>? reducedFilter,
             out string reason)
         {
             try
@@ -1576,7 +1620,7 @@ public static class OutputManifest
                     AcceptReducedGuarantees = true,
                 });
                 reason = string.Empty;
-                return new OutputFolder(scope, root, realRoot, probeFilter);
+                return new OutputFolder(scope, root, realRoot, probeFilter, reducedFilter);
             }
             catch (Exception ex) when (IsFileScopeFailure(ex))
             {
@@ -1700,7 +1744,13 @@ public static class OutputManifest
             {
                 if (_scope.TryDeleteIf(ScopePath(entry), Matches, out var deleted, out var decision))
                 {
-                    return deleted ? DeleteOutcome.Deleted : DeleteOutcome.Declined;
+                    if (!deleted)
+                    {
+                        return DeleteOutcome.Declined;
+                    }
+
+                    RecordReducedGuarantees(displayPath, decision);
+                    return DeleteOutcome.Deleted;
                 }
 
                 // A file that vanished in the meantime counts as deleted; one replaced or changed
@@ -1753,6 +1803,7 @@ public static class OutputManifest
             {
                 if (_scope.TryDeleteEmptyFolder(ScopePath(entry), out var decision))
                 {
+                    RecordReducedGuarantees(DisplayPath(entry), decision);
                     return true;
                 }
 
@@ -1842,6 +1893,17 @@ public static class OutputManifest
 
         /// <summary>Closes the held handle of the output folder.</summary>
         public void Dispose() => _scope.Dispose();
+
+        /// <summary>
+        ///     Remembers that a deletion ran with reduced guarantees, with the test seam applied.
+        /// </summary>
+        /// <param name="displayPath">The full path of the deleted page or folder as the user sees it.</param>
+        /// <param name="decision">The allowed decision of the deletion.</param>
+        private void RecordReducedGuarantees(string displayPath, PathDecision decision)
+        {
+            var reduced = _reducedFilter?.Invoke(displayPath, decision.ReducedGuarantees) ?? decision.ReducedGuarantees;
+            DeletedWithReducedGuarantees |= reduced;
+        }
 
         /// <summary>Gets the path of an entry as the scope is given it.</summary>
         /// <param name="entry">A valid entry, or the empty string for the output folder.</param>

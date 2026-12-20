@@ -590,6 +590,86 @@ public sealed class OutputManifestTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that a run whose stale-page and emptied-folder deletions ran with reduced guarantees
+    ///     (simulated through the internal filter, because FileScope reports them only on overlay, network,
+    ///     and unknown file systems) still deletes them and writes exactly one <c>Note:</c> line that names
+    ///     the output folder, however many deletions were reduced.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_DeletionsWithReducedGuarantees_WriteOneNote()
+    {
+        // Arrange: an earlier run wrote pages, two of them alone in a folder
+        WritePages("api.md", "Old.md", "Ns/A.md", "Ns/B.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Old.md", "Ns/A.md", "Ns/B.md"], removeStale: true, new InMemoryContext());
+        var reducedPaths = new List<string>();
+        var context = new InMemoryContext();
+
+        // Act: a run that no longer writes them, with every deletion reported as reduced
+        OutputManifest.Update(
+            _outputDirectory,
+            null,
+            ["api.md"],
+            removeStale: true,
+            context,
+            static (_, state) => state,
+            reducedFilter: (path, _) =>
+            {
+                reducedPaths.Add(Path.GetRelativePath(_outputDirectory, path).Replace('\\', '/'));
+                return true;
+            });
+
+        // Assert: the pages and the emptied folder are gone, every deletion was seen, and one note names the folder
+        Assert.False(PageExists("Old.md"));
+        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Ns")));
+        Assert.Equal(["Ns", "Ns/A.md", "Ns/B.md", "Old.md"], reducedPaths.Order(StringComparer.Ordinal));
+        var note = Assert.Single(context.Lines);
+        Assert.Equal(
+            $"Note: the file system of the output folder '{_outputDirectory}' could not confirm file identity for deletions, " +
+            "so ApiMark checked the stale pages and emptied folders it deleted by name.",
+            note);
+        Assert.Equal(["api.md"], ReadEntries());
+    }
+
+    /// <summary>
+    ///     Verifies that an emptied-folder deletion alone that ran with reduced guarantees writes the one
+    ///     <c>Note:</c> line, while a run whose deletions ran with full guarantees writes none.
+    /// </summary>
+    [Fact]
+    public void OutputManifest_Update_FolderDeletionWithReducedGuarantees_WritesNote()
+    {
+        // Arrange: two earlier runs, each with one page alone in a folder
+        WritePages("api.md", "Full/Old.md", "Reduced/Old.md");
+        OutputManifest.Update(_outputDirectory, ["api.md", "Full/Old.md", "Reduced/Old.md"], removeStale: true, new InMemoryContext());
+        var fullRun = new InMemoryContext();
+        var reducedRun = new InMemoryContext();
+
+        // Act: a run that deletes one page with full guarantees, then one whose folder deletion is reduced
+        OutputManifest.Update(
+            _outputDirectory,
+            null,
+            ["api.md", "Reduced/Old.md"],
+            removeStale: true,
+            fullRun,
+            static (_, state) => state,
+            reducedFilter: static (_, _) => false);
+        OutputManifest.Update(
+            _outputDirectory,
+            null,
+            ["api.md"],
+            removeStale: true,
+            reducedRun,
+            static (_, state) => state,
+            reducedFilter: (path, _) => string.Equals(Path.GetFileName(path), "Reduced", StringComparison.Ordinal));
+
+        // Assert: both folders are gone; only the run with the reduced folder deletion wrote the note
+        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Full")));
+        Assert.False(Directory.Exists(Path.Join(_outputDirectory, "Reduced")));
+        Assert.Empty(fullRun.Lines);
+        var note = Assert.Single(reducedRun.Lines);
+        Assert.StartsWith($"Note: the file system of the output folder '{_outputDirectory}' could not confirm file identity", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that keep mode removes no temporary file, however old: it deletes nothing.
     /// </summary>
     [Fact]

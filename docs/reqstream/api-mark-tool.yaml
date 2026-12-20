@@ -116,6 +116,7 @@ sections:
           - ApiMarkCore-OutputManifest-DeleteOnlyUnchangedPages
           - ApiMarkCore-OutputManifest-KeepPageChangedAfterCheck
           - ApiMarkCore-OutputManifest-DeleteStalePages
+          - ApiMarkCore-OutputManifest-ReportReducedGuarantees
           - ApiMarkCore-OutputManifest-KeepUnlistedFiles
           - ApiMarkCore-OutputManifest-StayInsideOutputFolder
           - ApiMarkCore-OutputManifest-KeepPageRenamedByCase

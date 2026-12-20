@@ -418,9 +418,16 @@ at the end of `Update`, which closes the held folder handle.
 - Folder listing errors are handled locally by keeping the page, which is always the safe outcome. An
   emptied folder that still has entries, is a link, or is gone is kept silently; one that cannot be removed
   for another reason is kept with a warning. A temporary file that cannot be removed is kept silently.
-- An operation that FileScope performed with reduced guarantees (on a network, overlay, or unknown file
-  system) is not reported: it would warn on every container build, and the name-based fallback is never
-  weaker than the earlier .NET calls.
+- A deletion of a stale page or an emptied folder that FileScope performed with reduced guarantees
+  (`PathDecision.ReducedGuarantees`, on a network, overlay, or unknown file system) is reported once per
+  run, after the deletions, as `Note: the file system of the output folder '<root>' could not confirm file
+  identity for deletions, so ApiMark checked the stale pages and emptied folders it deleted by name.`
+  (`OutputFolder.DeletedWithReducedGuarantees`). It is a note, not a warning: reduced guarantees are
+  accepted on purpose, so cleanup still works in containers and on network shares, and a warning on every
+  container build would fail projects that treat warnings as errors. Other operations with reduced
+  guarantees (probes, reads, the page list write, the temporary-file cleanup) are not reported. The
+  internal `Update` overload takes a `reducedFilter` test seam that marks deletions as reduced, because
+  FileScope reports reduced guarantees only on such file systems.
 
 ### Safety
 
@@ -445,7 +452,10 @@ at the end of `Update`, which closes the held folder handle.
   may point outside the output folder. Every path is walked by the block scope one name at a time from the
   held output folder and decided on the opened handles, so on local file systems a link that appears
   between a check and the read or deletion is refused too (closing the window that name-based checks
-  left open); on network, overlay, and unknown file systems FileScope falls back to name-based checks. The
+  left open); on network, overlay, and unknown file systems FileScope falls back to name-based checks, so
+  there a file swapped in between the content check and the deletion could be deleted, and a folder that
+  gains an entry or is swapped for a link between the check and its removal could be removed (a residual
+  risk, reported by one `Note:` line per run when such a deletion happened; see *Error Handling*). The
   output folder itself is not checked: the user chose it, and a linked output folder is used as it is
   (the scope is created over its real path). A listed page that is itself a link is never deleted; it is
   kept and dropped from the list. A page with a second hard link is deleted as one name; the other name

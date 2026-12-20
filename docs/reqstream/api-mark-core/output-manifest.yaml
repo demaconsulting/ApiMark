@@ -75,6 +75,18 @@ sections:
               - OutputManifest_Update_FolderWithOtherFiles_KeepsFolder
               - OutputManifest_Update_StalePageWithSecondHardLink_DeletesOnlyItsName
               - OutputManifest_Update_OutputFolderIsLink_DeletesStalePages
+          - id: ApiMarkCore-OutputManifest-ReportReducedGuarantees
+            title: OutputManifest shall, when FileScope deleted a stale page or an emptied folder with reduced guarantees in a run, write one note per run that names the output folder and says that file identity could not be confirmed, so the deletions were checked by name.
+            justification: |
+              Reduced guarantees are accepted so that stale pages are still removed in containers
+              (overlay file systems) and on network shares. There FileScope checks and deletes by
+              name, so a file swapped in between the check and the deletion could be deleted. That
+              residual risk must not be hidden, but it is expected on every container build, so it
+              is a note, once per run, not a warning that would fail builds treating warnings as
+              errors.
+            tests:
+              - OutputManifest_Update_DeletionsWithReducedGuarantees_WriteOneNote
+              - OutputManifest_Update_FolderDeletionWithReducedGuarantees_WritesNote
           - id: ApiMarkCore-OutputManifest-KeepUnlistedFiles
             title: OutputManifest shall never delete a file that the earlier list does not name, except, when it removes stale pages, a temporary file of a killed FileScope write that is at least 10 minutes old in the output folder or a folder of a page it wrote or deletes; with no earlier list it shall delete no page and warn when the folder holds Markdown files that the current run did not write.
             justification: |
