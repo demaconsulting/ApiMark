@@ -67,9 +67,11 @@ same in clang 18 and 22. Tested by `ClangAstParser_Parse_ParamDirections_Returne
 **Doxygen doc comments are accessible on parsed declarations**: Verifies that structured Doxygen comment data is
 available on parsed declarations so ClangAstParser can render `@brief` descriptions as paragraphs in the output, that
 block commands such as `@throws` carry their exception type (as a command argument in clang 22, as text in clang 18),
-and that a namespace carries its comment. Tested by `CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph`,
-`ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions`, and
-`ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc`.
+and that a namespace carries its comment, while plain `//` and `/* */` comments, which clang attaches only with
+`-fparse-all-comments` (not passed), carry none. Tested by
+`CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph`,
+`ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions`,
+`ClangAstParser_Parse_NamespaceDocComment_SetsNamespaceDoc`, and `ClangAstParser_Parse_PlainComments_NotDocumentation`.
 
 **Declaration source ranges locate the concept text**: Verifies that the byte offsets and token
 lengths clang reports for a concept's name and source range, including the macro expansion location,

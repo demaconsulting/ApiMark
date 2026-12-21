@@ -1,8 +1,8 @@
 // Fixture header that declares a function, a variable, an enum, a typedef, and a function template
 // more than once (a declaration and then a definition), and a function declared in one namespace
 // block and defined in a later one, so each is documented once. The first declarations of
-// redeclared_sum, redeclared_counter, and RedeclaredMode deliberately have NO comment immediately
-// preceding them, because clang's -fparse-all-comments mode attaches any such comment.
+// redeclared_sum, redeclared_counter, and RedeclaredMode deliberately have no doc comment (///, /** */)
+// preceding them.
 
 #pragma once
 

@@ -1,8 +1,8 @@
 ## Clang
 
 Clang is a C/C++ compiler front-end from the LLVM project. In ApiMark, it is used exclusively
-as a static parser — it is invoked via `clang -Xclang -ast-dump=json -fparse-all-comments
--fsyntax-only -x c++` to produce a JSON representation of the C++ abstract syntax tree (AST) for
+as a static parser — it is invoked via `clang -Xclang -ast-dump=json -fsyntax-only -x c++` to produce a JSON
+representation of the C++ abstract syntax tree (AST) for
 a set of public header files. The JSON output is then parsed by `ClangAstParser` to build
 the in-memory AST used by CppGenerator.
 
@@ -11,14 +11,17 @@ the in-memory AST used by CppGenerator.
 Clang was chosen as the parsing backend because it produces a complete, standards-compliant C++
 AST without requiring a bundled parser library. The `-ast-dump=json` flag produces a
 machine-readable JSON representation of the full translation unit, including all declarations,
-types, template parameters, access specifiers, doc comments, and source-file provenance. The
-`-fparse-all-comments` flag ensures that Doxygen `@brief`, `@param`, and `@return` comments
-are included in the AST. Using system clang eliminates the bundled libclang dependency and allows
+types, template parameters, access specifiers, doc comments, and source-file provenance. By default
+clang attaches only Doxygen doc comments (`///`, `//!`, `/** */`, `/*! */`, and the trailing `///<`, `//!<`,
+`/**<`, `/*!<` forms) to declarations, with their `@brief`, `@param`, and `@return` commands, and never plain
+`//` or `/* */` comments. ApiMark deliberately does not pass `-fparse-all-comments`, which would attach every
+comment, so copyright banners, to-do notes, and commented-out code are not published as documentation, as in
+Doxygen. Using system clang eliminates the bundled libclang dependency and allows
 users to control the exact compiler version used for parsing.
 
 ### Features Used
 
-- **AST JSON dump** — `clang -Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++` accepts a
+- **AST JSON dump** — `clang -Xclang -ast-dump=json -fsyntax-only -x c++` accepts a
   combined header file and produces a JSON AST on stdout. The top-level object contains an
   `"inner"` array of top-level declaration nodes, each with `"kind"`, `"name"`, `"loc"`, and
   nested `"inner"` arrays for children.
@@ -213,8 +216,8 @@ integration follows these steps:
    environment variable → `clang` on PATH → `xcrun` on macOS → vswhere / default LLVM path on Windows.
 2. The parser builds a combined `#include` header file that includes every file in the configured
    public include roots (after applying `ApiHeaderPatterns` gitignore-style filters).
-3. The parser constructs a clang command line: `-Xclang -ast-dump=json -fparse-all-comments
-   -fsyntax-only -x c++` followed by include path flags (`-I`, `-isystem`), preprocessor defines (`-D`),
+3. The parser constructs a clang command line: `-Xclang -ast-dump=json -fsyntax-only -x c++` followed by include
+   path flags (`-I`, `-isystem`), preprocessor defines (`-D`),
    any additional compiler arguments from `--clang-arg` or `ApiMarkClangArgs` (verbatim, in order), and the
    combined header file.
 4. Clang is launched via `Process.Start`; stdout is copied byte for byte into a temporary file

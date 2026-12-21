@@ -1206,6 +1206,575 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that only Doxygen doc comments document a declaration: plain <c>//</c> and <c>/* */</c> comments
+    ///     (a copyright banner, a TODO note, NOLINT markers, commented-out code) give no documentation, a plain comment
+    ///     between a doc comment and its declaration is not part of the documentation, and every Doxygen form
+    ///     (<c>///</c>, <c>//!</c>, <c>/** */</c>, <c>/*! */</c>, and the trailing <c>///&lt;</c> and <c>//!&lt;</c>) still
+    ///     documents its declaration.
+    /// </summary>
+    /// <remarks>Regression test (#187): every comment next to a declaration was published as its description.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_PlainComments_NotDocumentation()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            // Copyright (c) Example Corp. All rights reserved.
+            namespace repro {
+
+            // TODO: remove this hack
+            void hack();
+
+            /* plain block comment */
+            void plain_block();
+
+            /// Doc.
+            // NOLINTNEXTLINE(readability-identifier-naming)
+            void nolint_next();
+
+            /// Triple slash.
+            void triple();
+
+            //! Exclamation.
+            void exclamation();
+
+            /** Javadoc block. */
+            void javadoc();
+
+            /*! Qt block. */
+            void qt();
+
+            /// A record.
+            struct Record {
+                int a; // NOLINT(misc-non-private-member-variables-in-classes)
+                // int removed;
+                int b;
+                int c; ///< Trailing triple.
+                int d; //!< Trailing exclamation.
+            };
+
+            } // namespace repro
+            """;
+
+        // Act
+        var ns = ParseInlineHeader(header).Namespaces.Single(n => n.QualifiedName == "repro");
+        var docs = ns.FreeFunctions.ToDictionary(f => f.Name, f => f.Doc);
+        var fields = ns.Classes.Single(c => c.Name == "Record").Fields.ToDictionary(f => f.Name, f => f.Doc);
+
+        // Assert: plain comments document nothing
+        Assert.Null(ns.Doc);
+        Assert.Null(docs["hack"]);
+        Assert.Null(docs["plain_block"]);
+        Assert.Null(fields["a"]);
+        Assert.Null(fields["b"]);
+
+        // Assert: a plain comment between the doc comment and the declaration is not part of it
+        Assert.Equal("Doc.", docs["nolint_next"]?.Summary);
+        Assert.Null(docs["nolint_next"]?.Details);
+
+        // Assert: every Doxygen form still documents its declaration
+        Assert.Equal("Triple slash.", docs["triple"]?.Summary);
+        Assert.Equal("Exclamation.", docs["exclamation"]?.Summary);
+        Assert.Equal("Javadoc block.", docs["javadoc"]?.Summary);
+        Assert.Equal("Qt block.", docs["qt"]?.Summary);
+        Assert.Equal("Trailing triple.", fields["c"]?.Summary);
+        Assert.Equal("Trailing exclamation.", fields["d"]?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that separator banners are not documentation: lines of four or more slashes (also around a plain
+    ///     section comment, or one line of text after four slashes) and a block comment opened with three or more stars
+    ///     give no documentation, while a doc comment framed by slash lines keeps its own text and a slash inside doc
+    ///     text (a path) is kept.
+    /// </summary>
+    /// <remarks>Regression test (#187): clang reads such lines as doc comments, unlike Doxygen.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_SeparatorBanners_NotDocumentation()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /////////////////////////////////////////
+            // Section: helpers
+            /////////////////////////////////////////
+            void banner();
+
+            /*****************************************
+             * Star banner
+             *****************************************/
+            void star_banner();
+
+            /////////////////////////////////////////
+            /// Framed doc.
+            /////////////////////////////////////////
+            void framed();
+
+            //// Four slashes.
+            void four_slashes();
+
+            /** Reads /usr/share/data. */
+            void path_doc();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Null(docs["banner"]);
+        Assert.Null(docs["star_banner"]);
+        Assert.Null(docs["four_slashes"]);
+        Assert.Equal("Framed doc.", docs["framed"]?.Summary);
+        Assert.Null(docs["framed"]?.Details);
+        Assert.Equal("Reads /usr/share/data.", docs["path_doc"]?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a block comment opened with three stars is not documentation when its text starts right after
+    ///     the stars (<c>/***text */</c>, <c>/***Banner***/</c>), while a <c>/**</c> comment whose text starts with
+    ///     whitespace and then emphasis (<c>/** *emphasis* */</c>) is.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): the extra star was only recognized when followed by whitespace.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_StarBannerWithoutSpace_NotDocumentation()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /***text */
+            void star_text();
+
+            /***Banner***/
+            void star_tight();
+
+            /** *Emphasis* first. */
+            void emphasis_first();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Null(docs["star_text"]);
+        Assert.Null(docs["star_tight"]);
+        Assert.Equal("*Emphasis* first.", docs["emphasis_first"]?.Summary);
+    }
+
+    /// <summary>
+    ///     Validates that a comment whose command text or code starts with a star is documentation: only the text right
+    ///     after the comment's opener decides a star banner, not the text of a <c>@brief</c> (also written right after
+    ///     the command) or a <c>@code</c> line.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): the first text anywhere in the comment was checked, so such docs were lost.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_StarAfterCommand_IsDocumentation()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief *Important* operation.
+            void spaced_brief();
+
+            ///@brief*Tight* operation.
+            void tight_brief();
+
+            ///@code
+            /// *p = 1;
+            ///@endcode
+            void code_first();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("*Important* operation.", docs["spaced_brief"]?.Summary);
+        Assert.Equal("*Tight* operation.", docs["tight_brief"]?.Summary);
+        var code = Assert.Single(docs["code_first"]!.Examples);
+        Assert.Equal("*p = 1;", code.Code);
+    }
+
+    /// <summary>
+    ///     Validates that a Markdown fenced code block (backticks with a language, or tildes without one) is returned as
+    ///     a code example with its lines as written (<c>&lt;</c>, <c>&amp;&amp;</c>, <c>'\t'</c>, and a blank line kept),
+    ///     not as prose, that the text before and after it stays in the description (an escape in a code span kept as
+    ///     written), and that a fence in the first paragraph of a <c>/** */</c> comment ends the summary.
+    /// </summary>
+    /// <remarks>Regression test (#187): the fence and its code were flattened into one line of prose.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MarkdownFencedCodeBlock_ReturnedAsExample()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Fenced example.
+            ///
+            /// Before the fence.
+            /// ```cpp
+            /// std::vector<int> v{1, 2};
+            /// if (a && b) { c = '\t'; }
+            ///
+            /// int y = 2;
+            /// ```
+            /// After the fence, `'\n'` stays code.
+            ///
+            /// ~~~
+            /// plain tilde block
+            /// ~~~
+            void fenced();
+
+            /** Javadoc summary
+             *  ```{.py}
+             *  print(1)
+             *  ```
+             *  Text after.
+             */
+            void javadoc_fence();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+        var fenced = docs["fenced"]!;
+        var javadoc = docs["javadoc_fence"]!;
+
+        // Assert: the code blocks are examples, in source order, with their lines as written
+        Assert.Equal(
+            [
+                new CppCodeExample("std::vector<int> v{1, 2};\nif (a && b) { c = '\\t'; }\n\nint y = 2;", "cpp"),
+                new CppCodeExample("plain tilde block", "cpp"),
+            ],
+            fenced.Examples);
+        Assert.Equal([new CppCodeExample("print(1)", "py")], javadoc.Examples);
+
+        // Assert: the prose around the blocks stays in the description, without the fences
+        Assert.Equal("Fenced example.", fenced.Summary);
+        Assert.Equal("Before the fence.\n\nAfter the fence, `'\\n'` stays code.", fenced.Details);
+        Assert.Equal("Javadoc summary", javadoc.Summary);
+        Assert.Equal("Text after.", javadoc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that a Markdown indented code block (a paragraph indented four columns past the comment text, after
+    ///     a blank line) is returned as a code example with its lines as written, while an indented continuation of a
+    ///     list item and a wrapped prose line indented past the text stay prose.
+    /// </summary>
+    /// <remarks>Regression test (#187): the indented code was flattened into escaped prose.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MarkdownIndentedCodeBlock_ReturnedAsExample()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Indented example.
+            ///
+            /// Include it:
+            ///
+            ///     #include <repro.h>
+            ///     int z = 3;
+            ///
+            /// - item one
+            ///
+            ///       continued item paragraph
+            ///
+            /// Some text that
+            ///     wraps with indentation.
+            void indented();
+            """;
+
+        // Act
+        var doc = ParseEmphasisHeader(header)["indented"]!;
+
+        // Assert
+        Assert.Equal([new CppCodeExample("#include <repro.h>\nint z = 3;", "cpp")], doc.Examples);
+        Assert.Equal(
+            "Include it:\n\n- item one\n\ncontinued item paragraph\n\nSome text that wraps with indentation.",
+            doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that a Markdown indented code block after a blank line in the text of a <c>@details</c> or
+    ///     <c>@remarks</c> command (on the command's line, on the line after it, or after an empty command line) is
+    ///     returned as a code example, while the command's text stays in the details.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): the indented code of command-owned details was flattened into prose.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MarkdownIndentedCodeBlock_InDetailsCommand_ReturnedAsExample()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Same line.
+            /// @details Details text.
+            ///
+            ///     code_one();
+            ///
+            /// More.
+            void same_line();
+
+            /**
+             * @brief Next line.
+             * @remarks
+             * Intro.
+             *
+             *     code_two();
+             */
+            void next_line();
+
+            /// @brief Empty command.
+            /// @details
+            ///
+            ///     code_three();
+            void empty_command();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+        var sameLine = docs["same_line"]!;
+        var nextLine = docs["next_line"]!;
+        var emptyCommand = docs["empty_command"]!;
+
+        // Assert
+        Assert.Equal([new CppCodeExample("code_one();", "cpp")], sameLine.Examples);
+        Assert.Equal("Details text.\n\nMore.", sameLine.Details);
+        Assert.Equal([new CppCodeExample("code_two();", "cpp")], nextLine.Examples);
+        Assert.Equal("Intro.", nextLine.Details);
+        Assert.Equal([new CppCodeExample("code_three();", "cpp")], emptyCommand.Examples);
+    }
+
+    /// <summary>
+    ///     Validates that the indentation of a Markdown indented code block is measured in source columns from the
+    ///     comment's prose: an undecorated paragraph aligned with the text after an indented <c>/**</c> opener
+    ///     stays prose, and code indented four columns past <c> *  </c> prose is returned without leading spaces; a tab
+    ///     counts as one column, so a tab-indented aligned paragraph stays prose.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test (#187): indentation measured from the text after the decoration made the aligned paragraph a
+    ///     code block and left a leading space on the code, and tabs counted as one column before the text but as tab
+    ///     stops of four inside it made a tab-indented aligned paragraph a code block.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MarkdownIndentedCodeBlock_MeasuredInSourceColumns()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace layout
+            {
+                /** Creates a String from a printf-style parameter list.
+
+                    I don't like this method. I don't use it myself.
+                */
+                void aligned();
+
+                /** Summary.
+                 *
+                 *  Details.
+                 *
+                 *      code();
+                 */
+                void starred();
+            """ + "\n" +
+            "\t\t/** Summary.\n\n\t\t    Details.\n\t\t*/\n\t\tvoid tab_spaces();\n\n" +
+            "\t\t/** Tab summary.\n\n\t\t\tTab details paragraph.\n\t\t*/\n\t\tvoid tab_tabs();\n\n" +
+            "\t\t/** Summary.\n\n\t\t        code();\n\t\t*/\n\t\tvoid tab_code();\n" +
+            "}\n";
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+        var aligned = docs["aligned"]!;
+        var starred = docs["starred"]!;
+        var tabSpaces = docs["tab_spaces"]!;
+        var tabTabs = docs["tab_tabs"]!;
+        var tabCode = docs["tab_code"]!;
+
+        // Assert: the code loses exactly the indentation that makes it code
+        Assert.Equal([new CppCodeExample("code();", "cpp")], starred.Examples);
+        Assert.Equal("Details.", starred.Details);
+
+        // Assert: the aligned paragraph is prose
+        Assert.Empty(aligned.Examples);
+        Assert.Equal("Creates a String from a printf-style parameter list.", aligned.Summary);
+        Assert.Equal("I don't like this method. I don't use it myself.", aligned.Details);
+
+        // Assert: a tab counts as one column, as clang counts it, so tab-indented aligned paragraphs are prose
+        Assert.Empty(tabSpaces.Examples);
+        Assert.Equal("Details.", tabSpaces.Details);
+        Assert.Empty(tabTabs.Examples);
+        Assert.Equal("Tab details paragraph.", tabTabs.Details);
+
+        // Assert: four more columns after the tabs still make code, without the indentation
+        Assert.Equal([new CppCodeExample("code();", "cpp")], tabCode.Examples);
+    }
+
+    /// <summary>
+    ///     Validates that C++ text with the form of a Markdown link is shown as written (<c>operator[](3)</c>,
+    ///     <c>[](3)</c>, <c>handlers[i](x)</c>), that a Markdown or HTML link to a relative Doxygen <c>.html</c> page is
+    ///     shown as its text, that other links and code spans are kept, and that a see-also name with brackets reads
+    ///     back as written.
+    /// </summary>
+    /// <remarks>Regression test (#187): such text was rendered as broken Markdown links.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_CppProseBrackets_NotLinks()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Equivalent to operator[](3).
+            ///
+            /// Empty [](3), call handlers[i](x), see [the guide](group__Foo.html#a1) and
+            /// <a href="classFoo.html">Foo</a>; keep [web](https://x.org/a.html) and
+            /// [docs](https://example.com/d), and `a[i](x)` stays code.
+            /// @sa operator[](int)
+            void brackets();
+            """;
+
+        // Act
+        var doc = ParseEmphasisHeader(header)["brackets"]!;
+
+        // Assert
+        Assert.Equal("Equivalent to operator\\[](3).", doc.Summary);
+        Assert.Equal(
+            "Empty \\[](3), call handlers\\[i](x), see the guide and Foo; keep [web](https://x.org/a.html) and " +
+            "[docs](https://example.com/d), and `a[i](x)` stays code.",
+            doc.Details);
+        Assert.Equal("operator[](int)", ClangAstParser.UnescapeMarkdown(Assert.Single(doc.SeeAlso)));
+    }
+
+    /// <summary>
+    ///     Validates that the Doxygen <c>%</c> prefix that suppresses auto-linking is removed before a word
+    ///     (<c>%Matrix</c>, <c>%Eigen::Array</c>, also inside emphasis), while a percent after a number, before a printf
+    ///     or strftime conversion, in a code span, in a code block, and written as <c>\%</c> is kept.
+    /// </summary>
+    /// <remarks>Regression test (#187): the prefix was shown, as in <c>The %Matrix class</c>.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_DoxygenPercentPrefix_Removed()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief The %Matrix class (%Eigen::Array) is **%Bold** and 50% faster.
+            ///
+            /// Formats with %d, %lu, and %Y; `{:%Y}` and @c %Foo stay; \%Kept stays.
+            /// @code
+            /// printf("%d", %Value);
+            /// @endcode
+            void percent();
+            """;
+
+        // Act
+        var doc = ParseEmphasisHeader(header)["percent"]!;
+
+        // Assert
+        Assert.Equal("The Matrix class (Eigen::Array) is **Bold** and 50% faster.", doc.Summary);
+        Assert.Equal("Formats with %d, %lu, and %Y; `{:%Y}` and `%Foo` stay; \\%Kept stays.", doc.Details);
+        Assert.Equal([new CppCodeExample("printf(\"%d\", %Value);", "cpp")], doc.Examples);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ClangAstParser.RewriteDoxygenProse"/> escapes the bracket of C++ text that has the
+    ///     form of a Markdown link, replaces a link to a relative Doxygen <c>.html</c> page by its text, removes the
+    ///     Doxygen <c>%</c> prefix, and leaves escaped brackets, images, other links, code spans, fenced blocks,
+    ///     conversions, and <c>\%</c> alone, idempotently.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_RewriteDoxygenProse_LinksAndPercent_RewrittenOutsideCode()
+    {
+        // Act / Assert: C++ text in the form of a link is shown as written
+        Assert.Equal("operator\\[](3)", ClangAstParser.RewriteDoxygenProse("operator[](3)"));
+        Assert.Equal("\\[](3), v\\[i](x), a[1]\\[2](x), f()\\[0](y)", ClangAstParser.RewriteDoxygenProse("[](3), v[i](x), a[1][2](x), f()[0](y)"));
+        Assert.Equal("x\\[](3) and ![a](b.png) and ![c](d.html)", ClangAstParser.RewriteDoxygenProse("x\\[](3) and ![a](b.png) and ![c](d.html)"));
+        Assert.Equal("a\\<int\\>\\[0](x) and <b>[w](https://x.org)</b>", ClangAstParser.RewriteDoxygenProse("a\\<int\\>[0](x) and <b>[w](https://x.org)</b>"));
+
+        // Act / Assert: links to relative Doxygen pages show their text; other links stay
+        Assert.Equal("t, u, w and Foo", ClangAstParser.RewriteDoxygenProse("[t](file.html), [u](<page (1).html>), [w](a.HTM?x=1) and [%Foo](b.html#c)"));
+        Assert.Equal(
+            "[t](https://x.org/a.html) [m](docs/guide.md) [r](#anchor)",
+            ClangAstParser.RewriteDoxygenProse("[t](https://x.org/a.html) [m](docs/guide.md) [r](#anchor)"));
+
+        // Act / Assert: the Doxygen percent prefix is removed before a word only
+        Assert.Equal(
+            "Matrix, (Eigen::Array), **Bold**, 50%, %d, %lu, %Y, 5%Foo, \\%Kept, %%Foo, 100 %",
+            ClangAstParser.RewriteDoxygenProse("%Matrix, (%Eigen::Array), **%Bold**, 50%, %d, %lu, %Y, 5%Foo, \\%Kept, %%Foo, 100 %"));
+
+        // Act / Assert: code spans and fenced blocks are left alone; a blank line ends an unclosed span
+        Assert.Equal("`a[i](x)` and `%Foo`", ClangAstParser.RewriteDoxygenProse("`a[i](x)` and `%Foo`"));
+        Assert.Equal("```\nv[i](x) %Foo\n```\nFoo", ClangAstParser.RewriteDoxygenProse("```\nv[i](x) %Foo\n```\n%Foo"));
+        Assert.Equal("`open\n\nFoo", ClangAstParser.RewriteDoxygenProse("`open\n\n%Foo"));
+
+        // Act / Assert: the rewrite is idempotent
+        const string mixed = "operator[](3) [t](a.html) %Matrix";
+        var once = ClangAstParser.RewriteDoxygenProse(mixed);
+        Assert.Equal(once, ClangAstParser.RewriteDoxygenProse(once));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ClangAstParser.RewriteDoxygenProse"/> keeps the <c>%</c> of printf and strftime
+    ///     conversions only (<c>%d</c>, <c>%s</c>, <c>%zu</c>, <c>%Y</c>, <c>%m</c>, <c>%H</c>, <c>%Ey</c>) and removes
+    ///     it before any other word, one letter (<c>%Q</c>, <c>%K</c>) or more.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): every one-letter word kept its prefix, so <c>%Q</c> was shown.</remarks>
+    [Fact]
+    public void ClangAstParser_RewriteDoxygenProse_OneLetterNonConversion_PrefixRemoved()
+    {
+        // Act / Assert: one-letter words that are no conversion lose the prefix
+        Assert.Equal("Q and K", ClangAstParser.RewriteDoxygenProse("%Q and %K"));
+
+        // Act / Assert: printf and strftime conversions keep it
+        Assert.Equal(
+            "%d %s %zu %Y-%m-%d %H %Ey",
+            ClangAstParser.RewriteDoxygenProse("%d %s %zu %Y-%m-%d %H %Ey"));
+    }
+
+    /// <summary>
     ///     Validates that only the characters HTML would misread are escaped in doc-comment prose (<c>&lt;</c>,
     ///     <c>&gt;</c>, an <c>&amp;</c> that starts no entity reference), that Markdown written in a comment (emphasis,
     ///     links, list markers) passes through, that backtick code spans (also one clang splits at <c>&lt;</c> and
@@ -4459,11 +5028,13 @@ public partial class ClangAstParserTests
     ///     Validates that the explicit specifier of constructors, constructor templates, conversion functions, and
     ///     conversion templates is returned as written, after <c>constexpr</c> or before it, after a macro or an
     ///     attribute, and with a comment in between, that implicit ones (one with <c>explicit</c> only in a comment)
-    ///     have none, that an inherited constructor keeps the specifier of the base constructor, and that a comment
-    ///     between the start of a declaration and its name hides the doc comment above it (clang's comment
-    ///     attachment, a documented limitation).
+    ///     have none, that an inherited constructor keeps the specifier of the base constructor, and that a plain comment
+    ///     between the start of a declaration and its name does not hide the doc comment above it.
     /// </summary>
-    /// <remarks>Regression test: clang's JSON AST has no explicit-specifier field, and it was never returned.</remarks>
+    /// <remarks>
+    ///     Regression test: clang's JSON AST has no explicit-specifier field, and it was never returned; and (#187) the
+    ///     plain comment in such a declaration hid its doc comment while clang attached every comment.
+    /// </remarks>
     [Fact]
     public void ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier()
     {
@@ -4491,10 +5062,14 @@ public partial class ClangAstParserTests
         Assert.Equal("explicit", Constructor(widget, "float"));
         Assert.Equal("explicit", widget.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 1).ExplicitSpecifier);
 
-        // Assert: a comment between the start of the declaration and the name hides the doc comment above it (a
-        // documented limitation of clang's comment attachment), while a constructor without one keeps its description
-        Assert.Null(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc);
-        Assert.Null(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "unsigned int" }]).Doc);
+        // Assert: a plain comment between the start of the declaration and the name does not hide the doc comment
+        // above it, since only doc comments are attached
+        Assert.Equal(
+            "Creates a widget from a short value.",
+            widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc?.Summary);
+        Assert.Equal(
+            "Creates a widget from an unsigned value, implicitly.",
+            widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "unsigned int" }]).Doc?.Summary);
         Assert.NotNull(widget.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "int" }]).Doc);
 
         // Assert: implicit constructors, including one with the word only in a comment
@@ -4517,11 +5092,12 @@ public partial class ClangAstParserTests
     ///     conditions, a condition after a comment, a condition on a constructor template, nested parentheses around a
     ///     string literal holding a parenthesis, a condition over two lines joined to one, a condition holding a line
     ///     comment as a placeholder, and on a conversion function; an attribute whose argument mentions explicit does
-    ///     not count, and the comment before the condition hides the doc comment above it (a documented limitation).
+    ///     not count, and the plain comment before the condition does not hide the doc comment above it.
     /// </summary>
     /// <remarks>
     ///     Regression test: the explicit specifier was never returned, and a comment between the keyword and the
-    ///     condition (<c>explicit /* c */ (false)</c>) gave a plain <c>explicit</c>.
+    ///     condition (<c>explicit /* c */ (false)</c>) gave a plain <c>explicit</c>; and (#187) that comment hid the doc
+    ///     comment while clang attached every comment.
     /// </remarks>
     [Fact]
     public void ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten()
@@ -4550,9 +5126,14 @@ public partial class ClangAstParserTests
             "explicit(sizeof(U) != sizeof(T))",
             box.Members.Single(m => m.IsConstructor && m.TemplateParams.Count == 1).ExplicitSpecifier);
 
-        // Assert: the comment before the condition hides the doc comment above it (a documented limitation of
-        // clang's comment attachment), while a constructor without one keeps its description
-        Assert.Null(box.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc);
+        // Assert: the plain comments in the declarations do not hide the doc comments above them, since only doc
+        // comments are attached
+        Assert.Equal(
+            "Creates a box from a short value, implicitly; a comment precedes the condition.",
+            box.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "short" }]).Doc?.Summary);
+        Assert.Equal(
+            "Creates a box from three values; explicit for wide types.",
+            box.Members.Single(m => m.IsConstructor && m.Parameters.Count == 3).Doc?.Summary);
         Assert.NotNull(box.Members.Single(m => m.IsConstructor && m.Parameters is [{ TypeName: "long" }]).Doc);
 
         // Assert: conversions

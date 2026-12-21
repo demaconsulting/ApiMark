@@ -74,6 +74,7 @@ words:
   - docstrings
   - downcasting
   - DOWNTO
+  - Eigen
   - endcode
   - endlink
   - Evain
@@ -119,6 +120,8 @@ words:
   - netstandard
   - newslot
   - nodiscard
+  - NOLINT
+  - NOLINTNEXTLINE
   - noreturn
   - NOSONAR
   - ostream

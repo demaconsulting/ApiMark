@@ -19,7 +19,7 @@ the C++ type and expression spellings those records hold.
 | `CppAccessibility` | Enum: `Public`, `Protected`, `Private`. |
 | `CppSourceLocation` | File path and line number of a declaration. |
 | `CppParamDoc` | Documented parameter name and description, and the direction of `@param[dir]` (`null` when none). |
-| `CppCodeExample` | Example of a `@code` block: the code and its fenced-code language (`cpp` without a hint). |
+| `CppCodeExample` | Example of a `@code` block or Markdown code block: the code and its language (`cpp` by default). |
 | `CppDocComment` | Parsed Doxygen comment: Summary, Details, Params, Returns, Examples (members listed below). |
 | `CppDocSection` | Labeled block of a doc comment (`@note`, `@warning`, `@pre`, titled `@par`, ...): label and text. |
 | `CppBaseType` | Direct base: name, written access (`null` if none), `virtual` and pack-expansion flags. |
@@ -67,9 +67,11 @@ The members of the larger model types are:
   when deduced), `RequiresClause` (the constraint after the template header) and `TrailingRequiresClause` (the
   constraint after the declarator), both as written on one line without the `requires` keyword.
 - `CppDocComment`: `Examples` (init property, default empty), one `CppCodeExample` (`Code`, `Language`) per `@code`
-  block in source order; `CppParamDoc`: `Direction` (init property, default `null`), the direction written on
-  `@param[in]`, `@param[out]`, or `@param[in,out]` (`in`, `out`, `in,out`). The doc text is Markdown with `<`, `>`, and
-  a stray `&` escaped outside code spans.
+  block and per Markdown fenced or indented code block of the description or the `@details`/`@remarks` text, in source
+  order; `CppParamDoc`: `Direction` (init property,
+  default `null`), the direction written on `@param[in]`, `@param[out]`, or `@param[in,out]` (`in`, `out`, `in,out`).
+  The doc text is Markdown with `<`, `>`, and a stray `&` escaped outside code spans, and with C++ text in the form of a
+  link written with `\[`.
 - `CppFunction`, `CppField`, `CppVariable`, `CppClass`, and `CppEnum`: also `Attributes` (init property, default
   empty), the standard attributes without brackets in source order (`nodiscard`, `nodiscard("why")`, `noreturn`,
   `deprecated("msg")`, `maybe_unused`, `no_unique_address`), and `DeprecationMessage` (init property, default `null`),

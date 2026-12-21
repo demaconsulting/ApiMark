@@ -44,9 +44,8 @@ sections:
             tests: [CppGenerator_Generate_ValidHeaders_CreatesTypePageForSampleClass]
           - id: Clang-AstDump-ExposesDocComments
             title: >-
-              Clang shall include structured Doxygen documentation comment nodes in
-              the JSON AST
-              when invoked with -fparse-all-comments.
+              Clang shall include structured documentation comment nodes in the JSON AST for Doxygen doc comments
+              (///, //!, /** */, /*! */ and their trailing forms) and none for plain // and /* */ comments.
             justification: |
               Doxygen @brief, @param, and @return comments are the primary source of
               developer-authored descriptions in C++ code. Clang must expose these so ClangAstParser
@@ -54,6 +53,8 @@ sections:
               and every block command (such as @throws, @retval, and @par) must be included too, with the direction
               of each @param[dir] (direction and explicit), each @code block as its own verbatim block, and the
               lines after a \link command (which clang reads as a verbatim block that never ends) as verbatim lines.
+              Plain comments must not be attached (clang's default without -fparse-all-comments), because they are
+              not documentation.
             tests:
               - CppGenerator_Generate_TypeWithDocComment_WritesSummaryToParagraph
               - ClangAstParser_Parse_ThrowsAndException_ReturnsExceptions
@@ -61,6 +62,7 @@ sections:
               - ClangAstParser_Parse_ParamDirections_Returned
               - ClangAstParser_Parse_MultipleCodeBlocks_ReturnsEachInOrder
               - ClangAstParser_Parse_LinkCommand_RendersTextAndTarget
+              - ClangAstParser_Parse_PlainComments_NotDocumentation
           - id: Clang-AstDump-ExposesTypesAndMembers
             title: >-
               Clang shall expose classes, enums, functions, and their members with

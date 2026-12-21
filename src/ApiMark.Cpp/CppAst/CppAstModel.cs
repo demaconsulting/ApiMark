@@ -38,10 +38,14 @@ public record CppParamDoc(string Name, string Description)
     public string? Direction { get; init; }
 }
 
-/// <summary>An example code block of a Doxygen comment, from a <c>@code</c>/<c>@endcode</c> block.</summary>
+/// <summary>
+///     An example code block of a Doxygen comment: a <c>@code</c>/<c>@endcode</c> block, or a Markdown fenced or indented
+///     code block.
+/// </summary>
 /// <param name="Code">The code, with the comment decoration removed and its indentation kept.</param>
 /// <param name="Language">
-///     The sanitized fenced-code language (from <c>@code{.lang}</c>), or <c>cpp</c> when no valid hint was given.
+///     The sanitized fenced-code language (from <c>@code{.lang}</c> or the info string of a Markdown fence), or
+///     <c>cpp</c> when no valid language was given.
 /// </param>
 public record CppCodeExample(string Code, string Language);
 
@@ -85,7 +89,10 @@ public record CppDocComment(
     IReadOnlyList<CppParamDoc> Params,
     string? Returns)
 {
-    /// <summary>Gets the example code of each <c>@code</c>/<c>@endcode</c> block, in source order; empty when there is none.</summary>
+    /// <summary>
+    ///     Gets the example code of each <c>@code</c>/<c>@endcode</c> block and each Markdown fenced or indented code block,
+    ///     in source order; empty when there is none.
+    /// </summary>
     public IReadOnlyList<CppCodeExample> Examples { get; init; } = [];
 
     /// <summary>Gets one entry for each <c>@tparam</c> tag found on the declaration.</summary>

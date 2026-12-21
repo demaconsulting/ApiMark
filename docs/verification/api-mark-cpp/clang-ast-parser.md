@@ -156,6 +156,16 @@ scratch folder.
   inherited constructors is returned as written (`explicit`, or `explicit(expression)` on one line), and none for
   implicit ones; conversion functions and conversion templates are named with their conversion type as declared
   (`operator T *`, `operator size_type`), at every template depth, and a deduced one with its placeholder.
+- Only Doxygen doc comments (`///`, `//!`, `/** */`, `/*! */`, and the trailing `///<`, `//!<` forms) document a
+  declaration: plain `//` and `/* */` comments, lines of four or more slashes, and blocks opened with three or more
+  stars give no documentation, and a plain comment next to or inside a declaration neither joins nor hides its doc
+  comment.
+- Markdown fenced and indented code blocks in the description and the `@details`/`@remarks` text of a doc comment are
+  returned as code examples in source order with their lines as written and the fence's language (default `cpp`), not
+  as prose.
+- C++ text in the form of a Markdown link (`operator[](3)`, `v[i](x)`) is returned with an escaped bracket, a link to
+  a relative Doxygen `.html` page as its text, and the Doxygen `%` prefix before a word is removed, outside code, while
+  `50%`, printf and strftime conversions, and `\%` are kept.
 - A member partial specialization whose name is spelled through a macro names clang's canonical template parameters
   after the parameters in scope at each depth.
 - A namespace-scope function, function template, variable, enum, or typedef declared more than once (declaration then
@@ -636,10 +646,10 @@ template, and the conversions `operator bool` (after `[[nodiscard]]`, which clan
 18 does not), `operator long` (after `virtual`), and the conversion template `operator T *` have the explicit
 specifier `explicit`; that the constructors taking `double` and `unsigned int` (with `explicit` only in a comment) and
 `operator int` have none; and that `ExplicitDerived`, which inherits the constructors, has `explicit` on the `int`
-constructor and none on the `double` one; and that the `short` and `unsigned int` constructors have no doc comment,
-because clang attaches no comment to a declaration with a comment between its start and its name, which hides the `///`
-comment above it (a documented limitation), while the `int` constructor keeps its doc comment. Regression test for the
-explicit specifier, which was never returned.
+constructor and none on the `double` one; and that the `short` and `unsigned int` constructors keep the summaries of
+their `///` comments, because a plain comment between the start of a declaration and its name is not a doc comment and
+no longer hides the comment above it, as the `int` constructor keeps its doc comment. Regression test for the
+explicit specifier, which was never returned, and (#187) for the hidden doc comments.
 Tested by `ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier`.
 
 **Conditional explicit**: Verifies that in the C++20 `ConditionalExplicitFixtures.h` the `ConditionalBox<T>`
@@ -649,9 +659,10 @@ constructors have the explicit specifiers `explicit(sizeof(T) > 4)`, `explicit(t
 as `explicit(sizeof(T) > 2 && sizeof(T) < 16)`, `explicit(/* ... */)` for a condition holding a line comment, and
 `explicit(sizeof(U) != sizeof(T))` on the constructor template; that `operator bool` has `explicit(sizeof(T) == 4)`;
 and that `operator long`, after `[[nodiscard("explicit is not needed")]]`, has none; and that the `short` constructor
-has no doc comment (the comment before the condition hides it) while the `long` constructor keeps its doc comment.
-Regression test for the explicit specifier, which was never returned, and for a comment before the condition, which
-gave a plain `explicit`. Tested by
+and the three-value constructor (whose condition holds a line comment) keep the summaries of their `///` comments,
+because the plain comments in them are not doc comments, as the `long` constructor keeps its doc comment.
+Regression test for the explicit specifier, which was never returned, for a comment before the condition, which
+gave a plain `explicit`, and (#187) for the doc comments those plain comments hid. Tested by
 `ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten`.
 
 **Conversion templates named with declared types**: Verifies that in `ConversionTemplateFixtures.h` the conversions of
@@ -924,6 +935,83 @@ reference, and `UnescapeMarkdown` reverses only those escapes. Tested by
 in a code span is kept, and that `EscapeHeadingSyntax` escapes a leading `#` (also indented) and raw heading tags but
 not inside code spans (also across lines) or fenced blocks, and leaves escaped text alone. Tested by
 `ClangAstParser_Parse_DocText_HeadingSyntaxEscaped` and `ClangAstParser_EscapeHeadingSyntax_ProseOnly_EscapesHeadings`.
+
+**Plain comments not documentation**: Verifies, in an inline header, that a `// Copyright` line above a namespace, a
+`// TODO` line and a `/* plain */` block above functions, a trailing `// NOLINT(...)` on a field, and a
+`// int removed;` line above a field give no doc comment; that a `// NOLINTNEXTLINE` line between a `/// Doc.` comment
+and its function is not part of the summary `Doc.`; and that `///`, `//!`, `/** */`, `/*! */`, and the trailing
+`///<` and `//!<` forms still give their summaries. Regression test (#187) for plain comments published as
+documentation. Tested by `ClangAstParser_Parse_PlainComments_NotDocumentation`.
+
+**Separator banners not documentation**: Verifies, in an inline header, that a `/////` banner around a plain
+`// Section` line, a `/*****` star banner block, and a `//// Four slashes.` line give no doc comment, that a `/// Framed
+doc.` line between two `/////` lines has the summary `Framed doc.` and no details, and that `/** Reads /usr/share/data.
+*/` keeps its slash. Regression test (#187) for banner lines, which clang reads as doc comments, published as
+documentation. Tested by `ClangAstParser_Parse_SeparatorBanners_NotDocumentation`.
+
+**Star banner without a space not documentation**: Verifies, in an inline header, that `/***text */` and
+`/***Banner***/` give no doc comment, while `/** *Emphasis* first. */` has the summary `*Emphasis* first.`.
+Regression test (#187 review) for an extra star recognized only before whitespace. Tested by
+`ClangAstParser_Parse_StarBannerWithoutSpace_NotDocumentation`.
+
+**Star after a command is documentation**: Verifies, in an inline header, that `/// @brief *Important* operation.` and
+`///@brief*Tight* operation.` keep their summaries and that a comment opening with `///@code` whose line is `*p = 1;`
+returns that example. Regression test (#187 review) for a star in a command's text or code read as a star banner.
+Tested by `ClangAstParser_Parse_StarAfterCommand_IsDocumentation`.
+
+**Markdown fenced code blocks**: Verifies, in an inline header, that a ```` ```cpp ```` block holding
+`std::vector<int>`, `a && b`, `'\t'`, and a blank line, and a `~~~` block without a language are returned as the code
+examples (`cpp`, with their lines as written) in source order, that the details are `Before the fence.` and
+``After the fence, `'\n'` stays code.`` without fences (the escape in the code span kept), and that in a `/** */`
+comment a ```` ```{.py} ```` fence in the first paragraph ends the summary `Javadoc summary`, gives a `py` example, and
+leaves `Text after.` as the details. Regression test (#187) for code blocks flattened into prose. Tested by
+`ClangAstParser_Parse_MarkdownFencedCodeBlock_ReturnedAsExample`.
+
+**Markdown indented code blocks**: Verifies, in an inline header, that a paragraph indented four columns past the prose
+after a blank line (`#include <repro.h>` and a second line) is returned as one `cpp` example with `<` unescaped, while
+an indented paragraph after a list item and a prose line wrapped with deeper indentation stay in the details.
+Regression test (#187) for indented code flattened into prose. Tested by
+`ClangAstParser_Parse_MarkdownIndentedCodeBlock_ReturnedAsExample`.
+
+**Markdown indented code blocks in source columns**: Verifies, in an inline header, that in an indented `/** Creates…`
+comment an unmarked second paragraph aligned with the text after the opener stays in the details with no example, and
+that in a `*` comment `code();` indented four columns past ` *  Details.` is returned as the example `code();`
+without a leading space. In `/**` comments indented with two tabs, an unmarked paragraph after the same two tabs and
+four spaces, or after three tabs, stays in the details with no example (a tab counts as one column, as clang counts
+it), and one after two tabs and eight spaces is returned as the example `code();`. Regression test (#187) for
+indentation measured past the comment markers. Tested by
+`ClangAstParser_Parse_MarkdownIndentedCodeBlock_MeasuredInSourceColumns`.
+
+**Markdown indented code block in a details command**: Verifies, in an inline header, that an indented block after a
+blank line in the text of `@details Details text.`, of a `@remarks` whose text starts on the next line, and of an
+empty `@details` line is returned as a code example (`code_one();`, `code_two();`, `code_three();`), while the
+command's text stays in the details. Regression test (#187 review) for indented code in command-owned details.
+Tested by `ClangAstParser_Parse_MarkdownIndentedCodeBlock_InDetailsCommand_ReturnedAsExample`.
+
+**C++ prose brackets not links**: Verifies, in an inline header, that `operator[](3)`, `[](3)`, and `handlers[i](x)`
+are returned with an escaped bracket (`operator\[](3)`), that `[the guide](group__Foo.html#a1)` and
+`<a href="classFoo.html">Foo</a>` are returned as their text, that links to `https:` targets and a code span
+`` `a[i](x)` `` are kept, and that the see-also text of `@sa operator[](int)` unescapes to `operator[](int)`.
+Regression test (#187) for C++ text and Doxygen page links rendered as broken links. Tested by
+`ClangAstParser_Parse_CppProseBrackets_NotLinks`.
+
+**Doxygen percent prefix removed**: Verifies, in an inline header, that `%Matrix`, `(%Eigen::Array)`, and `**%Bold**`
+lose the prefix, while `50%`, `%d`, `%lu`, `%Y`, the code span `` `{:%Y}` ``, `@c %Foo`, `\%Kept`, and `%d` in a
+`@code` block keep it. Regression test (#187) for the prefix shown as written. Tested by
+`ClangAstParser_Parse_DoxygenPercentPrefix_Removed`.
+
+**Doxygen prose rewrite**: Verifies that `RewriteDoxygenProse` escapes the bracket of `operator[](3)`, `[](3)`,
+`v[i](x)`, `a[1][2](x)`, `f()[0](y)`, and `a\<int\>[0](x)`, but not after the raw `>` of `<b>`; leaves an escaped `\[`
+and images alone; replaces links to relative `.html`
+and `.htm` pages (also in angle brackets, with `#` or `?`) by their text, removing a percent prefix in that text; keeps
+links with a scheme, to other files, and to anchors; removes the percent prefix only before a word that is not a
+conversion and not after a letter, digit, `%`, or `\`; leaves code spans and fenced blocks alone (a blank line ends an
+unclosed span); and is idempotent. Tested by `ClangAstParser_RewriteDoxygenProse_LinksAndPercent_RewrittenOutsideCode`.
+
+**Percent prefix kept only for conversions**: Verifies that `RewriteDoxygenProse` removes the prefix of the one-letter
+words `%Q` and `%K`, which are no conversion, and keeps `%d`, `%s`, `%zu`, `%Y`, `%m`, `%H`, and `%Ey`. Regression test
+(#187 review) for every one-letter word keeping its prefix. Tested by
+`ClangAstParser_RewriteDoxygenProse_OneLetterNonConversion_PrefixRemoved`.
 
 **Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial

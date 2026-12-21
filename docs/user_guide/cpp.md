@@ -395,7 +395,7 @@ Some declarations are left out:
 
 ## Doc Comments
 
-ApiMark reads Doxygen-style doc comments placed immediately before a declaration.
+ApiMark reads Doxygen-style doc comments placed immediately before a declaration, or after a member on the same line.
 
 Single-line form:
 
@@ -412,6 +412,22 @@ Block form:
  * @return A file handle on success, or nullptr on failure.
  * @throws std::runtime_error if the path is inaccessible.
  */
+```
+
+Only Doxygen doc comments are documentation, as in Doxygen: `///`, `//!`, `/** */`, and `/*! */` before a
+declaration, and `///<`, `//!<`, `/**<`, and `/*!<` after a member. Plain `//` and `/* */` comments, such as
+copyright banners, to-do or `NOLINT` notes, and commented-out code, are never documentation, so a declaration with
+only plain comments shows *No description provided.*. Separator lines of four or more slashes (`////`, a `//////`
+banner) and block comments opened with three or more stars (`/***`, `/***text */`, a `/*****` banner) are plain
+comments too, so a
+`/// Doc` line framed by `//////` lines documents with `Doc` alone. Write a space after `/**` or `///` before text
+that starts with a star (`/** *Note* ...`): `///*Note*` reads like `/***` and is ignored. A plain comment between a
+doc comment and its declaration is skipped, so the summary of `Copy_Values` is *Copies the values.*:
+
+```cpp
+/// Copies the values.
+// NOLINTNEXTLINE(readability-identifier-naming)
+void Copy_Values();
 ```
 
 Every supported command is rendered in both output formats, in this order: the summary, the detailed
@@ -435,6 +451,7 @@ return values, the exceptions, and the see-also references.
 | `@author`, `@version`, `@date`, `@copyright` | A blockquote labeled *Author*, *Version*, *Date*, or *Copyright* |
 | `@par Title` | A blockquote labeled with the title; `@par` without a title adds a paragraph |
 | `@code` ... `@endcode` | A fenced code block, one per block, in order (see *Example Code Blocks*) |
+| A Markdown fenced or indented code block | A fenced code block, with the `@code` blocks (see *Example Code Blocks*) |
 | `\link name text \endlink` | ``text (`name`)``, like `@ref name "text"` (see below) |
 
 A declaration without a summary renders *No description provided.* in the output; a namespace without a doc
@@ -452,15 +469,30 @@ Markdown in comments is passed through, as Doxygen supports it by default: empha
 would misread are escaped outside code: `<`, `>`, and an `&` that does not start an entity reference, so
 `A angle <T> and a < b && c > d` keeps its `<T>` (raw HTML tags other than the Doxygen ones listed below are shown as
 text). A line that starts with `#` and a raw HTML heading tag such as `<h2>` are shown as text too, so a comment cannot
-add a heading to the page.
+add a heading to the page. Markdown fenced and indented code blocks in the description and in `@details`/`@remarks`
+are code examples (see *Example Code Blocks*).
+
+Three Doxygen conventions are shown as Doxygen shows them, outside code spans and code blocks:
+
+- C++ text that looks like a Markdown link, because the brackets are empty or follow a name, `]`, `)`, or the `>` of a
+  template argument list (`Equivalent to operator[](3).`, `handlers[i](x)`, `std::array<int, 3>[0](x)`), is shown as
+  written, not as a link.
+- A link to a page of a Doxygen site, a relative target ending in `.html` or `.htm` (`[the guide](group__Foo.html)`,
+  `<a href="classFoo.html">Foo</a>`), is shown as its text, because the generated documentation has no such page.
+  Links with a scheme (`https://...`) and to other files are kept.
+- The `%` that keeps Doxygen from linking a word (`The %Matrix class`) is removed (`The Matrix class`). A `%` after a
+  letter or digit (`50%`), before a printf or strftime conversion (`%d`, `%lu`, `%zu`, `%Y`, `%m`; other single
+  letters such as `%Q` lose the `%`), inside a URL, in code
+  (`` `{:%Y}` ``, `@c %Foo`), and written `\%` is kept.
 
 clang reads `\link` as a block that runs to the end of the comment, so everything after the link (the rest of the
 text, and commands such as `@param` written after it) is shown as plain text, in the text the link is in and in
 paragraphs after it. Put `\link` last in a comment, or use `@ref name "text"`, which has no such limit.
 
-A comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`,
-`int /* units */ size();`) hides the doc comment above it: clang attaches no comment to the declaration, so it has no
-description.
+A plain comment written between the start of a declaration and its name (`explicit /* note */ Widget(short s);`) does
+not matter: the doc comment above the declaration documents it. A doc comment written there takes the place of the
+comment above (`explicit /** note */ Widget(unsigned u);` is documented as `note`), and a trailing-form one
+(`int /*!< units */ size();`, `explicit //!< note`) hides it, so the declaration has no description.
 
 ### Inline Markup
 
@@ -472,7 +504,7 @@ description.
 | `<b>…</b>`, `<strong>…</strong>` | **bold** |
 | `<i>…</i>`, `<em>…</em>` | *italic* |
 | `<tt>…</tt>`, `<code>…</code>` | `code` span |
-| `<a href="url">text</a>` | a link `[text](url)` |
+| `<a href="url">text</a>` | a link `[text](url)`; the text alone for a relative `.html` page |
 | `@ref name`, `\ref name` | `` `name` `` |
 | `@ref name "label"` | ``label (`name`)`` |
 | `\f$x^2\f$`, `\f(…\f)`, `\f[…\f]`, `\f{env}…\f}` | the formula as a `code` span, with the text after it kept |
@@ -543,6 +575,36 @@ several `@code` blocks shows each of them, in the order written.
 
 Use the Doxygen language hint `@code{.py}` to select another fence language; the hint may contain
 letters, digits, and `+#-_`. Without a hint, or with an invalid one, the fence uses `cpp`.
+
+Markdown code blocks are examples too, shown with the `@code` blocks in the order written:
+
+````cpp
+/// @brief Sums the values.
+///
+/// Call it like this:
+/// ```cpp
+/// int total = Sum({1, 2, 3});
+/// ```
+///
+/// Or include the header first:
+///
+///     #include <mylib/sum.h>
+int Sum(std::initializer_list<int> values);
+````
+
+A fenced block starts with a line of three or more backticks or tildes (indented at most three columns past the comment
+text) and ends with a line of the same character, at least as long; its info string names the language (`cpp`, `{.cpp}`,
+or `.cpp`, sanitized like the `@code` hint, `cpp` without one). An indented block is a paragraph, after a blank line,
+whose lines are all indented four columns past the comment text, except when it continues a list item. Columns are
+counted in the source, as Doxygen does, so the comment markers (`///`, `*`, `/**`) count as spaces: the text after
+`/** ` and an unmarked line aligned with it start at the same column. A tab counts as one column, as clang counts it, so
+a comment indented with tabs lines up when its lines use the same tabs; indent tab-indented code four spaces past the
+text, or use a fence. The code keeps its lines as written, without the indentation of the fence or block. clang still
+reads a Doxygen command at the start of a line inside a Markdown fence (a `@param` line ends the block there, and `@c x`
+is shown as `\c x`, so that escapes such as `'\t'` stay as written), so use `@code` for code that holds such text.
+Markdown code blocks are recognized only in the description (the summary paragraph and the paragraphs after it) and in
+the text of `@details`, `@remarks`, and `@remark`; in the text of other commands, such as `@brief`, `@note`,
+`@warning`, `@param`, or `@return`, a fence or indented code is shown as prose, so use `@code` there.
 
 ## Output Structure
 
