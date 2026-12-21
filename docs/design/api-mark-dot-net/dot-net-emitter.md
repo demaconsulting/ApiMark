@@ -667,7 +667,9 @@ optional parameter as C#-like text, or `null` when there is none.
   `Nullable<enum>`) renders `EnumType.Member` when a literal with the same underlying value
   exists and `(EnumType)n` otherwise; everything else uses `FormatConstantValue` with the declared
   parameter type, so a `long`, `float`, or `long?` default carries its literal suffix. Enum
-  resolution uses `TryResolve` (see Error Handling).
+  resolution uses `TryResolve` (see Error Handling). The cast comes from `EnumCast`, which
+  parenthesizes a negative value (`(EnumType)(-n)`) so the result is valid C#; attribute arguments
+  use the same helper.
 
 **DotNetEmitter.WithDefault** (internal static): Appends `= value` to a rendered parameter
 declaration (`bool indented` → `bool indented = true`) using `FormatParameterDefault`, or returns
