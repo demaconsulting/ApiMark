@@ -168,7 +168,8 @@ supplies non-null values).
     (`a < b`, `see f()`, `operator bool is used`). The reader is linear in the text length.
   - Doc text is Markdown (HTML-significant characters escaped by the parser) and written as it is; code-derived text
     goes through `MarkdownEscaper`. A see-also text is read as names after `ClangAstParser.UnescapeMarkdown`, so an
-    escaped `std::vector\<int\>` is still the name `std::vector<int>`.
+    escaped `std::vector\<int\>` is still the name `std::vector<int>`, and `operator\[](int)` the name
+    `operator[](int)`.
 - **CppDocLayout** (internal record): `SectionHeadingLevel` and `RenderType` (positional), and the init
   properties `TemplateParams`, `Function`, `WritePlaceholder` (default `true`; `false` for a namespace), and
   `Deprecation` (the `DeprecationMessage` of the declaration, passed by every class, function, member, field, enum,

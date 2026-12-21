@@ -25,8 +25,8 @@ public:
     /// @param value The value.
     explicit(false) ConditionalBox(long value);
 
-    // A comment between the start of a declaration and its name hides the doc comment above it: clang
-    // attaches no comment to this constructor, so it has no description (a documented limitation)
+    // A plain comment between the start of a declaration and its name is not a doc comment, so it does not
+    // hide the doc comment above it: this constructor keeps its description
     /// @brief Creates a box from a short value, implicitly; a comment precedes the condition.
     /// @param s The value.
     explicit /* c */ (false) ConditionalBox(short s);

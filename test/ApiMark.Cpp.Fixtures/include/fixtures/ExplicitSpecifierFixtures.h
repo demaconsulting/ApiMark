@@ -29,8 +29,8 @@ public:
     /// @param flag The flag.
     explicit constexpr ExplicitWidget(bool flag) : value_(flag ? 1 : 0) {}
 
-    // A comment between the start of a declaration and its name hides the doc comment above it: clang
-    // attaches no comment to this constructor, so it has no description (a documented limitation)
+    // A plain comment between the start of a declaration and its name is not a doc comment, so it does not
+    // hide the doc comment above it: this constructor keeps its description
     /// @brief Creates a widget from a short value.
     /// @param s The value.
     explicit /* note */ ExplicitWidget(short s);
@@ -39,7 +39,7 @@ public:
     /// @param value The value.
     FIXTURES_INLINE explicit ExplicitWidget(long value);
 
-    // The comment before the name hides the doc comment above it, as for the short constructor
+    // The plain comment before the name does not hide the doc comment above it, as for the short constructor
     /// @brief Creates a widget from an unsigned value, implicitly.
     /// @param value The value.
     inline /* not explicit */ ExplicitWidget(unsigned value);

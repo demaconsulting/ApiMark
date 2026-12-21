@@ -3693,6 +3693,106 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
     }
 
     /// <summary>
+    ///     Returns the operations of the single-file section of a free function: from its heading up to the next heading
+    ///     at the same or a higher level.
+    /// </summary>
+    /// <param name="functionName">The function name; the heading is the name followed by its parameter list.</param>
+    /// <returns>The operations of the section, starting with its heading.</returns>
+    private List<MarkdownOperation> GetSingleFileFunctionSection(string functionName)
+    {
+        var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations.ToList();
+        var start = operations.FindIndex(op =>
+            op is HeadingOperation h && h.Text.Replace("\\", string.Empty, StringComparison.Ordinal).StartsWith(functionName + "(", StringComparison.Ordinal));
+        Assert.True(start >= 0, $"Expected the single-file section of '{functionName}'");
+        var level = ((HeadingOperation)operations[start]).Level;
+        var end = operations.FindIndex(start + 1, op => op is HeadingOperation h && h.Level <= level);
+        return operations[start..(end < 0 ? operations.Count : end)];
+    }
+
+    /// <summary>Returns every paragraph text and table cell of a list of operations, in write order.</summary>
+    /// <param name="operations">The operations.</param>
+    /// <returns>The texts.</returns>
+    private static List<string> GetTexts(IEnumerable<MarkdownOperation> operations) =>
+        operations.SelectMany(op => op switch
+        {
+            ParagraphOperation p => [p.Text],
+            TableOperation t => t.Rows.SelectMany(r => r),
+            _ => Enumerable.Empty<string>(),
+        }).ToList();
+
+    /// <summary>
+    ///     Validates that a declaration preceded only by plain comments (a separator banner around a section comment and
+    ///     a TODO note) shows the missing-comment placeholder and none of the comment text, in both formats.
+    /// </summary>
+    /// <remarks>Regression test (#187): plain comments were published as the description.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_PlainComments_WritePlaceholder()
+    {
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/plain_commented");
+        var singleFile = GetTexts(GetSingleFileFunctionSection("plain_commented"));
+
+        // Assert
+        Assert.Contains("*No description provided.*", gradual);
+        Assert.Contains("*No description provided.*", singleFile);
+        Assert.DoesNotContain(
+            gradual.Concat(singleFile),
+            t => t.Contains("TODO", StringComparison.Ordinal) || t.Contains("Section", StringComparison.Ordinal) ||
+                 t.Contains("//", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that the Markdown fenced and indented code blocks of a comment are written as code blocks, in
+    ///     source order, with the prose around them as paragraphs without fences, in both formats.
+    /// </summary>
+    /// <remarks>Regression test (#187): the code blocks were flattened into one line of prose.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_MarkdownCodeBlocks_RenderedAsCodeBlocks()
+    {
+        // Arrange
+        string[] expected = ["cpp: int total = markdown_examples();", "cpp: #include <fixtures/DocTagFixtures.h>"];
+        static List<string> Blocks(IEnumerable<MarkdownOperation> operations) =>
+            operations.OfType<CodeBlockOperation>().Select(c => $"{c.Language}: {c.Code}").ToList();
+
+        // Act
+        var gradualOperations = _fixture.PublicFactory.Writers["fixtures.doc_tags/markdown_examples"].Operations;
+        var singleFileOperations = GetSingleFileFunctionSection("markdown_examples");
+
+        // Assert: both blocks are written, in source order
+        Assert.Equal(expected, Blocks(gradualOperations));
+        Assert.Equal(expected, Blocks(singleFileOperations));
+        // Assert: the prose stays, without the fences
+        foreach (var texts in new[] { GetTexts(gradualOperations), GetTexts(singleFileOperations) })
+        {
+            Assert.Contains("Call it like this:\n\nOr include the header first:", texts);
+            Assert.DoesNotContain(texts, t => t.Contains("```", StringComparison.Ordinal) || t.Contains("#include", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
+    ///     Validates that C++ text in the form of a Markdown link (<c>operator[](3)</c>) is written as it reads, that a
+    ///     link to a Doxygen <c>.html</c> page is written as its text, that the Doxygen <c>%</c> prefix is removed while
+    ///     <c>50%</c> is kept, and that a see-also name with brackets is a code span, in both formats.
+    /// </summary>
+    /// <remarks>Regression test (#187): such text was written as broken links and with the <c>%</c> prefix.</remarks>
+    [Fact]
+    public void CppGenerator_Generate_CppProseAndPercentPrefix_RenderedLiterally()
+    {
+        // Arrange
+        string[] expected = ["Equivalent to operator\\[](3).", "Read the guide first. The Matrix class is 50% faster."];
+
+        // Act
+        var gradual = GetPageTexts(_fixture.PublicFactory, "fixtures.doc_tags/prose_literal");
+        var singleFile = GetTexts(GetSingleFileFunctionSection("prose_literal"));
+
+        // Assert
+        Assert.All(expected, text => Assert.Contains(text, gradual));
+        Assert.All(expected, text => Assert.Contains(text, singleFile));
+        Assert.Contains("- `operator[](int)`", gradual);
+        Assert.Contains("**See also:** `operator[](int)`", singleFile);
+    }
+
+    /// <summary>
     ///     Validates that the doc comment of a nested namespace definition (<c>namespace fixtures::doc_tags</c>) is
     ///     the description of that namespace in api.md and is written on its namespace page and in the single file,
     ///     while the outer namespace keeps no description.

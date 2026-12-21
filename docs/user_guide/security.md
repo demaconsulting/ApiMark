@@ -32,7 +32,7 @@ ApiMark starts a process in only these cases, always with an argument list (neve
 No process is started for `apimark dotnet` or `apimark vhdl`, or for the built-in `help`, `--version`, and `--help`
 commands. `apimark --validate` runs its self-tests in the tool process and starts the clang processes above only for the
 two C++ self-tests, which are skipped when clang cannot be found. The clang invocation is
-`clang -Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++ -std=<standard>`, followed by `-I` and
+`clang -Xclang -ast-dump=json -fsyntax-only -x c++ -std=<standard>`, followed by `-I` and
 `-isystem` include paths, `-D` definitions from `--defines`, any `--clang-arg` values, and the header files.
 `-fsyntax-only` parses and type-checks the headers and prints their syntax tree; it does not generate, link, or run any
 code. Clang still reads every file that your headers `#include` and evaluates templates and `constexpr` code at compile

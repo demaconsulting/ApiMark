@@ -1,3 +1,4 @@
+// cspell:ignore dioux
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -843,8 +844,11 @@ internal sealed partial class ClangAstParser
     {
         var args = new List<string>(prefix);
 
-        // Core flags: emit JSON AST, parse all comments, syntax-check only, treat input as C++
-        args.AddRange(["-Xclang", "-ast-dump=json", "-fparse-all-comments", "-fsyntax-only", "-x", "c++"]);
+        // Core flags: emit JSON AST, syntax-check only, treat input as C++. -fparse-all-comments is deliberately
+        // not passed: without it clang attaches only Doxygen doc comments (///, //!, /** */, /*! */ and their
+        // trailing forms), so plain // and /* */ comments (copyright banners, to-do notes, NOLINT markers,
+        // commented-out code) never become documentation, as in Doxygen
+        args.AddRange(["-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c++"]);
 
         // C++ language standard
         args.Add($"-std={options.CppStandard}");
@@ -1844,9 +1848,10 @@ internal sealed partial class ClangAstParser
 
         var commentHeader = scratch.WriteText(CommentHeaderName, text.ToString());
 
-        // Run clang on the comment header alone and read the comment of each placeholder
+        // Run clang on the comment header alone and read the comment of each placeholder; the comments are
+        // Doxygen doc comments only (see ReadUseSiteComment), which clang attaches without -fparse-all-comments
         var args = new List<string>(prefix);
-        args.AddRange(["-Xclang", "-ast-dump=json", "-fparse-all-comments", "-fsyntax-only", "-x", "c++", commentHeader]);
+        args.AddRange(["-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c++", commentHeader]);
         using var spool = RunClangForJson(fileName, args, timeoutMilliseconds, errors, scratch.Path);
         using var doc = ParseClangJson(spool.ReadAllBytes());
         if (!doc.RootElement.TryGetProperty(InnerProperty, out var inner))
@@ -6162,6 +6167,15 @@ internal sealed partial class ClangAstParser
     ///     formula is appended, as a code span, to the text it was written in (the "current target"), and
     ///     the paragraph right after it continues that text instead of starting a new paragraph. Text is
     ///     collected with inline markup converted to Markdown (see <see cref="CollectTextNodes"/>).
+    ///     <para>
+    ///         Only Doxygen comments reach this method, because clang runs without <c>-fparse-all-comments</c>, but
+    ///         clang also reads two separator forms as doc comments that Doxygen treats as plain comments: a block
+    ///         comment opened with three or more stars (<c>/***</c>, a <c>/*****</c> banner), which gives no
+    ///         documentation (see <see cref="IsStarBannerComment"/>), and a line of four or more slashes, which is
+    ///         left out of the text (see <see cref="IsSlashSeparatorText"/>). Markdown fenced and indented code blocks
+    ///         of the top-level paragraphs become code examples (see <see cref="HandleParagraphComment"/>); a code
+    ///         block still open at the next node that is not a paragraph, or at the end of the comment, ends there.
+    ///     </para>
     /// </remarks>
     /// <param name="node">The <c>FullComment</c> JSON node.</param>
     /// <returns>
@@ -6170,23 +6184,37 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private static CppDocComment? ParseFullComment(JsonElement node)
     {
-        if (!node.TryGetProperty(InnerProperty, out var inner))
+        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array ||
+            IsStarBannerComment(node))
         {
             return null;
         }
 
-        var state = new FullCommentState();
+        var state = new FullCommentState { ProseIndent = GetProseIndent(inner) };
+        string? previousKind = null;
 
         foreach (var child in inner.EnumerateArray())
         {
             // Only the node right after a formula continues the text the formula was written in
             var continuesFormula = state.ContinueAfterFormula;
             state.ContinueAfterFormula = false;
+            var kind = GetKind(child);
 
-            switch (GetKind(child))
+            // A Markdown code block ends at the next node that is not a paragraph, such as a command
+            if (kind != "ParagraphComment")
+            {
+                state.CloseMarkdownCode();
+                state.LastParagraphHadListItem = FindParagraph(child) is { } commandParagraph &&
+                    GetCommentLines(commandParagraph).Exists(line => ListItemRegex().IsMatch(line.Text));
+            }
+
+            switch (kind)
             {
                 case "ParagraphComment":
-                    HandleParagraphComment(child, state, continuesFormula);
+                    // An indented code block follows a blank line, which only a paragraph or a command's paragraph ends with
+                    var mayStartIndentedCode = previousKind is "ParagraphComment" or "BlockCommandComment" or
+                        "ParamCommandComment" or "TParamCommandComment";
+                    HandleParagraphComment(child, state, continuesFormula, mayStartIndentedCode);
                     break;
 
                 case "BlockCommandComment":
@@ -6211,23 +6239,45 @@ internal sealed partial class ClangAstParser
                     state.Current = null;
                     break;
             }
+
+            previousKind = kind;
         }
 
+        // A code block still open at the end of the comment ends there
+        state.CloseMarkdownCode();
         return state.Build();
     }
 
     /// <summary>
-    ///     Processes a top-level <c>ParagraphComment</c>: the continuation of the text a formula split, the
-    ///     summary when none has been found yet, or else a new paragraph of the details.
+    ///     Processes a top-level <c>ParagraphComment</c>: the continuation of the text a formula split, a Markdown
+    ///     indented code block, or prose (the summary when none has been found yet, else a new paragraph of the
+    ///     details) around Markdown fenced code blocks.
     /// </summary>
     /// <remarks>
-    ///     A whitespace-only paragraph (clang writes one before a leading command and between blank lines) adds
-    ///     nothing and ends the current text, so a formula after it starts a new paragraph.
+    ///     <para>
+    ///         A whitespace-only paragraph (clang writes one before a leading command and between blank lines) adds
+    ///         nothing and ends the current text, so a formula after it starts a new paragraph.
+    ///     </para>
+    ///     <para>
+    ///         Doxygen reads Markdown in comments, so a code block written in Markdown is code, not prose: clang
+    ///         splits it into one text node per source line (and more at <c>&lt;</c> and <c>&amp;</c>), splits it into
+    ///         top-level paragraphs at blank lines, and reads a Doxygen command in it as a command. Each source line is
+    ///         rebuilt from its nodes as written (see <see cref="GetCommentLines"/>). A paragraph after a blank line
+    ///         whose every line is indented at least <see cref="IndentedCodeColumns"/> columns past the prose of the
+    ///         comment (see <see cref="GetProseIndent"/>), and that does not follow a paragraph with a list item (whose
+    ///         indented continuation it is), is an indented code block; consecutive ones are one block, separated by a
+    ///         blank line. Otherwise the lines are walked for fences (see <see cref="AppendParagraphLines"/>), and a
+    ///         fence still open from an earlier paragraph takes the blank line between them as a code line.
+    ///     </para>
     /// </remarks>
     /// <param name="child">The <c>ParagraphComment</c> JSON node to process.</param>
     /// <param name="state">The accumulator to update.</param>
     /// <param name="continuesFormula">Whether the paragraph directly follows a formula.</param>
-    private static void HandleParagraphComment(JsonElement child, FullCommentState state, bool continuesFormula)
+    /// <param name="mayStartIndentedCode">
+    ///     Whether the paragraph follows a blank line, so it may be an indented code block: it follows another
+    ///     paragraph or a command's paragraph, not the start of the comment or a verbatim block.
+    /// </param>
+    private static void HandleParagraphComment(JsonElement child, FullCommentState state, bool continuesFormula, bool mayStartIndentedCode)
     {
         // The text after a formula belongs to the text the formula was written in
         if (continuesFormula && state.Current is { } target)
@@ -6236,9 +6286,50 @@ internal sealed partial class ClangAstParser
             return;
         }
 
+        // A whitespace-only paragraph adds nothing; inside an open fence it is a blank code line
+        var lines = GetCommentLines(child);
+        if (lines.TrueForAll(line => string.IsNullOrWhiteSpace(line.Text)))
+        {
+            state.OpenFence?.AddBlankLine();
+            state.Current = null;
+            return;
+        }
+
+        // A fence still open from an earlier paragraph continues across the blank line between them
+        state.OpenFence?.AddBlankLine();
+
+        // A paragraph indented past the prose after a blank line is an indented code block, unless it continues a list item
+        var codeIndent = state.ProseIndent + IndentedCodeColumns;
+        if (state.OpenFence == null && mayStartIndentedCode && !state.LastParagraphHadListItem &&
+            lines.TrueForAll(line => line.Indent >= codeIndent))
+        {
+            var block = state.OpenIndentedBlock ??= new MarkdownCodeBlock(null, codeIndent, DefaultCodeLanguage);
+            block.AddBlankLine();
+            block.Lines.AddRange(lines.Select(line => line.RemoveIndent(codeIndent).TrimEnd()));
+            state.Current = null;
+            return;
+        }
+
+        // Prose (with any fenced blocks) ends an indented block; an indented paragraph after a list item continues the list
+        state.CloseIndentedBlock();
+        var hasListItem = AppendParagraphLines(lines, state, (start, end) => AppendParagraphText(child, start, end, state));
+        state.LastParagraphHadListItem = hasListItem ||
+            (state.LastParagraphHadListItem && lines[0].Indent > state.ProseIndent);
+    }
+
+    /// <summary>
+    ///     Adds a run of a top-level paragraph's children as prose: the summary when none has been found yet, else a
+    ///     new paragraph of the details.
+    /// </summary>
+    /// <param name="paragraph">The <c>ParagraphComment</c> node.</param>
+    /// <param name="start">The index of the first child of the run.</param>
+    /// <param name="end">The index after the last child of the run.</param>
+    /// <param name="state">The accumulator to update; its current text becomes the new text, or none when the run is empty.</param>
+    private static void AppendParagraphText(JsonElement paragraph, int start, int end, FullCommentState state)
+    {
         // A plain paragraph is the summary until one is found; every later one is a details paragraph
         var isSummary = state.Summary == null;
-        var piece = CollectTextPiece(child, preserveLists: !isSummary);
+        var piece = CollectTextPiece(paragraph, preserveLists: !isSummary, start, end);
         if (piece.Text.Length == 0)
         {
             state.Current = null;
@@ -6257,6 +6348,496 @@ internal sealed partial class ClangAstParser
         }
 
         state.Current = text;
+    }
+
+    /// <summary>
+    ///     Walks the source lines of a paragraph for Markdown code fences: lines inside a fence (one opened here or in
+    ///     an earlier paragraph) are code lines of the open fence, a closing fence adds the block as a code example,
+    ///     and each run of the other lines is handed to <paramref name="appendProse"/>.
+    /// </summary>
+    /// <remarks>
+    ///     A fence (see <see cref="TryOpenFence"/>) is a line of three or more backticks or tildes indented at most
+    ///     three columns past the prose, with an optional info string that names the language; it ends at a line of the
+    ///     same character, at least as long, and nothing else. Code lines keep their text as written, without the
+    ///     fence's indentation. The current text ends at each fence, so the prose after a fence starts a new paragraph.
+    /// </remarks>
+    /// <param name="lines">The source lines of a paragraph (see <see cref="GetCommentLines"/>).</param>
+    /// <param name="state">The accumulator holding the open fence and the prose column.</param>
+    /// <param name="appendProse">Adds a run of prose children, given the first index and the index after the last.</param>
+    /// <returns>Whether a prose line of the paragraph is a Markdown list item.</returns>
+    private static bool AppendParagraphLines(List<CommentLine> lines, FullCommentState state, Action<int, int> appendProse)
+    {
+        var runStart = -1;
+        var hasListItem = false;
+        foreach (var line in lines)
+        {
+            // Inside a fence every line is code, up to the closing fence
+            if (state.OpenFence is { } fence)
+            {
+                if (IsClosingFence(line, fence, state.ProseIndent))
+                {
+                    state.CloseFence();
+                }
+                else
+                {
+                    fence.Lines.Add(line.RemoveIndent(fence.Indent).TrimEnd());
+                }
+
+                continue;
+            }
+
+            // An opening fence ends the prose before it
+            if (TryOpenFence(line, state.ProseIndent, out var opened))
+            {
+                if (runStart >= 0)
+                {
+                    appendProse(runStart, line.Start);
+                    runStart = -1;
+                }
+
+                state.Current = null;
+                state.OpenFence = opened;
+                continue;
+            }
+
+            runStart = runStart < 0 ? line.Start : runStart;
+            hasListItem |= ListItemRegex().IsMatch(line.Text);
+        }
+
+        if (runStart >= 0)
+        {
+            appendProse(runStart, lines[^1].End);
+        }
+        else
+        {
+            // The paragraph ended in or right after a code block, which ends the current text
+            state.Current = null;
+        }
+
+        return hasListItem;
+    }
+
+    /// <summary>The number of columns past the prose that make a paragraph after a blank line an indented code block.</summary>
+    private const int IndentedCodeColumns = 4;
+
+    /// <summary>The most columns past the prose a Markdown fence may be indented and still be a fence.</summary>
+    private const int MaxFenceIndentColumns = 3;
+
+    /// <summary>The language of a code example that names no valid one.</summary>
+    private const string DefaultCodeLanguage = "cpp";
+
+    /// <summary>
+    ///     One source line of a comment paragraph: the range of the paragraph's children on that line, the line's
+    ///     text rebuilt as written (see <see cref="RebuildCommentNodeText"/>), and the source column the text starts at.
+    /// </summary>
+    /// <param name="Start">The index of the first child on the line.</param>
+    /// <param name="End">The index after the last child on the line.</param>
+    /// <param name="Text">The line's text as written, after the comment decoration (<c>///</c>, <c> * </c>).</param>
+    /// <param name="Column">The zero-based source column of the text's first character, as clang reports it.</param>
+    private readonly record struct CommentLine(int Start, int End, string Text, int Column)
+    {
+        /// <summary>
+        ///     Gets the source column of the line's first non-blank character, so the comment decoration counts as
+        ///     the whitespace Doxygen replaces it with.
+        /// </summary>
+        public int Indent => Column + GetIndentColumns(Text);
+
+        /// <summary>Returns the line's text without its leading whitespace up to a source column.</summary>
+        /// <param name="column">The source column to remove the indentation up to.</param>
+        /// <returns>The text from that column on; a line indented less loses all of its indentation.</returns>
+        public string RemoveIndent(int column) => RemoveIndentColumns(Text, column - Column);
+    }
+
+    /// <summary>
+    ///     Splits the children of a comment paragraph into source lines, each with its text rebuilt as written.
+    /// </summary>
+    /// <remarks>
+    ///     clang writes one text node per source line, splits a line further at <c>&lt;</c> and <c>&amp;</c>, and reads
+    ///     inline commands and HTML tags as their own nodes. A node starts a new line when it is the first child or
+    ///     carries a line number (see <see cref="StartsNewSourceLine"/>); the nodes clang split from it on the same line
+    ///     belong to it.
+    /// </remarks>
+    /// <param name="paragraph">The <c>ParagraphComment</c> node.</param>
+    /// <returns>The lines in source order; empty when the paragraph has no children.</returns>
+    private static List<CommentLine> GetCommentLines(JsonElement paragraph)
+    {
+        var lines = new List<CommentLine>();
+        if (!paragraph.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+        {
+            return lines;
+        }
+
+        var count = inner.GetArrayLength();
+        var start = 0;
+        var text = new StringBuilder();
+        for (var i = 0; i < count; i++)
+        {
+            var child = inner[i];
+            if (i > 0 && StartsNewSourceLine(child))
+            {
+                lines.Add(new CommentLine(start, i, text.ToString(), GetCommentColumn(inner[start])));
+                text.Clear();
+                start = i;
+            }
+
+            text.Append(RebuildCommentNodeText(child));
+        }
+
+        if (count > 0)
+        {
+            lines.Add(new CommentLine(start, count, text.ToString(), GetCommentColumn(inner[start])));
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    ///     Returns the zero-based source column a comment node starts at: the column clang reports for the start of its
+    ///     range, which for a command is its <c>@</c> or <c>\</c>.
+    /// </summary>
+    /// <remarks>clang counts columns in bytes, so a tab before the node counts as one column.</remarks>
+    /// <param name="node">The comment node.</param>
+    /// <returns>The column, or 0 when clang reports none (such as for a comment written in a macro).</returns>
+    private static int GetCommentColumn(JsonElement node) =>
+        node.TryGetProperty("range", out var range) && range.ValueKind == JsonValueKind.Object &&
+        range.TryGetProperty("begin", out var begin) && begin.ValueKind == JsonValueKind.Object &&
+        begin.TryGetProperty("col", out var col) && col.TryGetInt32(out var column) && column > 0
+            ? column - 1
+            : 0;
+
+    /// <summary>
+    ///     Rebuilds the source text of a comment node as written, so a line of a Markdown code block keeps the text clang
+    ///     read as markup: a text node as its text, an inline command as <c>\name args</c>, and an HTML tag as
+    ///     <c>&lt;name attr="value"&gt;</c>, <c>&lt;name/&gt;</c>, or <c>&lt;/name&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     clang keeps no source text or marker for a command, and in code a backslash is the common one (the escape
+    ///     <c>'\t'</c> reaches here as the command <c>t</c>), so <c>@c x</c> is rebuilt as <c>\c x</c>, as in a code
+    ///     span (see <see cref="AppendInlineCommand"/>); the escapes clang reads (such as <c>\\</c> and <c>\%</c>) are
+    ///     rebuilt as the character they escape. Other nodes give the text of their children. Pure.
+    /// </remarks>
+    /// <param name="node">The comment node.</param>
+    /// <returns>The rebuilt text; empty for a node without text.</returns>
+    private static string RebuildCommentNodeText(JsonElement node)
+    {
+        switch (GetKind(node))
+        {
+            case "TextComment":
+                return node.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String
+                    ? text.GetString() ?? string.Empty
+                    : string.Empty;
+
+            case "InlineCommandComment":
+                var args = node.TryGetProperty("args", out var argsElement) && argsElement.ValueKind == JsonValueKind.Array
+                    ? string.Join(" ", argsElement.EnumerateArray().Select(a => a.GetString() ?? string.Empty))
+                    : string.Empty;
+                return args.Length > 0 ? $"\\{GetName(node)} {args}" : $"\\{GetName(node)}";
+
+            case "HTMLStartTagComment":
+                var tag = new StringBuilder().Append('<').Append(GetName(node));
+                foreach (var (name, value) in EnumerateHtmlAttributes(node).Where(a => a.Name != null))
+                {
+                    tag.Append(' ').Append(name);
+                    if (value != null)
+                    {
+                        tag.Append("=\"").Append(value).Append('"');
+                    }
+                }
+
+                return tag.Append(GetBoolProperty(node, "selfClosing") ? "/>" : ">").ToString();
+
+            case "HTMLEndTagComment":
+                return $"</{GetName(node)}>";
+
+            default:
+                if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+                {
+                    return string.Empty;
+                }
+
+                return string.Concat(inner.EnumerateArray().Select(RebuildCommentNodeText));
+        }
+    }
+
+    /// <summary>
+    ///     Measures the source column the prose of a comment starts at: the smallest column of the first character of
+    ///     its prose lines, which an indented code block and a fence are measured from.
+    /// </summary>
+    /// <remarks>
+    ///     Columns are counted in the source, as clang reports them (see <see cref="CommentLine.Indent"/>), so the
+    ///     comment decoration and the <c>/**</c> opener count as the whitespace Doxygen replaces them with, and an
+    ///     undecorated line lines up with the text after the opener. The prose lines are the lines of the top-level
+    ///     paragraphs outside fences that are not blank or slash separators, the commands (at their <c>@</c> or
+    ///     <c>\</c>), and the continuation lines of commands' paragraphs.
+    /// </remarks>
+    /// <param name="inner">The children of the <c>FullComment</c> node.</param>
+    /// <returns>The prose column; 0 when the comment has no prose lines.</returns>
+    private static int GetProseIndent(JsonElement inner)
+    {
+        var indent = int.MaxValue;
+        MarkdownCodeBlock? fence = null;
+        foreach (var child in inner.EnumerateArray())
+        {
+            if (GetKind(child) != "ParagraphComment")
+            {
+                // A command ends any fence; the lines after its first continue its text
+                fence = null;
+                indent = Math.Min(indent, GetCommentColumn(child));
+                if (FindParagraph(child) is { } commandParagraph)
+                {
+                    foreach (var line in GetCommentLines(commandParagraph).Skip(1)
+                                 .Where(l => !string.IsNullOrWhiteSpace(l.Text) && !IsSlashSeparatorText(l.Text)))
+                    {
+                        indent = Math.Min(indent, line.Indent);
+                    }
+                }
+
+                continue;
+            }
+
+            foreach (var line in GetCommentLines(child))
+            {
+                // Fenced lines are code; the fence lines themselves are prose-level lines
+                if (fence != null)
+                {
+                    fence = IsClosingFence(line, fence, int.MaxValue / 2) ? null : fence;
+                    continue;
+                }
+
+                if (TryOpenFence(line, int.MaxValue / 2, out var opened))
+                {
+                    fence = opened;
+                }
+
+                if (!string.IsNullOrWhiteSpace(line.Text) && !IsSlashSeparatorText(line.Text))
+                {
+                    indent = Math.Min(indent, line.Indent);
+                }
+            }
+        }
+
+        return indent == int.MaxValue ? 0 : indent;
+    }
+
+    /// <summary>
+    ///     Returns the first <c>ParagraphComment</c> child of a command node, which holds the command's text.
+    /// </summary>
+    /// <param name="node">The command node.</param>
+    /// <returns>The paragraph, or <see langword="null"/> when the node has none.</returns>
+    private static JsonElement? FindParagraph(JsonElement node)
+    {
+        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (var child in inner.EnumerateArray())
+        {
+            if (GetKind(child) == "ParagraphComment")
+            {
+                return child;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Returns whether a comment is a block comment opened with three or more stars (<c>/*** text */</c>, or a
+    ///     <c>/*****</c> banner), which Doxygen treats as a plain comment though clang reads it as a doc comment.
+    /// </summary>
+    /// <remarks>
+    ///     clang gives the text after <c>/**</c>, so the comment's first text starts with the extra stars, followed by
+    ///     whitespace or nothing; <c>///*emphasis*</c> and <c>/** *emphasis* */</c> are doc comments.
+    /// </remarks>
+    /// <param name="fullComment">The <c>FullComment</c> node.</param>
+    /// <returns><see langword="true"/> for a star banner comment.</returns>
+    private static bool IsStarBannerComment(JsonElement fullComment) =>
+        FindFirstText(fullComment) is { } text && IsRunBeforeWhitespace(text, '*');
+
+    /// <summary>
+    ///     Returns whether the text of a line is a separator of slashes (<c>////</c>, a <c>//////</c> banner line, or
+    ///     <c>//// text</c>), which Doxygen treats as a plain comment though clang reads it as a doc comment.
+    /// </summary>
+    /// <remarks>
+    ///     clang gives the text after <c>///</c>, so the line's text starts with the extra slashes, followed by whitespace
+    ///     or nothing; a slash in doc text (<c>/// /usr/path</c>) follows whitespace.
+    /// </remarks>
+    /// <param name="text">The text of the line's first node.</param>
+    /// <returns><see langword="true"/> for a separator line.</returns>
+    private static bool IsSlashSeparatorText(string text) => IsRunBeforeWhitespace(text, '/');
+
+    /// <summary>Returns whether a text starts with a run of a character that ends the text or is followed by whitespace.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="c">The character.</param>
+    /// <returns><see langword="true"/> when the text starts with the run.</returns>
+    private static bool IsRunBeforeWhitespace(string text, char c)
+    {
+        var run = 0;
+        while (run < text.Length && text[run] == c)
+        {
+            run++;
+        }
+
+        return run > 0 && (run == text.Length || char.IsWhiteSpace(text[run]));
+    }
+
+    /// <summary>Returns the text of the first <c>TextComment</c> in a comment subtree, depth first.</summary>
+    /// <param name="node">The comment node.</param>
+    /// <returns>The text, or <see langword="null"/> when the subtree has no text node.</returns>
+    private static string? FindFirstText(JsonElement node)
+    {
+        if (GetKind(node) == "TextComment")
+        {
+            return node.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
+        }
+
+        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (var child in inner.EnumerateArray())
+        {
+            if (FindFirstText(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Reads a Markdown opening code fence: three or more backticks or tildes, indented at most
+    ///     <see cref="MaxFenceIndentColumns"/> columns past the prose, and an optional info string whose first word names
+    ///     the language (<c>cpp</c>, <c>{.cpp}</c>, or <c>.cpp</c>).
+    /// </summary>
+    /// <remarks>An info string of a backtick fence cannot hold a backtick, so <c>```x```</c> is an inline code span.</remarks>
+    /// <param name="line">The source line.</param>
+    /// <param name="proseIndent">The prose column (see <see cref="GetProseIndent"/>).</param>
+    /// <param name="block">The new code block, with the fence's column and the sanitized language (default <c>cpp</c>).</param>
+    /// <returns><see langword="true"/> when the line opens a fence.</returns>
+    private static bool TryOpenFence(CommentLine line, int proseIndent, [NotNullWhen(true)] out MarkdownCodeBlock? block)
+    {
+        block = null;
+        var indent = line.Indent;
+        var content = line.Text.TrimStart(' ', '\t');
+        var match = CodeFenceRegex().Match(content);
+        if (!match.Success || indent > proseIndent + MaxFenceIndentColumns)
+        {
+            return false;
+        }
+
+        var info = content[match.Length..].Trim();
+        if (match.Value[0] == '`' && info.Contains('`', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var language = FenceInfoRegex().Match(info);
+        block = new MarkdownCodeBlock(match.Value, indent, SanitizeCodeLanguage(language.Success ? language.Groups[1].Value : null));
+        return true;
+    }
+
+    /// <summary>
+    ///     Returns whether a line closes an open fence: a run of the fence's character at least as long as the opening
+    ///     one, indented at most <see cref="MaxFenceIndentColumns"/> columns past the prose, and nothing else.
+    /// </summary>
+    /// <param name="line">The source line.</param>
+    /// <param name="fence">The open fence.</param>
+    /// <param name="proseIndent">The prose column (see <see cref="GetProseIndent"/>).</param>
+    /// <returns><see langword="true"/> when the line closes the fence.</returns>
+    private static bool IsClosingFence(CommentLine line, MarkdownCodeBlock fence, int proseIndent)
+    {
+        var content = line.Text.TrimStart(' ', '\t');
+        var match = CodeFenceRegex().Match(content);
+        return match.Success && fence.Marker is { } marker &&
+               line.Indent <= proseIndent + MaxFenceIndentColumns &&
+               match.Value[0] == marker[0] && match.Value.Length >= marker.Length &&
+               content[match.Length..].Trim().Length == 0;
+    }
+
+    /// <summary>Matches the language word at the start of a fence info string: <c>cpp</c>, <c>{.cpp}</c>, or <c>.cpp</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^\{?\s*\.?([^\s{}]+)")]
+    private static partial Regex FenceInfoRegex();
+
+    /// <summary>
+    ///     Returns a code language that is safe to write after a Markdown fence: letters, digits, and <c>+#-_</c> only,
+    ///     else <see cref="DefaultCodeLanguage"/>.
+    /// </summary>
+    /// <param name="language">The language as written; <see langword="null"/> or empty when none is.</param>
+    /// <returns>The language, or <c>cpp</c>.</returns>
+    private static string SanitizeCodeLanguage(string? language) =>
+        !string.IsNullOrEmpty(language) && language.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '+' or '#' or '-')
+            ? language
+            : DefaultCodeLanguage;
+
+    /// <summary>Measures the leading whitespace of a text in columns, one column per space or tab.</summary>
+    /// <remarks>
+    ///     A tab counts as one column, as clang counts the columns before the text (see <see cref="GetCommentColumn"/>),
+    ///     so a line's indentation is in one unit whether its tabs come before the comment text or inside it.
+    /// </remarks>
+    /// <param name="text">The text.</param>
+    /// <returns>The indentation in columns; the whole length for a whitespace-only text.</returns>
+    private static int GetIndentColumns(string text)
+    {
+        var width = 0;
+        while (width < text.Length && text[width] is ' ' or '\t')
+        {
+            width++;
+        }
+
+        return width;
+    }
+
+    /// <summary>
+    ///     Removes up to a number of columns of leading whitespace from a text, one column per space or tab (see
+    ///     <see cref="GetIndentColumns"/>).
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="columns">The columns to remove.</param>
+    /// <returns>The text without that indentation; a text indented less loses all of its indentation.</returns>
+    private static string RemoveIndentColumns(string text, int columns) =>
+        text[Math.Min(Math.Max(columns, 0), GetIndentColumns(text))..];
+
+    /// <summary>
+    ///     A Markdown code block being collected from a comment: a fenced block (with its opening fence) or an indented
+    ///     block, its lines as written, and its language.
+    /// </summary>
+    /// <param name="marker">The opening fence run (<c>```</c>, <c>~~~~</c>), or <see langword="null"/> for an indented block.</param>
+    /// <param name="indent">The source column each code line's indentation is removed up to.</param>
+    /// <param name="language">The sanitized language.</param>
+    private sealed class MarkdownCodeBlock(string? marker, int indent, string language)
+    {
+        /// <summary>Gets the opening fence run, or <see langword="null"/> for an indented block.</summary>
+        public string? Marker { get; } = marker;
+
+        /// <summary>Gets the source column each code line's indentation is removed up to.</summary>
+        public int Indent { get; } = indent;
+
+        /// <summary>Gets the code lines collected so far, without trailing whitespace.</summary>
+        public List<string> Lines { get; } = [];
+
+        /// <summary>Adds a blank line (the blank line between two paragraphs), unless the block is empty or ends with one.</summary>
+        public void AddBlankLine()
+        {
+            if (Lines.Count > 0 && Lines[^1].Length > 0)
+            {
+                Lines.Add(string.Empty);
+            }
+        }
+
+        /// <summary>Freezes the block into a code example, without leading and trailing blank lines.</summary>
+        /// <returns>The code example; its code is empty when the block has no lines.</returns>
+        public CppCodeExample ToExample()
+        {
+            var start = Lines.FindIndex(line => line.Length > 0);
+            var end = Lines.FindLastIndex(line => line.Length > 0);
+            var code = start < 0 ? string.Empty : string.Join("\n", Lines.Skip(start).Take(end - start + 1));
+            return new CppCodeExample(code, language);
+        }
     }
 
     /// <summary>
@@ -6397,13 +6978,16 @@ internal sealed partial class ClangAstParser
         /// </summary>
         public bool PreserveLists { get; init; }
 
-        /// <summary>Gets the collected text, or <see langword="null"/> when it is empty.</summary>
+        /// <summary>
+        ///     Gets the collected text, with the Doxygen conventions rewritten (see <see cref="RewriteDoxygenProse"/>) and
+        ///     heading syntax escaped (see <see cref="EscapeHeadingSyntax"/>), or <see langword="null"/> when it is empty.
+        /// </summary>
         public string? Text
         {
             get
             {
                 var text = PreserveLists ? _text.ToString().Trim() : NormalizeSingleLine(_text.ToString());
-                return text.Length == 0 ? null : EscapeHeadingSyntax(text);
+                return text.Length == 0 ? null : EscapeHeadingSyntax(RewriteDoxygenProse(text));
             }
         }
 
@@ -6478,7 +7062,7 @@ internal sealed partial class ClangAstParser
         /// <summary>Gets or sets the returns text, or <see langword="null"/> when none has been found.</summary>
         public DocText? Returns { get; set; }
 
-        /// <summary>Gets the code examples of the <c>@code</c> blocks, in source order.</summary>
+        /// <summary>Gets the code examples of the <c>@code</c> blocks and Markdown code blocks, in source order.</summary>
         public List<CppCodeExample> Examples { get; } = [];
 
         /// <summary>Gets the <c>@param</c> entries.</summary>
@@ -6510,6 +7094,54 @@ internal sealed partial class ClangAstParser
 
         /// <summary>Gets or sets a value indicating whether the next node directly follows a formula.</summary>
         public bool ContinueAfterFormula { get; set; }
+
+        /// <summary>
+        ///     Gets the source column the prose of the comment starts at (see <see cref="GetProseIndent"/>), which
+        ///     Markdown code fences and indented code blocks are measured from.
+        /// </summary>
+        public int ProseIndent { get; init; }
+
+        /// <summary>Gets or sets the Markdown fenced code block still open, or <see langword="null"/> outside one.</summary>
+        public MarkdownCodeBlock? OpenFence { get; set; }
+
+        /// <summary>
+        ///     Gets or sets the Markdown indented code block the last paragraph started or continued, or
+        ///     <see langword="null"/> when the last paragraph was not one.
+        /// </summary>
+        public MarkdownCodeBlock? OpenIndentedBlock { get; set; }
+
+        /// <summary>
+        ///     Gets or sets a value indicating whether the last paragraph holds a Markdown list item, or continues one, so
+        ///     an indented paragraph after it continues the list rather than being code.
+        /// </summary>
+        public bool LastParagraphHadListItem { get; set; }
+
+        /// <summary>Adds the open fenced code block, if any, as a code example and closes it.</summary>
+        public void CloseFence()
+        {
+            if (OpenFence != null)
+            {
+                Examples.Add(OpenFence.ToExample());
+                OpenFence = null;
+            }
+        }
+
+        /// <summary>Adds the open indented code block, if any, as a code example and closes it.</summary>
+        public void CloseIndentedBlock()
+        {
+            if (OpenIndentedBlock != null)
+            {
+                Examples.Add(OpenIndentedBlock.ToExample());
+                OpenIndentedBlock = null;
+            }
+        }
+
+        /// <summary>Closes any open Markdown code block, adding it as a code example.</summary>
+        public void CloseMarkdownCode()
+        {
+            CloseFence();
+            CloseIndentedBlock();
+        }
 
         /// <summary>
         ///     Starts the text a formula that follows no text begins: the summary when none has been found,
@@ -6608,9 +7240,7 @@ internal sealed partial class ClangAstParser
             case "details":
             case "remarks":
             case "remark":
-                target = new DocText { PreserveLists = true };
-                target.Append(CollectTextPiece(child, preserveLists: true));
-                state.Details.Add(target);
+                target = HandleDetailsCommand(child, state);
                 break;
 
             case "return":
@@ -6655,6 +7285,38 @@ internal sealed partial class ClangAstParser
         }
 
         state.Current = target;
+    }
+
+    /// <summary>
+    ///     Applies a <c>@details</c>, <c>@remarks</c>, or <c>@remark</c> command: its text is a details paragraph with
+    ///     Markdown lists kept, and a Markdown code fence in it adds a code example, splitting the text around it into
+    ///     details paragraphs (see <see cref="AppendParagraphLines"/>).
+    /// </summary>
+    /// <remarks>A fence that is still open at the end of the command's paragraph continues into the paragraphs after it.</remarks>
+    /// <param name="child">The block command node.</param>
+    /// <param name="state">The accumulator to update.</param>
+    /// <returns>The last details paragraph, which a following formula continues, or <see langword="null"/> after a code block.</returns>
+    private static DocText? HandleDetailsCommand(JsonElement child, FullCommentState state)
+    {
+        var paragraph = FindParagraph(child);
+        var lines = paragraph is { } found ? GetCommentLines(found) : [];
+        if (paragraph is not { } commandParagraph || !lines.Exists(line => TryOpenFence(line, state.ProseIndent, out _)))
+        {
+            var target = new DocText { PreserveLists = true };
+            target.Append(CollectTextPiece(child, preserveLists: true));
+            state.Details.Add(target);
+            return target;
+        }
+
+        // Each run of prose around a fence is a details paragraph of its own
+        AppendParagraphLines(lines, state, (start, end) =>
+        {
+            var text = new DocText { PreserveLists = true };
+            text.Append(CollectTextPiece(commandParagraph, preserveLists: true, start, end));
+            state.Details.Add(text);
+            state.Current = text;
+        });
+        return state.Current;
     }
 
     /// <summary>
@@ -6898,12 +7560,13 @@ internal sealed partial class ClangAstParser
     ///     is not ends the list and starts a new paragraph. Other text is still joined with single spaces.
     /// </param>
     /// <param name="skipChildren">The number of leading children of <paramref name="node"/> to leave out.</param>
+    /// <param name="endChildren">The index after the last child of <paramref name="node"/> to collect; by default all of them.</param>
     /// <returns>The collected text, empty when the subtree holds only whitespace.</returns>
-    private static CollectedText CollectTextPiece(JsonElement node, bool preserveLists, int skipChildren = 0)
+    private static CollectedText CollectTextPiece(JsonElement node, bool preserveLists, int skipChildren = 0, int endChildren = int.MaxValue)
     {
         var builder = new StringBuilder();
         var state = new CommentTextState(builder) { PreserveLists = preserveLists };
-        CollectTextNodes(node, state, skipChildren);
+        CollectTextNodes(node, state, skipChildren, endChildren);
         state.EscapeUnterminatedCodeSpan();
         state.CloseUnterminatedTags();
 
@@ -7106,7 +7769,8 @@ internal sealed partial class ClangAstParser
     ///     <c>@b</c> renders bold, <c>@em</c>/<c>@e</c>/<c>@a</c> italic, and <c>@c</c>/<c>@p</c> a code span; other
     ///     commands use clang's <c>renderKind</c>. <c>@ref target</c> renders the target as a code span, and
     ///     <c>@ref target "label"</c> as <c>label (`target`)</c>, taking the quoted label from the next text node.
-    ///     Trailing sentence punctuation stays outside the markup (see <see cref="SplitTrailingPunctuation"/>).
+    ///     Trailing sentence punctuation stays outside the markup (see <see cref="SplitTrailingPunctuation"/>). Inside a
+    ///     code span a command is code, written <c>\name args</c> (see <see cref="RebuildCommentNodeText"/>).
     /// </remarks>
     /// <param name="node">The inline command node.</param>
     /// <param name="next">The node after it, or <see langword="null"/>.</param>
@@ -7129,10 +7793,11 @@ internal sealed partial class ClangAstParser
         var builder = state.Builder;
         state.LastWasText = false;
 
-        // Inside a code span the command is code, written as it is
+        // Inside a code span the command is code, written as it is; clang keeps no marker, and in code a backslash
+        // is the common one ('\n' reaches here as the command n), as in a Markdown code block (see RebuildCommentNodeText)
         if (state.InCode)
         {
-            builder.Append('@').Append(name);
+            builder.Append('\\').Append(name);
             builder.Append(word.Length > 0 ? " " + word : string.Empty);
             return null;
         }
@@ -7325,18 +7990,29 @@ internal sealed partial class ClangAstParser
         url.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    ///     Returns the value of an attribute of an HTML start tag node, accepting both shapes clang prints
-    ///     <c>attrs</c> in: an array of <c>{ "name": ..., "value": ... }</c> objects, or of
-    ///     <c>[["name", n], ["value", v]]</c> pairs.
+    ///     Returns the value of an attribute of an HTML start tag node (see <see cref="EnumerateHtmlAttributes"/>).
     /// </summary>
     /// <param name="tag">The <c>HTMLStartTagComment</c> node.</param>
     /// <param name="attribute">The attribute name, matched ignoring case.</param>
     /// <returns>The trimmed attribute value, or <see langword="null"/> when absent.</returns>
-    private static string? GetHtmlAttribute(JsonElement tag, string attribute)
+    private static string? GetHtmlAttribute(JsonElement tag, string attribute) =>
+        EnumerateHtmlAttributes(tag)
+            .Where(a => string.Equals(a.Name, attribute, StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.Value?.Trim())
+            .FirstOrDefault();
+
+    /// <summary>
+    ///     Enumerates the attributes of an HTML start tag node in source order, accepting both shapes clang prints
+    ///     <c>attrs</c> in: an array of <c>{ "name": ..., "value": ... }</c> objects, or of
+    ///     <c>[["name", n], ["value", v]]</c> pairs.
+    /// </summary>
+    /// <param name="tag">The <c>HTMLStartTagComment</c> node.</param>
+    /// <returns>The name and value of each attribute; the value is <see langword="null"/> when absent.</returns>
+    private static IEnumerable<(string? Name, string? Value)> EnumerateHtmlAttributes(JsonElement tag)
     {
         if (!tag.TryGetProperty("attrs", out var attrs) || attrs.ValueKind != JsonValueKind.Array)
         {
-            return null;
+            yield break;
         }
 
         foreach (var attr in attrs.EnumerateArray())
@@ -7369,23 +8045,23 @@ internal sealed partial class ClangAstParser
                 }
             }
 
-            if (string.Equals(name, attribute, StringComparison.OrdinalIgnoreCase))
-            {
-                return value?.Trim();
-            }
+            yield return (name, value);
         }
-
-        return null;
     }
 
     /// <summary>
     ///     Depth-first recursion that appends every <c>TextComment</c> text value to
     ///     <paramref name="state"/>, converting inline commands and HTML tags and descending into all other child nodes.
     /// </summary>
+    /// <remarks>
+    ///     A source line whose text is a separator of slashes (see <see cref="IsSlashSeparatorText"/>) is left out
+    ///     with the nodes clang split from it on that line, because Doxygen treats it as a plain comment.
+    /// </remarks>
     /// <param name="node">The current JSON node to inspect.</param>
     /// <param name="state">The rendering state to append to.</param>
     /// <param name="skipChildren">The number of leading children of <paramref name="node"/> to leave out.</param>
-    private static void CollectTextNodes(JsonElement node, CommentTextState state, int skipChildren = 0)
+    /// <param name="endChildren">The index after the last child of <paramref name="node"/> to collect; by default all of them.</param>
+    private static void CollectTextNodes(JsonElement node, CommentTextState state, int skipChildren = 0, int endChildren = int.MaxValue)
     {
         if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
         {
@@ -7393,8 +8069,9 @@ internal sealed partial class ClangAstParser
         }
 
         var builder = state.Builder;
-        var count = inner.GetArrayLength();
+        var count = Math.Min(inner.GetArrayLength(), endChildren);
         string? replacedText = null;
+        var inSeparatorLine = false;
         for (var i = skipChildren; i < count; i++)
         {
             var child = inner[i];
@@ -7403,6 +8080,19 @@ internal sealed partial class ClangAstParser
             // The rest of a text node whose start an inline command consumed replaces that node's text
             var textOverride = replacedText;
             replacedText = null;
+
+            // A separator line of slashes is left out, with the nodes clang split from it on the same line
+            if (i == skipChildren || StartsNewSourceLine(child))
+            {
+                inSeparatorLine = kind == "TextComment" && child.TryGetProperty("text", out var lineText) &&
+                    lineText.ValueKind == JsonValueKind.String && IsSlashSeparatorText(lineText.GetString() ?? string.Empty);
+            }
+
+            if (inSeparatorLine)
+            {
+                continue;
+            }
+
             switch (kind)
             {
                 case "TextComment":
@@ -7468,7 +8158,9 @@ internal sealed partial class ClangAstParser
     ///     (<c>std::vector&lt;int&gt;</c> is <c>' std::vector'</c>, <c>'&lt;int'</c>, <c>'&gt;'</c>). Only a node on a
     ///     new source line (see <see cref="StartsNewSourceLine"/>) begins a line: it may be a list item, and it is
     ///     separated from the text before it by a space when neither side has whitespace. A node on the same line is
-    ///     joined to the text before it as written.
+    ///     joined to the text before it as written. A node that is exactly <c>%</c> is the escaped percent <c>\%</c> (or
+    ///     <c>@%</c>), whose escape clang consumed; outside code it is written <c>\%</c>, so the removal of the Doxygen
+    ///     percent prefix (see <see cref="RewriteDoxygenProse"/>) keeps it and Markdown shows <c>%</c>.
     /// </remarks>
     /// <param name="child">The <c>TextComment</c> node.</param>
     /// <param name="text">The text to append: the node's text, or the rest of it after a consumed <c>@ref</c> label.</param>
@@ -7502,7 +8194,16 @@ internal sealed partial class ClangAstParser
                 builder.Append(' ');
             }
 
-            AppendCommentText(text, state);
+            // clang gives an escaped percent (\% or @%) as a text node of its own; it stays escaped, so it is kept
+            // when the Doxygen percent prefix is removed (see RewriteDoxygenProse)
+            if (text == "%" && !state.InCode)
+            {
+                builder.Append("\\%");
+            }
+            else
+            {
+                AppendCommentText(text, state);
+            }
         }
 
         state.LastWasText = true;
@@ -7648,45 +8349,223 @@ internal sealed partial class ClangAstParser
     private static partial Regex EntityReferenceRegex();
 
     /// <summary>
-    ///     Removes the backslash escapes that <see cref="EscapeProseText"/> adds: a backslash before <c>&lt;</c>,
-    ///     <c>&gt;</c>, or <c>&amp;</c>.
+    ///     Removes the backslash escapes that <see cref="EscapeProseText"/>, <see cref="RewriteDoxygenProse"/>, and the
+    ///     escaped percent of a comment add: a backslash before <c>&lt;</c>, <c>&gt;</c>, <c>&amp;</c>, <c>[</c>, or
+    ///     <c>%</c>.
     /// </summary>
     /// <remarks>
     ///     Doc text is escaped when it is collected; a part of it that is later shown as code (the exception type of a
-    ///     <c>@throws</c> on clang 18, a see-also name) is unescaped first, so it is not escaped twice. Other backslashes
-    ///     are Markdown the author wrote and stay. Pure.
+    ///     <c>@throws</c> on clang 18, a see-also name such as <c>operator[](int)</c>) is unescaped first, so it is not
+    ///     escaped twice. Other backslashes are Markdown the author wrote and stay. Pure.
     /// </remarks>
     /// <param name="text">The escaped text.</param>
     /// <returns>The text without the escapes.</returns>
     internal static string UnescapeMarkdown(string text) =>
         text.Contains('\\', StringComparison.Ordinal) ? ProseEscapeRegex().Replace(text, "$1") : text;
 
-    /// <summary>Matches a backslash escape that <see cref="EscapeProseText"/> adds, capturing the escaped character.</summary>
+    /// <summary>Matches a backslash escape that doc-text collection adds, capturing the escaped character.</summary>
     /// <returns>The compiled regular expression.</returns>
-    [GeneratedRegex(@"\\([<>&])")]
+    [GeneratedRegex(@"\\([<>&\[%])")]
     private static partial Regex ProseEscapeRegex();
 
     /// <summary>
-    ///     Escapes the Markdown heading syntax in doc-comment prose so a comment cannot add a heading to the page: a
-    ///     <c>#</c> that starts a line (after at most three spaces) and a raw HTML heading tag (<c>&lt;h1&gt;</c> to
-    ///     <c>&lt;h6&gt;</c>, also an end tag) get a backslash, but never inside a code span or a fenced code block.
+    ///     Rewrites the Doxygen conventions of doc-comment prose that Markdown would show wrongly: C++ text in the form
+    ///     of a Markdown link, links to the pages of a Doxygen site, and the Doxygen <c>%</c> prefix.
     /// </summary>
     /// <remarks>
-    ///     A heading in a comment would add a heading the page outline and anchors do not expect, so two declarations
-    ///     whose comments hold the same heading would get colliding anchors. Code spans are tracked by their backtick
-    ///     runs across the lines of a paragraph (a blank line ends one), and a fenced block runs from a line that starts
-    ///     with three or more backticks or tildes to the next such line of the same character and at least that length.
-    ///     A <c>&lt;</c> that is already escaped is left alone, so the step is idempotent. Pure. This local helper
-    ///     follows the rule of <c>MarkdownEscaper.EscapeHeadingSyntax</c>, which ApiMark.Core gains in the .NET
-    ///     pull request this branch is not yet rebased onto.
+    ///     <para>
+    ///         Outside code spans and fenced code blocks (tracked as in <see cref="EscapeHeadingSyntax"/>):
+    ///     </para>
+    ///     <list type="bullet">
+    ///       <item>
+    ///         A Markdown inline link <c>[text](target)</c> whose text is empty, or whose <c>[</c> directly follows a
+    ///         letter, digit, <c>_</c>, <c>]</c>, <c>)</c>, or an escaped <c>\&gt;</c> (a raw one ends an HTML tag), is
+    ///         C++ (<c>operator[](3)</c>, <c>[](3)</c>, <c>handlers[i](x)</c>, <c>std::array&lt;int, 3&gt;[0](x)</c>):
+    ///         its <c>[</c> is escaped, so it is shown as written rather than as a link to <c>3</c>. An escaped <c>\[</c>
+    ///         and an image <c>![alt](src)</c> are left alone.
+    ///       </item>
+    ///       <item>
+    ///         Any other inline link whose target has no URI scheme and whose path (before <c>#</c> or <c>?</c>) ends in
+    ///         <c>.html</c> or <c>.htm</c> points at a page of a Doxygen site (<c>[the guide](group__Foo.html)</c>, or an
+    ///         <c>&lt;a href&gt;</c> tag, already converted to a Markdown link), which the generated documentation does
+    ///         not have: it is replaced by its text. Other links are kept as written, their targets untouched.
+    ///       </item>
+    ///       <item>
+    ///         A <c>%</c> that starts the text or follows a character other than a letter, digit, <c>_</c>, <c>%</c>,
+    ///         <c>\</c>, or a URL delimiter (<c>/</c>, <c>?</c>, <c>=</c>, <c>&amp;</c>, <c>#</c>), and that is directly
+    ///         followed by a word (an identifier, <c>::</c> allowed), is Doxygen's prefix that suppresses an automatic
+    ///         link (<c>%Matrix</c>), and is removed, unless the word is a printf or strftime conversion (one letter, or
+    ///         a length modifier and a conversion: <c>%d</c>, <c>%lu</c>, <c>%Y</c>). <c>50%</c> and an escaped <c>\%</c>
+    ///         are kept.
+    ///       </item>
+    ///     </list>
+    ///     <para>Pure and idempotent: the rewritten text has nothing left to rewrite.</para>
     /// </remarks>
     /// <param name="markdown">The collected Markdown of a doc-comment text.</param>
-    /// <returns>The Markdown with heading syntax outside code escaped.</returns>
-    internal static string EscapeHeadingSyntax(string markdown)
+    /// <returns>The Markdown with those conventions rewritten.</returns>
+    internal static string RewriteDoxygenProse(string markdown) =>
+        markdown.AsSpan().IndexOfAny('[', '%') < 0 ? markdown : TransformProseLines(markdown, AppendRewritingDoxygenProse);
+
+    /// <summary>
+    ///     Appends a line of prose with the Doxygen conventions outside code spans rewritten (see
+    ///     <see cref="RewriteDoxygenProse"/>).
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <param name="codeTicks">The backtick run length of the code span open at the start of the line, or 0.</param>
+    /// <param name="builder">The builder to append to.</param>
+    /// <returns>The backtick run length of the code span open at the end of the line, or 0.</returns>
+    private static int AppendRewritingDoxygenProse(string line, int codeTicks, StringBuilder builder)
     {
-#pragma warning disable S1135 // The TODO marks the planned switch to the shared Core helper
-        // TODO: Switch to MarkdownEscaper.EscapeHeadingSyntax after rebasing onto the .NET PR that adds it to ApiMark.Core.
-#pragma warning restore S1135
+        var i = 0;
+        while (i < line.Length)
+        {
+            var c = line[i];
+            if (c == '`')
+            {
+                i += AppendBacktickRun(line, i, ref codeTicks, builder);
+                continue;
+            }
+
+            if (codeTicks == 0 && c == '[' && !IsBackslashEscaped(line, i) && (i == 0 || line[i - 1] != '!') &&
+                MarkdownInlineLinkRegex().Match(line, i) is { Success: true } link)
+            {
+                // An escaped > closes a template argument list (std::array<int, 3>[0](x)); a raw one closes an HTML tag
+                var linkText = link.Groups["text"].Value;
+                var afterCpp = i > 0 && (char.IsLetterOrDigit(line[i - 1]) || line[i - 1] is '_' or ']' or ')' ||
+                                         (line[i - 1] == '>' && IsBackslashEscaped(line, i - 1)));
+                if (linkText.Length == 0 || afterCpp)
+                {
+                    // C++ text such as operator[](3) or v[i](x): the escaped bracket shows it as written
+                    builder.Append("\\[");
+                    i++;
+                    continue;
+                }
+
+                if (IsRelativeDoxygenPage(link.Groups["target"].Value))
+                {
+                    // A page of a Doxygen site is not part of this documentation: the link becomes its text, read again
+                    line = string.Concat(line.AsSpan(0, i), linkText, line.AsSpan(i + link.Length));
+                    continue;
+                }
+
+                // Any other link is kept as written, its target untouched
+                builder.Append(line, i, link.Length);
+                i += link.Length;
+                continue;
+            }
+
+            // The Doxygen prefix that suppresses an automatic link is not shown
+            if (codeTicks == 0 && c == '%' && IsDoxygenPercentPrefix(line, i))
+            {
+                i++;
+                continue;
+            }
+
+            builder.Append(c);
+            i++;
+        }
+
+        return codeTicks;
+    }
+
+    /// <summary>Returns whether the character at an index is escaped by an odd number of backslashes before it.</summary>
+    /// <param name="line">The line.</param>
+    /// <param name="index">The index of the character.</param>
+    /// <returns><see langword="true"/> when the character is escaped.</returns>
+    private static bool IsBackslashEscaped(string line, int index)
+    {
+        var backslashes = 0;
+        while (index - backslashes > 0 && line[index - backslashes - 1] == '\\')
+        {
+            backslashes++;
+        }
+
+        return backslashes % 2 == 1;
+    }
+
+    /// <summary>
+    ///     Returns whether a link target points at a page of a Doxygen site: no URI scheme (and not <c>//host</c>), and
+    ///     a path, before <c>#</c> or <c>?</c>, that ends in <c>.html</c> or <c>.htm</c>, ignoring case.
+    /// </summary>
+    /// <param name="target">The link target as written, possibly in angle brackets.</param>
+    /// <returns><see langword="true"/> for a relative Doxygen page.</returns>
+    private static bool IsRelativeDoxygenPage(string target)
+    {
+        var url = target.Length >= 2 && target[0] == '<' && target[^1] == '>' ? target[1..^1] : target;
+        if (url.StartsWith("//", StringComparison.Ordinal) || UriSchemeRegex().IsMatch(url))
+        {
+            return false;
+        }
+
+        var end = url.IndexOfAny(['#', '?']);
+        var path = end < 0 ? url : url[..end];
+        return path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+               path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    ///     Returns whether the <c>%</c> at an index is the Doxygen prefix that suppresses an automatic link (see
+    ///     <see cref="RewriteDoxygenProse"/>).
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <param name="index">The index of the <c>%</c>.</param>
+    /// <returns><see langword="true"/> when the <c>%</c> is the prefix of a word that is not a conversion.</returns>
+    private static bool IsDoxygenPercentPrefix(string line, int index)
+    {
+        // After a word character it is part of a value (50%); after a backslash escaped; in a URL an encoded byte
+        if (index > 0 && (char.IsLetterOrDigit(line[index - 1]) || line[index - 1] is '_' or '%' or '\\' or '/' or '?' or '=' or '&' or '#'))
+        {
+            return false;
+        }
+
+        var word = PercentWordRegex().Match(line, index + 1);
+        return word.Success && word.Length > 1 && !PrintfConversionRegex().IsMatch(word.Value);
+    }
+
+    /// <summary>
+    ///     Matches a Markdown inline link at the start position: <c>[text](target)</c> or <c>[text](target "title")</c>,
+    ///     the target as <c>&lt;...&gt;</c> or without whitespace and with balanced parentheses.
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"\G\[(?<text>(?:\\.|[^\[\]\\])*)\]\((?<target><[^<>\n]*>|(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))*)(?:\s+(?:""[^""]*""|'[^']*'))?\s*\)")]
+    private static partial Regex MarkdownInlineLinkRegex();
+
+    /// <summary>Matches a URI scheme at the start of a link target, such as <c>https:</c> or <c>mailto:</c>.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:")]
+    private static partial Regex UriSchemeRegex();
+
+    /// <summary>Matches the word after a <c>%</c> at the start position: an identifier, with <c>::</c> scopes.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"\G[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*")]
+    private static partial Regex PercentWordRegex();
+
+    /// <summary>
+    ///     Matches a printf conversion written as a word: an optional length modifier and a conversion, such as
+    ///     <c>lu</c>, <c>zu</c>, or <c>I64d</c> (one-letter words, such as strftime's <c>Y</c>, are checked separately).
+    /// </summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"^(?:hh|h|ll|l|j|z|t|L|q|I32|I64|I)?[diouxXeEfFgGaAcCsSpn]$")]
+    private static partial Regex PrintfConversionRegex();
+
+    /// <summary>
+    ///     Rewrites the prose lines of collected Markdown with a line writer, leaving fenced code blocks as written and
+    ///     tracking the code spans that run across lines.
+    /// </summary>
+    /// <remarks>
+    ///     A fenced block runs from a line that starts (after at most three spaces) with three or more backticks or
+    ///     tildes to the next such line of the same character and at least that length. Code spans are tracked by their
+    ///     backtick runs across the lines of a paragraph; a blank line ends the paragraph and any span left open in it.
+    ///     Pure.
+    /// </remarks>
+    /// <param name="markdown">The Markdown.</param>
+    /// <param name="writeProseLine">
+    ///     Appends one prose line to the builder, given the backtick run length of the code span open at its start (or
+    ///     0), and returns the one open at its end (or 0).
+    /// </param>
+    /// <returns>The rewritten Markdown.</returns>
+    private static string TransformProseLines(string markdown, Func<string, int, StringBuilder, int> writeProseLine)
+    {
         var lines = markdown.Split('\n');
         var builder = new StringBuilder(markdown.Length + 8);
         string? fence = null;
@@ -7702,7 +8581,7 @@ internal sealed partial class ClangAstParser
             // A fence line opens or closes a fenced block, which is code and written as it is
             var content = line.TrimStart(' ');
             var indent = line.Length - content.Length;
-            if (indent <= 3 && CodeFenceRegex().Match(content) is { Success: true } match &&
+            if (indent <= MaxFenceIndentColumns && CodeFenceRegex().Match(content) is { Success: true } match &&
                 (fence == null || (match.Value[0] == fence[0] && match.Value.Length >= fence.Length)))
             {
                 fence = fence == null ? match.Value : null;
@@ -7719,11 +8598,70 @@ internal sealed partial class ClangAstParser
 
             // A blank line ends the paragraph, and any code span left open in it
             codeTicks = content.Length == 0 ? 0 : codeTicks;
-            var start = codeTicks == 0 && indent <= 3 && content.StartsWith('#') ? indent : -1;
-            codeTicks = AppendEscapingHeadingTags(line, start, codeTicks, builder);
+            codeTicks = writeProseLine(line, codeTicks, builder);
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Appends the backtick run at an index of a line and updates the open code span: the run opens a span, or closes
+    ///     the open one when it has the same length.
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <param name="index">The index of the first backtick of the run.</param>
+    /// <param name="codeTicks">The backtick run length of the open code span, or 0; updated.</param>
+    /// <param name="builder">The builder to append to.</param>
+    /// <returns>The length of the run.</returns>
+    private static int AppendBacktickRun(string line, int index, ref int codeTicks, StringBuilder builder)
+    {
+        var run = 1;
+        while (index + run < line.Length && line[index + run] == '`')
+        {
+            run++;
+        }
+
+        if (codeTicks == 0)
+        {
+            codeTicks = run;
+        }
+        else if (codeTicks == run)
+        {
+            codeTicks = 0;
+        }
+
+        builder.Append(line, index, run);
+        return run;
+    }
+
+    /// <summary>
+    ///     Escapes the Markdown heading syntax in doc-comment prose so a comment cannot add a heading to the page: a
+    ///     <c>#</c> that starts a line (after at most three spaces) and a raw HTML heading tag (<c>&lt;h1&gt;</c> to
+    ///     <c>&lt;h6&gt;</c>, also an end tag) get a backslash, but never inside a code span or a fenced code block.
+    /// </summary>
+    /// <remarks>
+    ///     A heading in a comment would add a heading the page outline and anchors do not expect, so two declarations
+    ///     whose comments hold the same heading would get colliding anchors. Code spans and fenced blocks are tracked as
+    ///     described in <see cref="TransformProseLines"/>.
+    ///     A <c>&lt;</c> that is already escaped is left alone, so the step is idempotent. Pure. This local helper
+    ///     follows the rule of <c>MarkdownEscaper.EscapeHeadingSyntax</c>, which ApiMark.Core gains in the .NET
+    ///     pull request this branch is not yet rebased onto.
+    /// </remarks>
+    /// <param name="markdown">The collected Markdown of a doc-comment text.</param>
+    /// <returns>The Markdown with heading syntax outside code escaped.</returns>
+    internal static string EscapeHeadingSyntax(string markdown)
+    {
+#pragma warning disable S1135 // The TODO marks the planned switch to the shared Core helper
+        // TODO: Switch to MarkdownEscaper.EscapeHeadingSyntax after rebasing onto the .NET PR that adds it to ApiMark.Core.
+#pragma warning restore S1135
+        return TransformProseLines(markdown, static (line, codeTicks, builder) =>
+        {
+            // A '#' that starts a line outside a code span would start a heading
+            var content = line.TrimStart(' ');
+            var indent = line.Length - content.Length;
+            var start = codeTicks == 0 && indent <= MaxFenceIndentColumns && content.StartsWith('#') ? indent : -1;
+            return AppendEscapingHeadingTags(line, start, codeTicks, builder);
+        });
     }
 
     /// <summary>
@@ -7743,24 +8681,7 @@ internal sealed partial class ClangAstParser
             var c = line[i];
             if (c == '`')
             {
-                // A backtick run opens a code span, or closes the open one when it has the same length
-                var run = 1;
-                while (i + run < line.Length && line[i + run] == '`')
-                {
-                    run++;
-                }
-
-                if (codeTicks == 0)
-                {
-                    codeTicks = run;
-                }
-                else if (codeTicks == run)
-                {
-                    codeTicks = 0;
-                }
-
-                builder.Append(line, i, run);
-                i += run;
+                i += AppendBacktickRun(line, i, ref codeTicks, builder);
                 continue;
             }
 
@@ -7830,8 +8751,8 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="node">The <c>VerbatimBlockComment</c> JSON node.</param>
     /// <param name="language">
-    ///     The sanitized language from a Doxygen <c>@code{.lang}</c> hint (letters, digits, <c>+#-_</c>
-    ///     only), or <c>cpp</c> when there is no valid hint. The hint line is removed from the code.
+    ///     The sanitized language from a Doxygen <c>@code{.lang}</c> hint (see <see cref="SanitizeCodeLanguage"/>),
+    ///     or <c>cpp</c> when there is no valid hint. The hint line is removed from the code.
     /// </param>
     /// <returns>
     ///     The joined code text, trimmed of leading/trailing blank lines; empty when the block contains no lines or
@@ -7839,7 +8760,7 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private static string CollectVerbatimBlockText(JsonElement node, out string language)
     {
-        language = "cpp";
+        language = DefaultCodeLanguage;
         var lines = CollectVerbatimLines(node);
         if (lines.Count == 0)
         {
@@ -7850,12 +8771,7 @@ internal sealed partial class ClangAstParser
         var hint = CodeHintRegex().Match(lines[0]);
         if (hint.Success)
         {
-            var lang = hint.Groups[1].Value;
-            if (lang.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '+' or '#' or '-'))
-            {
-                language = lang;
-            }
-
+            language = SanitizeCodeLanguage(hint.Groups[1].Value);
             lines.RemoveAt(0);
         }
 

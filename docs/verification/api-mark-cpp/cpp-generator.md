@@ -59,7 +59,11 @@ on Windows and a symbolic link elsewhere, and the test is skipped where it canno
 - When `CppGeneratorOptions.WorkingDirectory` is null or empty, relative `ApiHeaderPatterns`
   entries are resolved from the process's current working directory instead.
 - Doxygen `@code`/`@endcode` blocks are rendered as fenced `cpp` code blocks on both
-  gradual-disclosure member pages and single-file output.
+  gradual-disclosure member pages and single-file output, and so are Markdown fenced and indented code blocks.
+- A declaration preceded only by plain comments (a separator banner, a to-do note) shows the missing-comment
+  placeholder in both output formats.
+- C++ text in the form of a Markdown link (`operator[](3)`) is shown as written, a link to a Doxygen `.html` page as its
+  text, and the Doxygen `%` prefix is removed, in both output formats.
 - A list in `@details` text reaches the generated paragraph as a Markdown list (blank line before the
   first item, one item per line) in both output formats.
 - `api.md` lists all namespaces with a declaration count column for AI navigation scope.
@@ -210,6 +214,21 @@ added, on its page and in the single file. Tested by `CppGenerator_Generate_DocT
 
 **Several code blocks in both formats**: Verifies both examples of `copy_values` in order (`cpp`, then `py`). Tested by
 `CppGenerator_Generate_SeveralCodeBlocks_AllShown`.
+
+**Plain comments in both formats**: Verifies that `fixtures::doc_tags::plain_commented`, preceded by a `/////` banner
+around a plain `// Section` line and a plain `// TODO` line, shows `*No description provided.*` and none of the comment
+text on its page and in its single-file section. Regression test (#187). Tested by
+`CppGenerator_Generate_PlainComments_WritePlaceholder`.
+
+**Markdown code blocks in both formats**: Verifies that `markdown_examples` shows its fenced ```` ```cpp ```` block and
+its indented block as two `cpp` code blocks in source order, and the prose `Call it like this:` and `Or include the
+header first:` without fences, on its page and in its single-file section. Regression test (#187). Tested by
+`CppGenerator_Generate_MarkdownCodeBlocks_RenderedAsCodeBlocks`.
+
+**C++ prose and percent prefix in both formats**: Verifies that `prose_literal` shows `Equivalent to operator\[](3).`,
+`Read the guide first. The Matrix class is 50% faster.` (the link to `group__Foo.html` as its text, the `%` prefix
+removed), and the see-also name `` `operator[](int)` ``, on its page and in its single-file section. Regression test
+(#187). Tested by `CppGenerator_Generate_CppProseAndPercentPrefix_RenderedLiterally`.
 
 **Parameter directions in both formats**: Verifies the `Direction` column with `in`, `out`, and `in, out`. Tested by
 `CppGenerator_Generate_ParameterDirections_Shown`.

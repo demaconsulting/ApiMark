@@ -130,6 +130,7 @@ sections:
               - ApiMarkCpp-CppGenerator-RenderParameterDirections
               - ApiMarkCpp-CppGenerator-RenderLinkCommands
               - ApiMarkCpp-CppGenerator-RenderMissingCommentPlaceholder
+              - ApiMarkCpp-CppGenerator-DocumentFromDoxygenCommentsOnly
               - ApiMarkCpp-CppGenerator-RenderDetailsLists
               - ApiMarkCpp-CppGenerator-RenderDetailedDescription
               - ApiMarkCpp-CppGenerator-RenderExceptionDocComments
@@ -158,18 +159,21 @@ sections:
               - CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns
           - id: ApiMarkCpp-CppGenerator-RenderCodeExampleDocComments
             title: >-
-              CppGenerator shall render every @code/@endcode block of a doc comment as a fenced code example, in
-              source order, in both output formats.
+              CppGenerator shall render every @code/@endcode block and every Markdown fenced or indented code block of
+              a doc comment as a fenced code example, in source order, in both output formats.
             justification: |
               Example blocks provide usage guidance without requiring readers to open source files; only the last
-              block of a comment was kept, so earlier examples were lost.
+              block of a comment was kept, so earlier examples were lost, and Markdown code blocks were flattened
+              into one line of prose.
             children:
               - ApiMarkCpp-ClangAstParser-CodeBlockLanguage
+              - ApiMarkCpp-ClangAstParser-ReturnMarkdownCodeBlocks
               - ApiMarkCpp-CppEmitter-WriteDocumentationSections
             tests:
               - CppGenerator_Generate_MethodWithCodeExample_EmitsCodeBlockOnMemberPage
               - CppGenerator_SingleFile_MethodWithCodeExample_EmitsCodeBlock
               - CppGenerator_Generate_SeveralCodeBlocks_AllShown
+              - CppGenerator_Generate_MarkdownCodeBlocks_RenderedAsCodeBlocks
           - id: ApiMarkCpp-CppGenerator-RenderParameterDirections
             title: >-
               CppGenerator shall show the direction written on @param[in], @param[out], and @param[in,out] in a
@@ -197,15 +201,33 @@ sections:
             title: >-
               CppGenerator shall pass Markdown in doc-comment prose through, escaping outside code only the characters
               HTML would misread (A angle \<T\> and a \< b && c \> d) and the heading syntax of prose (a # that starts
-              a line, raw HTML heading tags), while Doxygen markup renders as Markdown, in both output formats.
+              a line, raw HTML heading tags), while Doxygen markup renders as Markdown, shall show C++ bracket text
+              such as operator[](3) as written, show links to Doxygen .html pages as their text, and remove the
+              Doxygen % prefix, in both output formats.
             justification: |
               <T> was swallowed as an HTML tag, so the page did not say what the comment says, and a heading in a
               comment broke anchor uniqueness; Markdown in comments is supported by Doxygen and used by real headers.
+              operator[](3) was rendered as a link, links to the pages of a Doxygen site led nowhere, and %Matrix
+              showed the prefix Doxygen removes.
             children:
               - ApiMarkCpp-ClangAstParser-EscapeDocCommentText
+              - ApiMarkCpp-ClangAstParser-KeepCppProseOutOfLinks
+              - ApiMarkCpp-ClangAstParser-RemoveDoxygenPercentPrefix
               - ApiMarkCpp-CppEmitter-FormatSeeAlsoReferences
             tests:
               - CppGenerator_Generate_DocText_EscapedInBothFormats
+              - CppGenerator_Generate_CppProseAndPercentPrefix_RenderedLiterally
+          - id: ApiMarkCpp-CppGenerator-DocumentFromDoxygenCommentsOnly
+            title: >-
+              CppGenerator shall write the missing-comment placeholder, in both output formats, for a declaration
+              preceded only by plain comments such as copyright banners, to-do notes, and separator lines.
+            justification: |
+              Plain comments next to a declaration are notes for the maintainers of the header, not API
+              documentation; publishing them as the description misled readers (issue #187).
+            children:
+              - ApiMarkCpp-ClangAstParser-ReadDoxygenDocCommentsOnly
+            tests:
+              - CppGenerator_Generate_PlainComments_WritePlaceholder
           - id: ApiMarkCpp-CppGenerator-RenderMissingCommentPlaceholder
             title: CppGenerator shall emit a standard placeholder when a declaration has no doc comment.
             justification: |

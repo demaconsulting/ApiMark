@@ -1,9 +1,7 @@
 // This fixture exercises every DocumentationCoverageChecker declaration kind by pairing
 // a documented overload with an intentionally undocumented one for each construct.
-// Undocumented declarations below deliberately have NO comment immediately preceding
-// them (not even a plain "//" one) because clang's "-fparse-all-comments" mode treats
-// any comment immediately preceding a declaration as its Doxygen doc comment,
-// regardless of whether it uses "///" or "//".
+// Undocumented declarations below deliberately have no doc comment (///, /** */) preceding them;
+// a plain "//" comment is not a doc comment.
 
 #pragma once
 

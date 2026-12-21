@@ -1,7 +1,10 @@
 // Fixture header for the Doxygen block commands and inline markup that the documentation renders in both
 // output formats: every tag of the supported set, plain paragraphs and lists after the brief, a formula,
 // HTML code and link tags, references, a namespace comment on a nested namespace definition, an anonymous
-// union with a comment, and a using-declaration that names a member of a class template base.
+// union with a comment, a using-declaration that names a member of a class template base, a declaration
+// preceded only by plain comments (a separator banner and a TODO note, which are not documentation),
+// Markdown fenced and indented code blocks, and C++ text in the form of a Markdown link, a link to a
+// Doxygen page, and the Doxygen percent prefix.
 
 #pragma once
 
@@ -43,6 +46,29 @@ void plain_before_brief();
 /// @return The ratio of the two values.
 /// @see std::map<int, char>, operator<<, operator()
 double free_ratio(double a, double b);
+
+////////////////////////////////////////////
+// Section: plain helpers
+////////////////////////////////////////////
+// TODO: describe plain_commented
+void plain_commented();
+
+/// @brief Shows Markdown code blocks.
+///
+/// Call it like this:
+/// ```cpp
+/// int total = markdown_examples();
+/// ```
+/// Or include the header first:
+///
+///     #include <fixtures/DocTagFixtures.h>
+int markdown_examples();
+
+/// @brief Equivalent to operator[](3).
+///
+/// Read [the guide](group__Foo.html) first. The %Matrix class is 50% faster.
+/// @sa operator[](int)
+void prose_literal();
 
 /// @brief A widget documented with class-level tags.
 /// @see documented_tags

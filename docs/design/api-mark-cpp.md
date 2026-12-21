@@ -100,9 +100,10 @@ flowchart TD
 
 - *Type*: out-of-process OTS CLI tool.
 - *Role*: consumer.
-- *Contract*: `ClangAstParser` invokes `clang -ast-dump=json -fparse-all-comments
-  -fsyntax-only -x c++` plus configured include paths, defines, and additional
-  compiler arguments.
+- *Contract*: `ClangAstParser` invokes `clang -ast-dump=json -fsyntax-only -x c++`
+  plus configured include paths, defines, and additional compiler arguments; clang
+  attaches Doxygen doc comments only (`-fparse-all-comments` is deliberately not
+  passed, so plain `//` and `/* */` comments are never documentation).
 - *Constraints*: clang must be discoverable through `ClangPath`,
   `APIMARK_CLANG_PATH`, PATH, `xcrun clang`, or Windows LLVM discovery; parse
   failures surface as `InvalidOperationException`.

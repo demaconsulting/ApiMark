@@ -148,6 +148,14 @@ temporary file by `ExtractDeclarations`; disposed by `ReleaseDeclarationDocument
   flags, since clang honors the last `-std=`, or add flags such as `--target=`), and
   finally the header path. The arguments go through `ProcessStartInfo.ArgumentList`,
   so no shell quoting applies.
+  **Design decision**: `-fparse-all-comments` is not passed. Without it clang attaches
+  only Doxygen doc comments (`///`, `//!`, `/** */`, `/*! */`, and the trailing `///<`,
+  `//!<`, `/**<`, `/*!<` forms) and never a plain `//` or `/* */` comment, so copyright
+  banners, to-do notes, NOLINT markers, and commented-out code are not published as
+  documentation, matching Doxygen (clang 18 and 22 alike). A plain comment between a doc
+  comment and its declaration, or inside a declaration, no longer joins or hides the doc
+  comment. clang still reads lines of four or more slashes and blocks opened with three
+  or more stars as doc comments; `ParseFullComment` removes those separators.
 - **CollectStderrErrors** — filters stderr to `error` and `fatal error` lines
   only.
 - **RunClangForJson** — runs clang through `RunProcess`, throws
@@ -330,8 +338,8 @@ to a member function a macro declares together with a hidden helper (for example
   byte-order mark and CRLF line endings are handled.
 - **ParseUseSiteComments** (static) — writes `apimark_comments.h` in the scratch folder
   holding each comment followed by `void __apimark_doc_{i}();`, runs clang on it with
-  `-Xclang -ast-dump=json -fparse-all-comments -fsyntax-only -x c++` (same executable
-  and prefix, no include paths) through `RunClangForJson`, and converts each
+  `-Xclang -ast-dump=json -fsyntax-only -x c++` (same executable
+  and prefix, no include paths; the comments are Doxygen doc comments only) through `RunClangForJson`, and converts each
   placeholder's `FullComment` with `ParseFullComment`, so Doxygen commands are handled
   exactly like any other comment. The header is removed with the scratch folder.
 - **GetUseSiteDoc** — returns the use-site doc of the declaration being walked when
@@ -846,6 +854,49 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   returns `null` when every slot is empty). The first plain `ParagraphComment` is the summary and every later
   one a details paragraph (collected with `preserveLists: true`); a whitespace-only paragraph adds nothing.
   `CppDocComment.Details` joins the details paragraphs with blank lines.
+- **Separator banners (IsStarBannerComment, IsSlashSeparatorText)** — clang reads a block comment opened with
+  three or more stars (`/*** text */`, a `/*****` banner) and a line of four or more slashes (`////`, a
+  `//////` banner line) as doc comments, which Doxygen treats as plain comments. clang gives the text after the
+  opener, so the extra stars or slashes start the text, followed by whitespace or nothing (`IsRunBeforeWhitespace`;
+  `/// /usr/path` and `///*emphasis*` are not separators). A comment whose first `TextComment` (`FindFirstText`) is
+  such a star run gives no documentation; a source line whose first `TextComment` is such a slash run is left out by
+  `CollectTextNodes`, with the nodes clang split from it on that line, so a `/////`-framed `/// Doc` keeps `Doc`.
+- **Markdown code blocks (HandleParagraphComment, AppendParagraphLines, HandleDetailsCommand,
+  FullCommentState.OpenFence / OpenIndentedBlock, MarkdownCodeBlock)** — Doxygen reads Markdown, so a fenced or
+  indented code block in a comment is code. clang splits it into one `TextComment` per source line (and more at
+  `<` and `&`), into top-level paragraphs at blank lines, and reads a Doxygen command in it as a command.
+  `GetCommentLines` splits a paragraph's children into source lines (`CommentLine`: child range, text, and the source
+  column of the text from the `range.begin.col` clang reports, `GetCommentColumn`), each
+  rebuilt as written by `RebuildCommentNodeText` (text as is, an inline command as `\name args`, an HTML tag as
+  `<name attr="value">`, `<name/>`, or `</name>`, attributes from `EnumerateHtmlAttributes`). Indentation is measured
+  in source columns (`CommentLine.Indent`: the text's column plus its leading whitespace, `GetIndentColumns`), so the
+  comment decoration and the `/**` opener count as the whitespace Doxygen replaces them with. A tab counts as one
+  column both before the text and inside it, because clang reports columns in bytes and the parser does not read the
+  source line; expanding only the tabs inside the text would mix units and turn a tab-indented aligned paragraph into
+  code. `RemoveIndentColumns` removes the same unit. `GetProseIndent` measures the prose column: the smallest column
+  of the prose lines of the top-level paragraphs outside fences (not blank, not slash separators), of the commands (at
+  their `@` or `\`), and of the continuation lines of commands' paragraphs. A fence (`TryOpenFence`) is a line of three
+  or more backticks or tildes indented at most three columns past the prose, with an optional info string whose first
+  word (`FenceInfoRegex`: `cpp`, `{.cpp}`, `.cpp`) is the language, sanitized by `SanitizeCodeLanguage` (letters,
+  digits, `+#-_`, else `cpp`; shared with `@code{.lang}`); a backtick fence's info string cannot hold a backtick. Its
+  lines are code (without the indentation up to the fence's column, `CommentLine.RemoveIndent`, and trailing
+  whitespace) up to a closing
+  fence of the same character, at least as long, and nothing else (`IsClosingFence`); a blank line between paragraphs
+  is a blank code line, and the block ends at the next node that is not a paragraph or at the end of the comment
+  (`CloseMarkdownCode`). The prose around a fence in the same paragraph is collected as separate runs
+  (`AppendParagraphText`, through `CollectTextPiece` with a child range), so a fence in the first paragraph ends the
+  summary and the text after it is a details paragraph; `@details`/`@remarks`/`@remark` text with a fence is split the
+  same way (`HandleDetailsCommand`). A top-level paragraph after a blank line (after a paragraph or a command's
+  paragraph) whose every line is indented at least four columns past the prose (`IndentedCodeColumns`) is an
+  indented code block, unless the paragraph before it holds or continues a Markdown list item
+  (`LastParagraphHadListItem`), whose continuation it is; consecutive ones are one block separated by a blank line.
+  Each block becomes a `CppCodeExample` in `Examples` in source order, after `MarkdownCodeBlock.ToExample` trims the
+  leading and trailing blank lines. **Design decision**: the blocks are code examples, like `@code`, rather than prose
+  fenced blocks, because examples are shown as fenced code blocks in both formats and keep their lines; a Doxygen
+  command at the start of a line inside a fence is still a command for clang (a `@param` line ends the block), a
+  documented limitation (use `@code` for such code). clang keeps no marker for an inline command, so it is rebuilt
+  with a backslash, the common marker in code (the escape `'\t'` reaches the parser as the command `t`); a code span
+  writes it the same way.
 - **Formula continuation** — clang ends the paragraph a formula is written in: `\f$...\f$`, `\f(...\f)`,
   `\f[...\f]`, and `\f{env}...\f}` become a `VerbatimBlockComment` named `f$`, `f(`, `f[`, or `f{` (with
   `VerbatimBlockLineComment` children), and the text after it a new top-level `ParagraphComment`.
@@ -860,7 +911,8 @@ the text is preferred and the AST value is only the fallback (header unreadable,
 - **HandleBlockCommandComment** — dispatches on the command name (ignoring case): `brief`/`short` →
   `HandleBriefCommand` (the summary; a plain paragraph taken as the summary before it moves to the front of the
   details, as Doxygen keeps it in the detailed description; a second brief extends the summary);
-  `details`/`remarks`/`remark` → a details paragraph with lists kept; `return`/`returns`/`result` → the returns
+  `details`/`remarks`/`remark` → a details paragraph with lists kept (`HandleDetailsCommand`, which splits it around
+  a Markdown fence); `return`/`returns`/`result` → the returns
   text; `throws`/`throw`/`exception` → `Exceptions` and `retval` → `ReturnValues` through `AddNamedEntry`;
   `see`/`sa` → `SeeAlso`; `par` → `HandleParCommand`; the commands of `SectionLabels` (`note` Note, `warning`
   Warning, `attention` Attention, `pre` Precondition, `post` Postcondition, `invariant` Invariant, `deprecated`
@@ -922,20 +974,38 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   commands, `@ref` labels, `@par` titles, and `\link` text. A Markdown code span is kept, because Doxygen renders it
   as code too: a backtick run opens a span and the next run of the same length closes it, tracked in
   `CommentTextState.CodeFence` across the text nodes clang splits at `<` and `&`; inside it text is written as it
-  is, an HTML tag is written as the tag, and an inline command as `@name args`. The content of an open `<tt>` or
+  is, an HTML tag is written as the tag, and an inline command as `\name args` (as in a Markdown code block). The
+  content of an open `<tt>` or
   `<code>` tag is not escaped either (`InCode`), because the end tag makes it a code span. A span still open at
   the end of the piece is escaped from its backticks on (CommonMark shows the backticks literally).
-  A raw HTML heading tag (`<h1>` to `<h6>`) is written escaped, as text. A part that is later shown as code (the
+  A raw HTML heading tag (`<h1>` to `<h6>`) is written escaped, as text. A `TextComment` that is exactly `%` is the
+  escaped percent `\%` (or `@%`), whose escape clang consumed; outside code it is written `\%`, so
+  `RewriteDoxygenProse` keeps it. A part that is later shown as code (the
   exception type clang 18 gives as the first word of a `@throws` text, a see-also name) is unescaped first
-  (`UnescapeMarkdown`, which removes exactly those escapes, `\<`, `\>`, and `\&`).
+  (`UnescapeMarkdown`, which removes exactly the escapes collection adds, `\<`, `\>`, `\&`, `\[`, and `\%`).
   **Design decision**: Markdown written in a comment (`**bold**`, `[t](u)`, `` `code` ``, lists) passes through as
   written, because real headers rely on Doxygen's Markdown support; only what HTML would misread is escaped, and the
   pipes of table cells are escaped by the table writer.
+- **RewriteDoxygenProse** — applied to every collected text (`DocText.Text`) before `EscapeHeadingSyntax`, outside
+  code spans and fenced blocks (`TransformProseLines`): a Markdown inline link candidate (`MarkdownInlineLinkRegex`)
+  whose text is empty or whose `[` directly follows a letter, digit, `_`, `]`, `)`, or an escaped `\>` (a raw `>`
+  ends an HTML tag) is C++ (`operator[](3)`, `[](3)`, `handlers[i](x)`, `std::array<int, 3>[0](x)`) and gets its `[`
+  escaped (`\[`); any other inline link whose target has no URI scheme
+  (`UriSchemeRegex`, not `//host`) and whose path before `#` or `?` ends in `.html` or `.htm` points at a page of a
+  Doxygen site (also an `<a href>` tag, already converted by `HandleHtmlSpanTag`) and is replaced by its text
+  (`IsRelativeDoxygenPage`); other links, escaped `\[`, and images are kept as written. A `%` at the start or after a
+  character other than a letter, digit, `_`, `%`, `\`, or a URL delimiter (`/`, `?`, `=`, `&`, `#`) and directly
+  followed by an identifier (`::` allowed, `PercentWordRegex`) is Doxygen's prefix that suppresses an automatic link
+  (`%Matrix`) and is removed (`IsDoxygenPercentPrefix`), unless the word is one letter or a printf conversion with a
+  length modifier (`PrintfConversionRegex`: `%lu`, `%zu`, `%I64d`), so `50%`, `%d`, `%Y`, and `\%` stay. Pure and
+  idempotent. **Design decision**: rewriting the collected Markdown, rather than each text node, also covers links
+  that `<a href>` tags became and C++ text split over several nodes.
 - **EscapeHeadingSyntax** — applied to every collected text (`DocText.Text`): a `#` that starts a line (after at
   most three spaces) and the `<` of a raw HTML heading tag (`<h1>` to `<h6>`, start or end, not already escaped)
   get a backslash, so a comment cannot add a heading whose anchor collides with the page's own; never inside a
   code span (tracked across lines, reset by a blank line) or a fenced code block (three or more backticks or
-  tildes). A local helper until the branch is rebased onto the .NET pull request that adds
+  tildes), both tracked by `TransformProseLines` and `AppendBacktickRun`, shared with `RewriteDoxygenProse`. A
+  local helper until the branch is rebased onto the .NET pull request that adds
   `MarkdownEscaper.EscapeHeadingSyntax` to ApiMark.Core (marked with a TODO), following the same rule.
 - **List-preserving mode** (`CollectTextPiece(node, preserveLists: true)`, `CommentTextState.PreserveLists`,
   `InList`, `ListBaseIndent`, `AppendListItem`, `NormalizeListText`) — clang emits one `TextComment` per
@@ -958,8 +1028,8 @@ the text is preferred and the AST value is only the fallback (header unreadable,
 - **CollectVerbatimBlockText / CollectVerbatimLines** — capture `@code` blocks as multi-line examples, each added to
   `CppDocComment.Examples` in source order as a `CppCodeExample`, also an empty block or one with only a language hint
   (the block being present is what counts). clang exposes `@code{.py}` as a first verbatim
-  line `{.py}`; it is removed from the code and its language, sanitized to letters, digits, and `+#-_`, is the
-  example's `Language` (default `cpp`). Emitters pass it to `WriteCodeBlock`.
+  line `{.py}`; it is removed from the code and its language, sanitized to letters, digits, and `+#-_`
+  (`SanitizeCodeLanguage`), is the example's `Language` (default `cpp`). Emitters pass it to `WriteCodeBlock`.
 - **NormalizeSingleLine** — collapses multi-line text to a single paragraph line.
 
 #### Type and location helpers
@@ -1114,7 +1184,11 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   expansion locations for macro expansions and printing a location's `file` and
   `line` only when they differ from the previously printed location's. When owned
   macro-produced declarations have a doc comment above the macro use, clang runs a
-  second time, on a header of those comments only in the scratch folder.
+  second time, on a header of those comments only in the scratch folder. Relies on
+  clang attaching only Doxygen doc comments without `-fparse-all-comments` (plain `//`
+  and `/* */` comments get no `FullComment`), and on the comment node shapes of clang 18
+  and 22: one `TextComment` per source line (more at `<` and `&`), a `line` in `loc` only
+  when the line changes, and a new top-level `ParagraphComment` after a blank line.
 - *Constraints*: must be discoverable at runtime and able to read the scratch folder
   under the system temporary folder, which needs free space of about the size of
   clang's output while `Parse` runs.

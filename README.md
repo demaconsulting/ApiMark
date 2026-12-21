@@ -39,7 +39,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
   written, and stale pages and page lists never read or deleted, through a link inside the
   folder, runs that share a folder with different `--manifest-key` values keep each other's pages, and
   `--keep-stale-pages` turns the removal off
-- 💡 **Example Code Blocks** - `<example><code>` (C#) and `@code`/`@endcode` (Doxygen) blocks rendered in output
+- 💡 **Example Code Blocks** - `<example><code>` (C#), and `@code`/`@endcode` (Doxygen) and Markdown fenced or indented
+  blocks (C++), rendered in output
 - 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, C# 14 extension
   members grouped by receiver, caller-relevant attributes in signatures (`[NotNullWhen(true)]`, `[DllImport]`),
   cross-assembly `<inheritdoc/>` and `<see cref>` links

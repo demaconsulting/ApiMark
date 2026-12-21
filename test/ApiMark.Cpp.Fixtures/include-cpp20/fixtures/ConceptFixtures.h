@@ -1,8 +1,7 @@
 // C++20 concept fixtures. This folder is a separate include root because it is parsed with
 // -std=c++20; the shared include root is parsed with the default C++17 standard, where the
-// concept keyword is an error. UndocumentedConcept deliberately has NO comment immediately
-// preceding it because clang's "-fparse-all-comments" mode treats any such comment as its
-// doc comment.
+// concept keyword is an error. UndocumentedConcept deliberately has no doc comment (///, /** */)
+// preceding it.
 
 #pragma once
 
