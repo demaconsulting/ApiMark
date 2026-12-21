@@ -40,6 +40,18 @@ coupling to the documented assembly.
   `DiagnosticId`/`UrlFormat` arguments (`CustomAttribute.Properties`), decoded without loading the
   attribute's assembly. Mono.Cecil decodes a metadata string constant with lone surrogates
   replaced by `U+FFFD`.
+- **Custom attribute argument decoding** — for the contract attributes shown in signatures, read every
+  argument shape of `CustomAttribute`: `ConstructorArguments`, then the named `Properties` and `Fields`,
+  each a `CustomAttributeArgument` whose value is a primitive, a string, a `TypeReference` (`System.Type`
+  arguments), a `CustomAttributeArgument[]` (arrays), or a nested `CustomAttributeArgument` (boxed `object`
+  arguments). An enum argument is decoded by resolving the enum through the module's assembly resolver; when
+  its assembly is missing, Mono.Cecil raises `AssemblyResolutionException` or leaves
+  `CustomAttribute.IsResolved` false, and the attribute is left out. The attributes of return values
+  (`MethodReturnType.CustomAttributes`) and parameters are read the same way.
+- **P/Invoke metadata** — read `MethodDefinition.IsPInvokeImpl`, `PInvokeInfo` (module name, entry point,
+  character set, calling convention, `SupportsLastError`, `IsNoMangle`, best-fit mapping, and
+  unmappable-character flags), and `IsPreserveSig` to rebuild a `[DllImport]` declaration, which the
+  compiler stores as metadata flags rather than as a custom attribute.
 
 ### Integration Pattern
 

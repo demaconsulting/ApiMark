@@ -32,7 +32,10 @@ C# 14 extension blocks (`DotNetExtensionBlocks`, see *C# 14 extension blocks*
 below) is cached outside the instance, keyed weakly by the module, and holds the
 blocks of each static class, the block of every skeleton member and accessor, and
 the implementation methods of every extension member; it is built once and never
-changed afterwards.
+changed afterwards. The signature-attribute helper (`DotNetSignatureAttributes`, see
+*Signature attributes* below) holds only two immutable sets of attribute full names
+(the contract allow-list and the four null-state attributes the compiler moves from a
+property to its accessors), built once in static initializers and never changed.
 
 The class also defines five `internal const` string values shared by both
 sub-emitters (the first three below plus `GlobalNamespaceFolder` and
@@ -105,7 +108,9 @@ C# declaration signature for a type definition.
   `public interface Name<T>`, or `public class Name : BaseClass, IInterface`.
 - *Algorithm*:
   1. A delegate type (`IsDelegate`) is dispatched to `BuildDelegateSignature` and returns
-     immediately, after the `[Obsolete]` line of an obsolete delegate (step 6).
+     immediately, after the `[Obsolete]` line of an obsolete delegate and its contract attribute lines
+     (step 6); `BuildDelegateSignature` adds the `[return: ...]` lines and the inline parameter attributes
+     of the delegate's `Invoke` method (see *Signature attributes*).
   2. `IsRecordType` is evaluated once. The keyword is `interface`, `enum`, `record struct` or
      `struct` (value types), or `record` or `class`.
   3. *Modifier selection*: for value types other than enums, the modifier prefix is `readonly`
@@ -132,9 +137,10 @@ C# declaration signature for a type definition.
      leaves out every interface that `IsTypeVisibleAtTier` rejects — an internal, private, or private
      protected interface, or one built from such a type, below `All` — as Microsoft Learn does. The
      base class needs no filter: C# requires it to be at least as accessible as the type (CS0060).
-  6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`, preceded by the `[Flags]` line of a
-     flags enum and, before every other line, by the `[Obsolete(...)]` line of an obsolete type
-     (`BuildObsoleteAttributeLine`, see *Obsolete classification*).
+  6. The result is `public {modifiers}{keyword} {name}[ : {bases}]`, preceded by the contract attribute lines
+     of the type (`DotNetSignatureAttributes.BuildAttributeLines`, see *Signature attributes*), before them the
+     `[Flags]` line of a flags enum and, before every other line, the `[Obsolete(...)]` line of an obsolete
+     type (`BuildObsoleteAttributeLine`, see *Obsolete classification*).
 
 **Shared Helper Methods** (internal static): DotNetEmitter exposes shared helper
 methods consumed by DotNetEmitterGradualDisclosure and DotNetEmitterSingleFile.
@@ -376,7 +382,8 @@ These helpers are grouped by concern:
   `UrlFormat` arguments after the positional ones, each value written by `FormatConstantValue` (so a
   message is an escaped C# string literal); a compiler marker never yields a line.
   `BuildTypeSignature` (delegates included) and `BuildMemberSignature` put it before every other line
-  (`[Flags]`, `[SetsRequiredMembers]`), and `BuildMemberSignature` indents every line of a C# 14
+  (`[Flags]`, the contract attribute and `[return: ...]` lines of *Signature attributes*, and
+  `[SetsRequiredMembers]`), and `BuildMemberSignature` indents every line of a C# 14
   extension member's declaration inside its block.
 - *ID and file-name builders* — `GetMemberDisplayName`, `BuildTypeId`, `BuildMemberId`,
   `BuildPropertyId`, `BuildMethodId`, `GetSanitizedMemberFileName`, `BuildMethodDisplayName`,
@@ -801,7 +808,12 @@ type reference to an XML documentation ID string suitable for member-key lookup 
 - `FormatParameter` is the single formatter for parameters (ref kind, `params`, nullability, name,
   default, extension `this`); signatures, delegate signatures, row names, and heading names all
   use it so they cannot drift apart. Headings use the type-only form; rows and signatures use
-  names and defaults. A function pointer type in any position (field, property, parameter, return,
+  names and defaults. Its optional `includeAttributes` (default `false`) writes the parameter's contract
+  attributes inline before it (`[NotNullWhen(true)] out string? value`, see *Signature attributes*); only the
+  signature builders set it (`BuildMethodSignature`, `BuildOperatorSignature`, the indexer's
+  `BuildPropertyDeclaredName`, `BuildDelegateSignature`, and the signature form of
+  `BuildExtensionDeclaration`), so headings, overview rows, and cref labels never show attributes. A
+  function pointer type in any position (field, property, parameter, return,
   conversion target) is rendered by `TypeNameSimplifier` in C# syntax (`delegate* unmanaged[Cdecl]<int, int>`).
 - `GetInheritanceModifiers` derives `virtual`, `override`, `sealed override`, `abstract`, and
   `abstract override` from the IL flags; instance interface members, ordinary static members,
@@ -1003,6 +1015,80 @@ runs the analysis right after reading the assembly so no consumer reads a skelet
 
 Classic `this`-parameter extension methods take none of these paths and are rendered as before.
 
+#### Signature attributes
+
+The helper file `DotNetSignatureAttributes.cs` belongs to this unit. Its static class
+`DotNetSignatureAttributes` decides which attributes are part of a caller's contract and writes them in C#
+syntax; `BuildTypeSignature`, `BuildDelegateSignature`, `BuildMemberSignature`, and `FormatParameter` call it,
+so the gradual-disclosure and single-file emitters show the same attributes without emitter-specific code.
+
+*Show/hide rule* (`IsShown`): an attribute is shown when its type's full name is on the allow-list, whatever
+assembly defines it (so a polyfill is shown too):
+
+- `System.AttributeUsageAttribute` and `System.Runtime.InteropServices.LibraryImportAttribute`;
+- the nullable-analysis attributes of `System.Diagnostics.CodeAnalysis`: `AllowNull`, `DisallowNull`,
+  `MaybeNull`, `NotNull`, `MaybeNullWhen`, `NotNullWhen`, `NotNullIfNotNull`, `DoesNotReturn`,
+  `DoesNotReturnIf`, `MemberNotNull`, and `MemberNotNullWhen`;
+- the caller-information attributes of `System.Runtime.CompilerServices`: `CallerMemberName`,
+  `CallerFilePath`, `CallerLineNumber`, and `CallerArgumentExpression`;
+- `System.Diagnostics.CodeAnalysis.ExperimentalAttribute` and `System.ComponentModel.EditorBrowsableAttribute`.
+
+An attribute is also shown when its type (the open type of a generic attribute) is a `TypeDefinition` of the
+documented module, public at every nesting level (`IsTypeVisibleAtTier` at `Public`), not compiler-generated
+(`IsCompilerGenerated`), and declared outside the `System`, `System.*`, and `Microsoft.CodeAnalysis*`
+namespaces; the namespace guard keeps public polyfills of compiler attributes (`RequiredMemberAttribute`,
+`NullableAttribute`) and embedded attributes hidden. Cecil reads a type of the module itself as its
+definition, so the rule resolves no assembly. Every other attribute is hidden. `[Flags]`, `[Obsolete]`, and
+`[SetsRequiredMembers]` are neither allow-listed nor assembly-defined, so the lines this unit already writes
+for them are never repeated.
+
+*DllImport*: the C# compiler stores `[DllImport]` as P/Invoke metadata, not as an attribute.
+`BuildDllImport` rebuilds it from `MethodDefinition.PInvokeInfo` for a method with `IsPInvokeImpl`: the
+library always, then in fixed order only the settings that differ from the C# defaults - `EntryPoint`
+(when it is not the method name), `CharSet` (`Ansi`, `Unicode`, or `Auto`; not specified is the default),
+`CallingConvention` (when not `Winapi`), `ExactSpelling = true`, `PreserveSig = false` (when
+`IsPreserveSig` is false), `SetLastError = true`, and `BestFitMapping` and `ThrowOnUnmappableChar` (when
+explicitly enabled or disabled). A method that carries `[LibraryImport]` gets no `[DllImport]` line: the
+source generator may implement it as a P/Invoke with `ExactSpelling = true`, which is an implementation
+detail, and the `[LibraryImport]` line states the contract the author wrote.
+
+*Moved property attributes*: C# writes `[MaybeNull]`, `[NotNull]`, `[AllowNull]`, and `[DisallowNull]` on a
+property, but the compiler emits `MaybeNull` and `NotNull` only on the getter's return value and
+`AllowNull` and `DisallowNull` only on the setter's `value` parameter. `FormatMovedPropertyAttributes`
+takes exactly these four from the accessors and shows them on the property, where the source writes them.
+
+*Formatting* (`TryFormatAttribute`): the name is the simplified type name (`TypeNameSimplifier`) without the
+`Attribute` suffix, keeping generic arguments (`NotNullWhen`, `Tagged<int>`). Arguments come in C# order:
+constructor arguments, then named properties, then named fields (`Name = value`). Each argument is written
+by its shape (`FormatArgument`):
+
+| Shape | Output |
+| --- | --- |
+| boxed `object` argument | the value it holds, formatted by its own type |
+| `null` | `null` |
+| `System.Type` | `typeof(List<int>)`; an open generic type as `typeof(Dictionary<,>)` |
+| array | `new int[] { 1, 2 }`; empty as `new int[0]` |
+| enum value with a member | `EditorBrowsableState.Never` (`EnumLiteral`) |
+| `[Flags]` enum value without a member | `AttributeTargets.Method \| AttributeTargets.Property` |
+| enum value that no member or combination names | `(ShapeKind)7` |
+| other primitive or string | `FormatConstantValue` (escaped strings and chars, `true`/`false`, `5L`, `1.5f`) |
+
+A flags value is covered by members largest value first, each only when all its bits are still uncovered,
+and the taken members are listed in ascending value order; a value the members cannot cover exactly is
+written as a cast.
+
+*Placement*: per declaration the lines are `[Obsolete(...)]`, `[Flags]` (enums), the rebuilt
+`[DllImport(...)]`, the shown attributes in metadata (source) order one per line, the moved property
+attributes, the `[return: ...]` lines (methods, operators, and a delegate's `Invoke`), `[SetsRequiredMembers]`
+(constructors), and then the declaration. Parameter attributes are written inline as `[A, B] ` before the
+`this`, `scoped`, ref, and `params` keywords (`FormatParameter` with `includeAttributes`). An extension member's
+attribute lines are indented with it inside its block. Attributes appear only in signature blocks: headings,
+overview rows, cref labels, and the extension receiver display call `FormatParameter` without
+`includeAttributes`.
+
+*Out of scope*: other accessor-level attributes (such as `[return: ...]` on a getter or attributes on
+`add`/`remove`) and `[field: ...]` targets are not shown, to keep the output compact.
+
 ### Error Handling
 
 `DotNetEmitter.Emit` throws `ArgumentNullException` when any of `factory`, `config`, or
@@ -1034,6 +1120,11 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
   marker type, a marker type without exactly one `<Extension>$` method, a skeleton whose marker name
   matches no marker, and an implementation that matches no skeleton are all left as they are, so the
   affected members are documented as before.
+- An attribute whose arguments cannot be decoded is left out of the signature
+  (`DotNetSignatureAttributes.TryFormatAttribute`): decoding an enum argument needs the enum's
+  assembly, and when it is missing Mono.Cecil either raises `AssemblyResolutionException`, which is caught,
+  or leaves `CustomAttribute.IsResolved` false. A shown attribute with wrong or missing arguments would
+  misstate the contract.
 
 ### Dependencies
 
@@ -1052,7 +1143,9 @@ Signature rendering is deliberately tolerant of incomplete metadata and never th
 - **Mono.Cecil** — DotNetEmitter uses Mono.Cecil types (`TypeDefinition`, `MethodDefinition`,
   `PropertyDefinition`, `FieldDefinition`, `EventDefinition`, `TypeReference`, `RequiredModifierType`)
   directly in the signatures and bodies of its static helper methods (signature builders,
-  XML-doc ID builders, nullable annotation helpers, and member classification helpers). See
+  XML-doc ID builders, nullable annotation helpers, and member classification helpers), and
+  `CustomAttribute` (constructor arguments and named properties and fields), `CustomAttributeArgument`,
+  `MethodReturnType`, and `PInvokeInfo` in `DotNetSignatureAttributes`. See
   the OTS Mono.Cecil integration design (`docs/design/ots/mono-cecil.md`).
 
 ### Callers

@@ -310,6 +310,31 @@ Additional details rendered in signatures:
   them without it (`IVariant<TIn, TOut>`).
 - An enum shows its underlying type unless it is `int` (`public enum Color : byte`), and a flags enum is preceded by a
   `[Flags]` line.
+- Attributes that are part of the calling contract are shown as in C# source; every other attribute is hidden to keep
+  signatures compact. Shown are:
+  - the nullable-analysis attributes `AllowNull`, `DisallowNull`, `MaybeNull`, `NotNull`, `MaybeNullWhen`,
+    `NotNullWhen`, `NotNullIfNotNull`, `DoesNotReturn`, `DoesNotReturnIf`, `MemberNotNull`, and `MemberNotNullWhen`
+    (`bool TryGet(string key, [NotNullWhen(true)] out string? value)`, `[return: NotNullIfNotNull("path")]`, and
+    `[MaybeNull]` on a property);
+  - the caller-information attributes `CallerMemberName`, `CallerFilePath`, `CallerLineNumber`, and
+    `CallerArgumentExpression` (`[CallerMemberName] string member = ""`);
+  - `[DllImport(...)]`, rebuilt from the compiled P/Invoke metadata with the library and only the settings that differ
+    from the C# defaults (`[DllImport("user32.dll", SetLastError = true)]`), and `[LibraryImport(...)]`;
+  - `[Experimental(...)]`, `[EditorBrowsable(EditorBrowsableState.Never)]`, and `[AttributeUsage(...)]` on attribute
+    classes;
+  - every public attribute class that the documented assembly defines itself, with its arguments.
+
+  A type or member attribute stands on its own line before the declaration, after the `[Obsolete]` and `[Flags]` lines
+  and before `[SetsRequiredMembers]`; return-value attributes stand on `[return: ...]` lines; parameter attributes are
+  written inline before the parameter. Arguments are C# literals: positional arguments first, then named ones, with enum
+  members (`EditorBrowsableState.Never`), flag combinations (`AttributeTargets.Method | AttributeTargets.Property`),
+  `typeof(List<int>)` and `typeof(Dictionary<,>)`, and arrays (`new int[] { 1, 2 }`). Attributes appear in signatures
+  only, never in headings, overview rows, or cross-reference labels. Hidden are the attributes the compiler generates
+  (such as `Nullable`, `CompilerGenerated`, and `IsReadOnly`, which the C# syntax of the signature already shows),
+  tooling attributes (such as `DebuggerStepThrough`, `ExcludeFromCodeCoverage`, and `SuppressMessage`), and attribute
+  classes that the documented assembly does not make public. Attributes written on accessors (other than the null-state
+  attributes of a property, which the compiler moves there) and `[field: ...]` attributes are not shown. An attribute
+  whose enum argument needs an assembly that cannot be found is left out; supply that assembly with `--reference-paths`.
 - `readonly` members of a struct that is not itself `readonly`: `public readonly int Get()`,
   `public int Value { readonly get; set; }`, `public readonly int Length { get; }`, and
   `public readonly event EventHandler? Changed`. The accessors of an auto-implemented property are implicitly
@@ -454,8 +479,8 @@ Types (including nested types) and members annotated with `[Obsolete]` are exclu
 then starts with its `[Obsolete]` attribute as written in source, so the page says that it is obsolete, what to use
 instead, and whether using it is an error: `[Obsolete]`, `[Obsolete("Use Next.")]`, `[Obsolete("Gone.", true)]`, or
 `[Obsolete("Use Next.", DiagnosticId = "AM0001", UrlFormat = "https://example.com/{0}")]`, with the message escaped
-as a C# string literal. Inside a C# 14 extension block the attribute is indented with the member. Other attributes are
-not shown.
+as a C# string literal. Inside a C# 14 extension block the attribute is indented with the member. Other attributes
+follow the rules under *Signature Details*; the `[Obsolete]` line always comes first.
 
 The compiler also marks every constructor of a type with `required` members `[Obsolete]` (with the fixed message
 "Constructors of types with required members are not supported in this version of your compiler.") so that older
