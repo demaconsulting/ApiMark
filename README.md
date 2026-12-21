@@ -41,7 +41,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
   `--keep-stale-pages` turns the removal off
 - 💡 **Example Code Blocks** - `<example><code>` (C#) and `@code`/`@endcode` (Doxygen) blocks rendered in output
 - 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, C# 14 extension
-  members grouped by receiver, cross-assembly `<inheritdoc/>` and `<see cref>` links
+  members grouped by receiver, caller-relevant attributes in signatures (`[NotNullWhen(true)]`, `[DllImport]`),
+  cross-assembly `<inheritdoc/>` and `<see cref>` links
 - 📝 **Documentation Coverage Enforcement** - opt-in `--enforce-docs` warns or fails the build on undocumented API
   surface (.NET, C++, VHDL)
 - ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments, including test classes and methods

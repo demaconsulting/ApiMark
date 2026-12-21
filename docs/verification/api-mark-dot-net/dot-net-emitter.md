@@ -12,7 +12,10 @@ internal production components are mocked beyond the in-memory factory. The C# 1
 extension-block support (`DotNetExtensionBlocks` and the extension helpers) is tested in
 `DotNetEmitterExtensionBlockTests` against the `ExtensionBlockShapes` fixture, which is compiled
 with C# 14 for the .NET targets only; its documentation-ID tests compare with the compiler's own
-XML documentation file, and its exact-output tests also cover both sub-emitters.
+XML documentation file, and its exact-output tests also cover both sub-emitters. The signature attributes
+(`DotNetSignatureAttributes`) are tested in `DotNetEmitterSignatureAttributeTests` against the
+`AttributeShapes` fixture (C# 14, .NET targets only), by exact signatures of both sub-emitters and by direct
+calls of the signature builders.
 
 ### Test Environment
 
@@ -918,6 +921,61 @@ with the member (`    [Obsolete("Use Twice.")]`). Without obsolete APIs no signa
 struct, which carry the compiler's markers in metadata. Act by calling `BuildMemberSignature` and
 `BuildTypeSignature`. Expected: `public RequiredHolder()` and `public ref struct ListedSpanHolder`. Tested by
 `DotNetEmitter_BuildSignatures_CompilerObsoleteMarkers_NotRendered`.
+
+**Contract attributes are shown**: Arrange the `AttributeShapes` fixture emitted at `All` in both formats.
+Expected exact signatures for every allow-listed attribute: `[AttributeUsage(...)]` on an attribute class,
+`[EditorBrowsable(EditorBrowsableState.Never)]` on a type, enum member, event, and C# 14 extension member,
+`[Experimental("AMX0001", UrlFormat = "https://example.com/{0}")]`, each nullable-analysis attribute on its
+member, parameter, or return value (`[MaybeNull]`, `[AllowNull]`, and `[DisallowNull]` on properties, where the
+compiler stores them on the accessors), each caller-information attribute, `[LibraryImport(...)]`, and the public
+attributes of the fixture assembly, including a generic one (`[Tagged<int>]`). Tested by
+`DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations` and
+`DotNetEmitterSingleFile_Emit_SignatureAttributes_SignaturesMatchGradual`.
+
+**Attribute arguments are C# literals**: Expected: an escaped string and char (`"A \"quoted\" \\ name"`,
+`'\''`), `5L`, `true`/`false`, `null`, `ShapeKind.Circle`, the flags combination
+`ShapeOptions.Filled | ShapeOptions.Shadowed`, `(ShapeKind)7` for a value without a member and
+`(ShapeKind)(-1)` for a negative one, `typeof(List<int>)`, `typeof(Dictionary<,>)`, and `typeof(List<int>[])`,
+typed arrays (`new int[] { 3, 4 }`,
+`new string[] { "x", "y" }`), boxed `object` arguments written as their value, and positional arguments before
+named properties and fields. Tested by
+`DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations`.
+
+**DllImport is rebuilt from P/Invoke metadata**: Expected: `[DllImport("user32.dll")]` for a declaration with only the
+library; for one with non-default settings, `[DllImport("kernel32.dll", ...)]` with `EntryPoint = "GetTickCount64"`,
+`CharSet = CharSet.Unicode`, `CallingConvention = CallingConvention.Cdecl`, and `SetLastError = true` in that order and
+no default setting; `ExactSpelling = true, PreserveSig = false` and
+`BestFitMapping = false, ThrowOnUnmappableChar = true` for declarations setting those; and only the
+`[LibraryImport(...)]` line for a source-generated P/Invoke. Tested by
+`DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations` and
+`DotNetEmitterSingleFile_Emit_SignatureAttributes_SignaturesMatchGradual`.
+
+**Non-contract attributes are hidden**: Arrange a method with only an internal attribute of the assembly,
+`[DebuggerStepThrough]`, `[ExcludeFromCodeCoverage]`, and `[SuppressMessage]`. Expected: its signature is the
+bare declaration, and no signature of the fixture namespace shows a compiler-generated attribute (`Nullable`,
+`NullableContext`, `CompilerGenerated`, `Extension`, `ExtensionMarker`, `IsReadOnly`, `ParamArray`,
+`RefSafetyRules`), a tooling attribute, or any attribute name with its `Attribute` suffix. Tested by
+`DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_HiddenAttributesNotShown`.
+
+**Attribute placement and order**: Expected: type and member attributes on their own lines before the
+declaration, after `[Obsolete(...)]` and `[Flags]`; `[return: ...]` lines for method and delegate return values;
+parameter attributes inline before the `ref`/`out` keyword and before constructor and indexer parameters
+(`public string? this[[DisallowNull] string key] { get; }`); and, in an extension block, the attribute line
+indented with the member. Tested by
+`DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations`,
+`DotNetEmitter_BuildSignatures_ObsoleteAndFlags_PrecedeOtherAttributes`, and
+`DotNetEmitter_BuildMemberSignature_ConstructorAndIndexerParameters_ShowAttributesInline`.
+
+**Headings and rows omit attributes**: Expected: the overview rows (`TryGet(string key, out string? value)`,
+`Trace(string message, string member = ...)`), the page heading of `TryGet`, and the parameter type list used by
+headings and cref labels contain no attribute. Tested by
+`DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_HeadingsAndRowsOmitAttributes` and
+`DotNetEmitter_BuildMemberSignature_ConstructorAndIndexerParameters_ShowAttributesInline`.
+
+**Single-file output matches**: Expected: the single-file output contains the same attribute signatures as the
+gradual pages for an attribute class, a method attribute, an inline parameter attribute, a return-value attribute,
+a rebuilt DllImport, and an extension member. Tested by
+`DotNetEmitterSingleFile_Emit_SignatureAttributes_SignaturesMatchGradual`.
 
 **Operator anchor tokens**: Expected one readable token per C# operator name (for example `plus`, `negate`,
 `unary-plus`, `checked-plus`, `plus-assign`, `increment-assign`) and all tokens distinct. Tested by

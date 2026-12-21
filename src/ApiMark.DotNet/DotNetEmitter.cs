@@ -173,7 +173,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     private const string IsVolatileModifierName = "System.Runtime.CompilerServices.IsVolatile";
 
     /// <summary>Full name of the attribute that marks an enum as a set of flags.</summary>
-    private const string FlagsAttributeName = "System.FlagsAttribute";
+    internal const string FlagsAttributeName = "System.FlagsAttribute";
 
     /// <summary>The metadata name of a finalizer, which C# declares as <c>~Type()</c>.</summary>
     private const string FinalizerMethodName = "Finalize";
@@ -833,7 +833,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     keywords and nullable annotations) are read from the block's marker type and method, which carry the
     ///     source names; the shared <see cref="FormatParameter"/> and <see cref="BuildGenericConstraints"/> keep
     ///     the spelling identical to every other signature. Used as the block heading (without constraints), in
-    ///     the block's signature block, and around every extension member's signature. Pure and thread-safe.
+    ///     the block's signature block, and around every extension member's signature; the signature forms (with
+    ///     constraints) also show the receiver's contract attributes, the heading form does not. Pure and thread-safe.
     /// </remarks>
     /// <param name="block">The extension block.</param>
     /// <param name="contextNamespace">Used to simplify the receiver and constraint type names.</param>
@@ -844,7 +845,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         var typeParameters = block.MarkerType.HasGenericParameters
             ? $"<{string.Join(", ", block.MarkerType.GenericParameters.Select(p => p.Name))}>"
             : string.Empty;
-        var receiver = FormatParameter(block.Receiver, block.MarkerMethod, contextNamespace, includeName: block.HasNamedReceiver, includeDefault: false);
+        var receiver = FormatParameter(block.Receiver, block.MarkerMethod, contextNamespace, includeName: block.HasNamedReceiver, includeDefault: false, includeAttributes: includeConstraints);
         var constraints = includeConstraints ? BuildGenericConstraints(block.MarkerType.GenericParameters, contextNamespace) : string.Empty;
         return $"extension{typeParameters}({receiver}){constraints}";
     }
@@ -1938,7 +1939,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     The C# compiler injects three methods into every delegate type: <c>Invoke</c>,
     ///     <c>BeginInvoke</c>, and <c>EndInvoke</c>. <c>Invoke</c> carries the exact signature
     ///     the developer wrote in source, so it is used here to reconstruct the canonical
-    ///     <c>public delegate ReturnType Name(params)</c> form.
+    ///     <c>public delegate ReturnType Name(params)</c> form. The attributes of the caller's contract on
+    ///     <c>Invoke</c>'s return value precede it on <c>[return: ...]</c> lines and those of its parameters are
+    ///     written inline (see <see cref="DotNetSignatureAttributes"/>).
     /// </remarks>
     /// <param name="type">The delegate type (must satisfy <see cref="IsDelegate"/>).</param>
     /// <param name="contextNamespace">Used to simplify type names in the signature.</param>
@@ -1959,10 +1962,12 @@ internal sealed class DotNetEmitter : IApiEmitter
         var name = BuildTypeDeclarationName(type);
 
         var parameters = string.Join(", ", invoke.Parameters.Select(p =>
-            FormatParameter(p, invoke, contextNamespace, includeName: true, includeDefault: false)));
+            FormatParameter(p, invoke, contextNamespace, includeName: true, includeDefault: false, includeAttributes: true)));
 
+        // The return-value attributes of a delegate are those of its Invoke method, as in source
+        var returnAttributes = DotNetSignatureAttributes.BuildReturnAttributeLines(invoke.MethodReturnType, contextNamespace);
         var constraints = BuildGenericConstraints(GetOwnGenericParameters(type), contextNamespace);
-        return $"public delegate {GetReturnRefKeyword(invoke.MethodReturnType)}{returnType} {name}({parameters}){constraints}";
+        return $"{returnAttributes}public delegate {GetReturnRefKeyword(invoke.MethodReturnType)}{returnType} {name}({parameters}){constraints}";
     }
 
     /// <summary>Determines whether a type was declared with the C# <c>record</c> or <c>record struct</c> keyword.</summary>
@@ -2362,6 +2367,8 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///         <c>int</c> (<c>enum Color : byte</c>), and a <c>[Flags]</c> enum is preceded by a
     ///         <c>[Flags]</c> line, as in source. An obsolete type, delegates included, is preceded by its
     ///         <c>[Obsolete(...)]</c> line before any other (see <see cref="BuildObsoleteAttributeLine"/>).
+    ///         The attributes of the caller's contract follow on their own lines, after <c>[Flags]</c> and
+    ///         before the declaration (see <see cref="DotNetSignatureAttributes.BuildAttributeLines"/>).
     ///     </para>
     /// </remarks>
     /// <param name="type">The type definition to represent.</param>
@@ -2374,15 +2381,17 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </returns>
     internal static string BuildTypeSignature(TypeDefinition type, string contextNamespace, ApiVisibility visibility = ApiVisibility.All)
     {
-        // An obsolete type (documented only with --include-obsolete) says so on its own line first
+        // An obsolete type (documented only with --include-obsolete) says so on its own line first, and the
+        // contract attributes follow (after [Flags] for an enum)
         var obsolete = BuildObsoleteAttributeLine(type);
+        var attributes = DotNetSignatureAttributes.BuildAttributeLines(type, contextNamespace);
 
         // Delegates are compiled to sealed classes deriving from MulticastDelegate.
         // Detect them before the generic class/struct/enum/interface switch so that
         // the output shows the original source-level delegate syntax.
         if (IsDelegate(type))
         {
-            return obsolete + BuildDelegateSignature(type, contextNamespace);
+            return obsolete + attributes + BuildDelegateSignature(type, contextNamespace);
         }
 
         var isRecord = IsRecordType(type);
@@ -2406,7 +2415,7 @@ internal sealed class DotNetEmitter : IApiEmitter
 
         var constraints = BuildGenericConstraints(GetOwnGenericParameters(type), contextNamespace);
         var flags = type.IsEnum && HasAttribute(type, FlagsAttributeName) ? "[Flags]\n" : string.Empty;
-        return $"{obsolete}{flags}public {classModifier}{keyword} {name}{constraints}";
+        return $"{obsolete}{flags}{attributes}public {classModifier}{keyword} {name}{constraints}";
     }
 
     /// <summary>
@@ -2673,6 +2682,9 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <remarks>
     ///     An obsolete member (documented only with <c>--include-obsolete</c>) is preceded by its
     ///     <c>[Obsolete(...)]</c> line before any other line (see <see cref="BuildObsoleteAttributeLine"/>).
+    ///     The attributes of the caller's contract follow, one per line: the member's own (a rebuilt
+    ///     <c>[DllImport(...)]</c> first), then a method's <c>[return: ...]</c> lines (see
+    ///     <see cref="DotNetSignatureAttributes"/>); a constructor's <c>[SetsRequiredMembers]</c> comes last.
     ///     Every line of a C# 14 extension member's declaration is indented inside its block.
     /// </remarks>
     /// <param name="member">The member to represent.</param>
@@ -2693,7 +2705,9 @@ internal sealed class DotNetEmitter : IApiEmitter
             EventDefinition e => BuildEventSignature(e, contextNamespace),
             _ => member.Name,
         };
-        var signature = BuildObsoleteAttributeLine(member) + declaration;
+        var attributes = DotNetSignatureAttributes.BuildAttributeLines(member, contextNamespace) +
+            (member is MethodDefinition method ? DotNetSignatureAttributes.BuildReturnAttributeLines(method.MethodReturnType, contextNamespace) : string.Empty);
+        var signature = BuildObsoleteAttributeLine(member) + attributes + declaration;
 
         // An extension member is only meaningful inside its block, which supplies the receiver
         if (!TryGetExtensionBlock(member, out var block))
@@ -2726,7 +2740,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </summary>
     /// <remarks>
     ///     Single shared formatter used by every parameter-list builder so that signature blocks,
-    ///     overload headings, and overview rows cannot drift apart.
+    ///     overload headings, and overview rows cannot drift apart. Only the signature builders set
+    ///     <paramref name="includeAttributes"/>, so a parameter's contract attributes
+    ///     (<c>[NotNullWhen(true)] out string? value</c>; see <see cref="DotNetSignatureAttributes"/>) appear in
+    ///     signature blocks and never in headings, overview rows, or cross-reference labels.
     /// </remarks>
     /// <param name="parameter">The parameter to format.</param>
     /// <param name="owner">The method that owns the parameter (supplies the inherited nullable context).</param>
@@ -2734,6 +2751,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <param name="includeName">Whether to append the parameter name.</param>
     /// <param name="includeDefault">Whether to append <c> = value</c> for a default (requires <paramref name="includeName"/>).</param>
     /// <param name="receiverPrefix">Prefix such as <c>"this "</c> for an extension method receiver.</param>
+    /// <param name="includeAttributes">Whether to write the parameter's contract attributes before it, as in source.</param>
     /// <returns>The formatted parameter text.</returns>
     internal static string FormatParameter(
         ParameterDefinition parameter,
@@ -2741,13 +2759,19 @@ internal sealed class DotNetEmitter : IApiEmitter
         string contextNamespace,
         bool includeName,
         bool includeDefault,
-        string receiverPrefix = "")
+        string receiverPrefix = "",
+        bool includeAttributes = false)
     {
         var type = TypeNameSimplifier.Simplify(
             parameter.ParameterType,
             contextNamespace,
             CreateNullability(parameter.CustomAttributes, owner));
-        var text = $"{receiverPrefix}{GetRefKindKeyword(parameter)}{GetParamsKeyword(parameter)}{type}";
+
+        // Attributes precede every parameter modifier in C#: [NotNull] ref string? text
+        var attributes = includeAttributes
+            ? DotNetSignatureAttributes.BuildParameterAttributes(parameter, contextNamespace)
+            : string.Empty;
+        var text = $"{attributes}{receiverPrefix}{GetRefKindKeyword(parameter)}{GetParamsKeyword(parameter)}{type}";
         if (!includeName)
         {
             return text;
@@ -2970,7 +2994,7 @@ internal sealed class DotNetEmitter : IApiEmitter
             : method.Name;
 
         var parameters = string.Join(", ", method.Parameters.Select((p, index) =>
-            FormatParameter(p, method, contextNamespace, includeName: true, includeDefault: true, isExtensionMethod && index == 0 ? "this " : string.Empty)));
+            FormatParameter(p, method, contextNamespace, includeName: true, includeDefault: true, isExtensionMethod && index == 0 ? "this " : string.Empty, includeAttributes: true)));
 
         var accessibility = GetAccessibilityKeyword(method);
         var staticModifier = method.IsStatic && method.Name != ConstructorMethodName ? " static" : string.Empty;
@@ -3297,7 +3321,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// <param name="provider">The metadata element to inspect.</param>
     /// <param name="attributeFullName">The namespace-qualified attribute type name.</param>
     /// <returns><see langword="true"/> when a matching attribute is present.</returns>
-    private static bool HasAttribute(ICustomAttributeProvider provider, string attributeFullName) =>
+    internal static bool HasAttribute(ICustomAttributeProvider provider, string attributeFullName) =>
         provider.HasCustomAttributes &&
         provider.CustomAttributes.Any(a => a.AttributeType.FullName == attributeFullName);
 
@@ -3438,7 +3462,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     /// </remarks>
     /// <param name="type">The type reference to resolve.</param>
     /// <returns>The type definition, or <see langword="null"/> when it cannot be resolved.</returns>
-    private static TypeDefinition? TryResolve(TypeReference type) =>
+    internal static TypeDefinition? TryResolve(TypeReference type) =>
         TryResolveReference(type, () => type.Resolve());
 
     /// <summary>
@@ -3489,12 +3513,15 @@ internal sealed class DotNetEmitter : IApiEmitter
     private static bool IsNullableValueType(TypeReference type) =>
         type is GenericInstanceType { ElementType.FullName: "System.Nullable`1" };
 
-    /// <summary>Renders an enum constant as <c>EnumType.Member</c>, or <c>(EnumType)n</c> when no literal matches.</summary>
+    /// <summary>
+    ///     Renders an enum constant as <c>EnumType.Member</c>, or as a cast <c>(EnumType)n</c> (see
+    ///     <see cref="EnumCast"/>) when no literal matches.
+    /// </summary>
     /// <param name="typeRef">The enum type reference, used for the display name.</param>
     /// <param name="enumType">The resolved enum definition.</param>
     /// <param name="value">The underlying primitive value.</param>
     /// <returns>The rendered enum value text.</returns>
-    private static string EnumLiteral(TypeReference typeRef, TypeDefinition enumType, object value)
+    internal static string EnumLiteral(TypeReference typeRef, TypeDefinition enumType, object value)
     {
         var displayName = StripArity(typeRef.Name);
         var text = Convert.ToString(value, CultureInfo.InvariantCulture);
@@ -3507,8 +3534,20 @@ internal sealed class DotNetEmitter : IApiEmitter
             }
         }
 
-        return $"({displayName}){text}";
+        return EnumCast(displayName, text);
     }
+
+    /// <summary>
+    ///     Writes a cast of a numeric value to an enum type, <c>(EnumType)n</c>, with a negative value in
+    ///     parentheses, <c>(EnumType)(-1)</c>, as C# requires.
+    /// </summary>
+    /// <param name="displayName">The enum type display name.</param>
+    /// <param name="valueText">The numeric value text.</param>
+    /// <returns>The cast text.</returns>
+    internal static string EnumCast(string displayName, string? valueText) =>
+        valueText != null && valueText.StartsWith('-')
+            ? $"({displayName})({valueText})"
+            : $"({displayName}){valueText}";
 
     /// <summary>
     ///     Appends <c> = value</c> to a rendered parameter declaration when the parameter has a default value.
@@ -3613,7 +3652,7 @@ internal sealed class DotNetEmitter : IApiEmitter
         }
 
         var parameters = string.Join(", ", prop.Parameters.Select(p =>
-            FormatParameter(p, accessor, contextNamespace, includeName: true, includeDefault: true)));
+            FormatParameter(p, accessor, contextNamespace, includeName: true, includeDefault: true, includeAttributes: true)));
         return $"{interfacePrefix}this[{parameters}]";
     }
 
@@ -4602,7 +4641,7 @@ internal sealed class DotNetEmitter : IApiEmitter
             contextNamespace,
             CreateNullability(method.MethodReturnType.CustomAttributes, method));
         var parameters = string.Join(", ", method.Parameters.Select(p =>
-            FormatParameter(p, method, contextNamespace, includeName: true, includeDefault: true)));
+            FormatParameter(p, method, contextNamespace, includeName: true, includeDefault: true, includeAttributes: true)));
         var simpleName = GetSimpleMemberName(method);
 
         // An explicit implementation has no accessibility or inheritance modifiers in C#, and names

@@ -655,6 +655,41 @@ sections:
               - DotNetEmitter_BuildSignatures_CompilerObsoleteMarkers_NotRendered
               - DotNetEmitterGradualDisclosure_Emit_ExcludeObsolete_NoObsoleteMarkers
               - DotNetEmitterSingleFile_Emit_IncludeObsolete_SignaturesShowObsoleteAttribute
+          - id: ApiMarkDotNet-DotNetEmitter-RenderContractAttributes
+            title: DotNetEmitter shall show, in the signature of every documented type, delegate, member, parameter, and return value, the attributes that are part of its calling contract - AttributeUsage; DllImport and LibraryImport; the nullable-analysis attributes AllowNull, DisallowNull, MaybeNull, NotNull, MaybeNullWhen, NotNullWhen, NotNullIfNotNull, DoesNotReturn, DoesNotReturnIf, MemberNotNull, and MemberNotNullWhen (on a property also when the compiler stores them on its accessors); the caller-information attributes CallerMemberName, CallerFilePath, CallerLineNumber, and CallerArgumentExpression; Experimental and EditorBrowsable; and every public attribute type defined in the documented assembly.
+            justification: |
+              These attributes change how a caller must call the API or how the compiler analyzes the
+              call: null-state flow, caller information the compiler fills in, the native entry point,
+              preview or hidden status, where an attribute may be applied, and the library's own
+              contract attributes. A reader who sees only the bare declaration calls it wrongly.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_SignatureAttributes_SignaturesMatchGradual
+          - id: ApiMarkDotNet-DotNetEmitter-HideNonContractAttributes
+            title: DotNetEmitter shall show no other attribute in a signature than these contract attributes and the [Flags], [Obsolete], and [SetsRequiredMembers] lines, so compiler-generated attributes (Nullable, NullableContext, CompilerGenerated, IsReadOnly, Extension), tooling attributes (Debugger attributes, ExcludeFromCodeCoverage, SuppressMessage, GeneratedCode), and non-public attribute types of the documented assembly stay hidden.
+            justification: |
+              Output must stay compact for gradual disclosure, and these attributes are either encoded
+              by the C# syntax already shown or irrelevant to callers.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_HiddenAttributesNotShown
+          - id: ApiMarkDotNet-DotNetEmitter-WriteAttributesInCSharpSyntax
+            title: DotNetEmitter shall write each shown attribute in C# syntax - its short name without namespace or the Attribute suffix and with its generic arguments; positional, then named arguments as C# literals (escaped strings and chars, suffixed numbers, true/false, null, Type.Member enum values, Type.A | Type.B flag combinations, a cast for an enum value without a member, typeof(...) including open generic types, typed arrays, and boxed object arguments); and for a DllImport the library and only the settings that differ from the C# defaults.
+            justification: |
+              A reader recognizes source syntax at once and can copy it. DllImport is not stored as an
+              attribute and must be rebuilt compactly.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations
+              - DotNetEmitterSingleFile_Emit_SignatureAttributes_SignaturesMatchGradual
+          - id: ApiMarkDotNet-DotNetEmitter-PlaceSignatureAttributes
+            title: 'DotNetEmitter shall place each attribute of a type or member on its own line before the declaration, after the [Obsolete] and [Flags] lines and before [SetsRequiredMembers], indented with the member inside a C# 14 extension block; return-value attributes on [return: ...] lines after them; and parameter attributes inline before the parameter; and shall show attributes in signatures only, never in headings, overview rows, or cref labels.'
+            justification: |
+              It mirrors C# source placement while keeping navigation text compact and stable.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations
+              - DotNetEmitter_BuildSignatures_ObsoleteAndFlags_PrecedeOtherAttributes
+              - DotNetEmitter_BuildMemberSignature_ConstructorAndIndexerParameters_ShowAttributesInline
+              - DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_HeadingsAndRowsOmitAttributes
+              - DotNetEmitterSingleFile_Emit_SignatureAttributes_SignaturesMatchGradual
           - id: ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
             title: DotNetEmitter shall give every C# operator a distinct readable anchor word (plus, multiply, checked-plus, plus-assign, negate, unary-plus, increment-assign), so the anchors of operators that differ only in their symbol differ.
             justification: |

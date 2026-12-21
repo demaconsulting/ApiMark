@@ -336,6 +336,7 @@ reviews:
       - docs/verification/api-mark-dot-net/dot-net-emitter.md
       - src/ApiMark.DotNet/DotNetEmitter.cs
       - src/ApiMark.DotNet/DotNetExtensionBlocks.cs
+      - src/ApiMark.DotNet/DotNetSignatureAttributes.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterExtensionBlockTests.cs
       - test/ApiMark.DotNet.Tests/EntryPointModuleBuilder.cs
@@ -347,6 +348,7 @@ reviews:
       - test/ApiMark.DotNet.Tests/DotNetEmitterMemberListingTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterDocElementsTests.cs
       - test/ApiMark.DotNet.Tests/DotNetEmitterInheritanceDocsTests.cs
+      - test/ApiMark.DotNet.Tests/DotNetEmitterSignatureAttributeTests.cs
   - id: ApiMark-DotNet-DotNetEmitterGradualDisclosure
     title: Review that ApiMark DotNet DotNetEmitterGradualDisclosure Implementation is Correct
     context:

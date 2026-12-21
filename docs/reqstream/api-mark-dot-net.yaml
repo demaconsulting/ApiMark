@@ -99,6 +99,10 @@ sections:
           - ApiMarkDotNet-DotNetEmitter-RecordSynthesizedMemberSummaries
           - ApiMarkDotNet-DotNetEmitter-RecordSynthesizedParameterDescriptions
           - ApiMarkDotNet-DotNetEmitter-MarkObsoleteDeclarations
+          - ApiMarkDotNet-DotNetEmitter-RenderContractAttributes
+          - ApiMarkDotNet-DotNetEmitter-HideNonContractAttributes
+          - ApiMarkDotNet-DotNetEmitter-WriteAttributesInCSharpSyntax
+          - ApiMarkDotNet-DotNetEmitter-PlaceSignatureAttributes
           - ApiMarkDotNet-DotNetEmitter-OperatorAnchorTokens
           - ApiMarkDotNet-DotNetEmitter-RenderFunctionPointerSignatures
           - ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability

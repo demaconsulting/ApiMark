@@ -47,6 +47,7 @@ words:
   - Bitfield
   - bodyless
   - boxable
+  - Browsable
   - casefold
   - casetwin
   - cctor
@@ -55,6 +56,7 @@ words:
   - consteval
   - Constexpr
   - constinit
+  - Conv
   - cout
   - cppreference
   - Crefs
@@ -151,6 +153,7 @@ words:
   - transacttstring
   - undoable
   - unidirectionality
+  - Unmappable
   - unsymbolized
   - vectorcall
   - venv
