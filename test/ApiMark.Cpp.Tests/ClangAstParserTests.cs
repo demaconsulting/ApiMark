@@ -1339,6 +1339,42 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a block comment opened with three stars is not documentation when its text starts right after
+    ///     the stars (<c>/***text */</c>, <c>/***Banner***/</c>), while a <c>/**</c> comment whose text starts with
+    ///     whitespace and then emphasis (<c>/** *emphasis* */</c>) is.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): the extra star was only recognized when followed by whitespace.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_StarBannerWithoutSpace_NotDocumentation()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /***text */
+            void star_text();
+
+            /***Banner***/
+            void star_tight();
+
+            /** *Emphasis* first. */
+            void emphasis_first();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Null(docs["star_text"]);
+        Assert.Null(docs["star_tight"]);
+        Assert.Equal("*Emphasis* first.", docs["emphasis_first"]?.Summary);
+    }
+
+    /// <summary>
     ///     Validates that a Markdown fenced code block (backticks with a language, or tildes without one) is returned as
     ///     a code example with its lines as written (<c>&lt;</c>, <c>&amp;&amp;</c>, <c>'\t'</c>, and a blank line kept),
     ///     not as prose, that the text before and after it stays in the description (an escape in a code span kept as
@@ -1443,6 +1479,61 @@ public partial class ClangAstParserTests
         Assert.Equal(
             "Include it:\n\n- item one\n\ncontinued item paragraph\n\nSome text that wraps with indentation.",
             doc.Details);
+    }
+
+    /// <summary>
+    ///     Validates that a Markdown indented code block after a blank line in the text of a <c>@details</c> or
+    ///     <c>@remarks</c> command (on the command's line, on the line after it, or after an empty command line) is
+    ///     returned as a code example, while the command's text stays in the details.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): the indented code of command-owned details was flattened into prose.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MarkdownIndentedCodeBlock_InDetailsCommand_ReturnedAsExample()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief Same line.
+            /// @details Details text.
+            ///
+            ///     code_one();
+            ///
+            /// More.
+            void same_line();
+
+            /**
+             * @brief Next line.
+             * @remarks
+             * Intro.
+             *
+             *     code_two();
+             */
+            void next_line();
+
+            /// @brief Empty command.
+            /// @details
+            ///
+            ///     code_three();
+            void empty_command();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+        var sameLine = docs["same_line"]!;
+        var nextLine = docs["next_line"]!;
+        var emptyCommand = docs["empty_command"]!;
+
+        // Assert
+        Assert.Equal([new CppCodeExample("code_one();", "cpp")], sameLine.Examples);
+        Assert.Equal("Details text.\n\nMore.", sameLine.Details);
+        Assert.Equal([new CppCodeExample("code_two();", "cpp")], nextLine.Examples);
+        Assert.Equal("Intro.", nextLine.Details);
+        Assert.Equal([new CppCodeExample("code_three();", "cpp")], emptyCommand.Examples);
     }
 
     /// <summary>
@@ -1624,6 +1715,24 @@ public partial class ClangAstParserTests
         const string mixed = "operator[](3) [t](a.html) %Matrix";
         var once = ClangAstParser.RewriteDoxygenProse(mixed);
         Assert.Equal(once, ClangAstParser.RewriteDoxygenProse(once));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ClangAstParser.RewriteDoxygenProse"/> keeps the <c>%</c> of printf and strftime
+    ///     conversions only (<c>%d</c>, <c>%s</c>, <c>%zu</c>, <c>%Y</c>, <c>%m</c>, <c>%H</c>, <c>%Ey</c>) and removes
+    ///     it before any other word, one letter (<c>%Q</c>, <c>%K</c>) or more.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): every one-letter word kept its prefix, so <c>%Q</c> was shown.</remarks>
+    [Fact]
+    public void ClangAstParser_RewriteDoxygenProse_OneLetterNonConversion_PrefixRemoved()
+    {
+        // Act / Assert: one-letter words that are no conversion lose the prefix
+        Assert.Equal("Q and K", ClangAstParser.RewriteDoxygenProse("%Q and %K"));
+
+        // Act / Assert: printf and strftime conversions keep it
+        Assert.Equal(
+            "%d %s %zu %Y-%m-%d %H %Ey",
+            ClangAstParser.RewriteDoxygenProse("%d %s %zu %Y-%m-%d %H %Ey"));
     }
 
     /// <summary>

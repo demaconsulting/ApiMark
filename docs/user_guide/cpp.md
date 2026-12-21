@@ -418,9 +418,11 @@ Only Doxygen doc comments are documentation, as in Doxygen: `///`, `//!`, `/** *
 declaration, and `///<`, `//!<`, `/**<`, and `/*!<` after a member. Plain `//` and `/* */` comments, such as
 copyright banners, to-do or `NOLINT` notes, and commented-out code, are never documentation, so a declaration with
 only plain comments shows *No description provided.*. Separator lines of four or more slashes (`////`, a `//////`
-banner) and block comments opened with three or more stars (`/***`, a `/*****` banner) are plain comments too, so a
-`/// Doc` line framed by `//////` lines documents with `Doc` alone. A plain comment between a doc comment and its
-declaration is skipped, so the summary of `Copy_Values` is *Copies the values.*:
+banner) and block comments opened with three or more stars (`/***`, `/***text */`, a `/*****` banner) are plain
+comments too, so a
+`/// Doc` line framed by `//////` lines documents with `Doc` alone. Write a space after `/**` or `///` before text
+that starts with a star (`/** *Note* ...`): `///*Note*` reads like `/***` and is ignored. A plain comment between a
+doc comment and its declaration is skipped, so the summary of `Copy_Values` is *Copies the values.*:
 
 ```cpp
 /// Copies the values.
@@ -478,7 +480,8 @@ Three Doxygen conventions are shown as Doxygen shows them, outside code spans an
   `<a href="classFoo.html">Foo</a>`), is shown as its text, because the generated documentation has no such page.
   Links with a scheme (`https://...`) and to other files are kept.
 - The `%` that keeps Doxygen from linking a word (`The %Matrix class`) is removed (`The Matrix class`). A `%` after a
-  letter or digit (`50%`), before a printf or strftime conversion (`%d`, `%lu`, `%Y`), inside a URL, in code
+  letter or digit (`50%`), before a printf or strftime conversion (`%d`, `%lu`, `%zu`, `%Y`, `%m`; other single
+  letters such as `%Q` lose the `%`), inside a URL, in code
   (`` `{:%Y}` ``, `@c %Foo`), and written `\%` is kept.
 
 clang reads `\link` as a block that runs to the end of the comment, so everything after the link (the rest of the

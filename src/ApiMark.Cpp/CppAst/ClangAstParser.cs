@@ -1,4 +1,4 @@
-// cspell:ignore dioux
+// cspell:ignore dioux Mnpr
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -6647,13 +6647,15 @@ internal sealed partial class ClangAstParser
     ///     <c>/*****</c> banner), which Doxygen treats as a plain comment though clang reads it as a doc comment.
     /// </summary>
     /// <remarks>
-    ///     clang gives the text after <c>/**</c>, so the comment's first text starts with the extra stars, followed by
-    ///     whitespace or nothing; <c>///*emphasis*</c> and <c>/** *emphasis* */</c> are doc comments.
+    ///     clang gives the text after <c>/**</c>, so the comment's first text starts with the extra star, whatever
+    ///     follows it (<c>/***text */</c> too); <c>/** *emphasis* */</c> is a doc comment, because its text starts with
+    ///     whitespace. clang gives the text after <c>///</c> the same way, so a <c>///</c> comment whose text starts
+    ///     right after the slashes with a star (<c>///*emphasis*</c>) cannot be told apart and is ignored too.
     /// </remarks>
     /// <param name="fullComment">The <c>FullComment</c> node.</param>
     /// <returns><see langword="true"/> for a star banner comment.</returns>
     private static bool IsStarBannerComment(JsonElement fullComment) =>
-        FindFirstText(fullComment) is { } text && IsRunBeforeWhitespace(text, '*');
+        FindFirstText(fullComment) is { } text && text.StartsWith('*');
 
     /// <summary>
     ///     Returns whether the text of a line is a separator of slashes (<c>////</c>, a <c>//////</c> banner line, or
@@ -7292,7 +7294,11 @@ internal sealed partial class ClangAstParser
     ///     Markdown lists kept, and a Markdown code fence in it adds a code example, splitting the text around it into
     ///     details paragraphs (see <see cref="AppendParagraphLines"/>).
     /// </summary>
-    /// <remarks>A fence that is still open at the end of the command's paragraph continues into the paragraphs after it.</remarks>
+    /// <remarks>
+    ///     A fence that is still open at the end of the command's paragraph continues into the paragraphs after it. The
+    ///     command's paragraph never holds a blank line (clang 18 and 22 end it there), so a Markdown indented code block
+    ///     written after the command's text is a top-level paragraph, handled by <see cref="HandleParagraphComment"/>.
+    /// </remarks>
     /// <param name="child">The block command node.</param>
     /// <param name="state">The accumulator to update.</param>
     /// <returns>The last details paragraph, which a following formula continues, or <see langword="null"/> after a code block.</returns>
@@ -8394,9 +8400,9 @@ internal sealed partial class ClangAstParser
     ///         A <c>%</c> that starts the text or follows a character other than a letter, digit, <c>_</c>, <c>%</c>,
     ///         <c>\</c>, or a URL delimiter (<c>/</c>, <c>?</c>, <c>=</c>, <c>&amp;</c>, <c>#</c>), and that is directly
     ///         followed by a word (an identifier, <c>::</c> allowed), is Doxygen's prefix that suppresses an automatic
-    ///         link (<c>%Matrix</c>), and is removed, unless the word is a printf or strftime conversion (one letter, or
-    ///         a length modifier and a conversion: <c>%d</c>, <c>%lu</c>, <c>%Y</c>). <c>50%</c> and an escaped <c>\%</c>
-    ///         are kept.
+    ///         link (<c>%Matrix</c>), and is removed, unless the word is a printf or strftime conversion (see
+    ///         <see cref="ConversionRegex"/>: <c>%d</c>, <c>%lu</c>, <c>%Y</c>, <c>%m</c>); <c>%Q</c> loses its prefix.
+    ///         <c>50%</c> and an escaped <c>\%</c> are kept.
     ///       </item>
     ///     </list>
     ///     <para>Pure and idempotent: the rewritten text has nothing left to rewrite.</para>
@@ -8519,7 +8525,7 @@ internal sealed partial class ClangAstParser
         }
 
         var word = PercentWordRegex().Match(line, index + 1);
-        return word.Success && word.Length > 1 && !PrintfConversionRegex().IsMatch(word.Value);
+        return word.Success && !ConversionRegex().IsMatch(word.Value);
     }
 
     /// <summary>
@@ -8541,12 +8547,16 @@ internal sealed partial class ClangAstParser
     private static partial Regex PercentWordRegex();
 
     /// <summary>
-    ///     Matches a printf conversion written as a word: an optional length modifier and a conversion, such as
-    ///     <c>lu</c>, <c>zu</c>, or <c>I64d</c> (one-letter words, such as strftime's <c>Y</c>, are checked separately).
+    ///     Matches a printf or strftime conversion written as a word after <c>%</c>, which keeps its <c>%</c>: a printf
+    ///     conversion (<c>d i o u x X e E f F g G a A c C s S p n</c>) with an optional length modifier (<c>hh h ll l j
+    ///     z t L q I32 I64 I</c>), such as <c>d</c>, <c>lu</c>, <c>zu</c>, or <c>I64d</c>; a strftime conversion
+    ///     (<c>a A b B c C d D e F g G h H I j m M n p r R S t T u U V w W x X y Y z Z</c>), such as <c>Y</c> or
+    ///     <c>m</c>; or a strftime conversion with an <c>E</c> or <c>O</c> modifier (<c>Ey</c>, <c>Od</c>). Any other
+    ///     word, one letter (<c>Q</c>) or more, is a name.
     /// </summary>
     /// <returns>The compiled regular expression.</returns>
-    [GeneratedRegex(@"^(?:hh|h|ll|l|j|z|t|L|q|I32|I64|I)?[diouxXeEfFgGaAcCsSpn]$")]
-    private static partial Regex PrintfConversionRegex();
+    [GeneratedRegex(@"^(?:(?:hh|h|ll|l|j|z|t|L|q|I32|I64|I)?[diouxXeEfFgGaAcCsSpn]|[aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ]|E[cCxXyY]|O[deHImMSuUVwWy])$")]
+    private static partial Regex ConversionRegex();
 
     /// <summary>
     ///     Rewrites the prose lines of collected Markdown with a line writer, leaving fenced code blocks as written and

@@ -857,9 +857,11 @@ the text is preferred and the AST value is only the fallback (header unreadable,
 - **Separator banners (IsStarBannerComment, IsSlashSeparatorText)** — clang reads a block comment opened with
   three or more stars (`/*** text */`, a `/*****` banner) and a line of four or more slashes (`////`, a
   `//////` banner line) as doc comments, which Doxygen treats as plain comments. clang gives the text after the
-  opener, so the extra stars or slashes start the text, followed by whitespace or nothing (`IsRunBeforeWhitespace`;
-  `/// /usr/path` and `///*emphasis*` are not separators). A comment whose first `TextComment` (`FindFirstText`) is
-  such a star run gives no documentation; a source line whose first `TextComment` is such a slash run is left out by
+  opener, so the extra stars or slashes start the text. A comment whose first `TextComment` (`FindFirstText`) starts
+  with a star, whatever follows it (`/***text */` too), gives no documentation (`/** *emphasis* */` starts with
+  whitespace and is kept; a `///*emphasis*` line cannot be told apart and is ignored too). A source line whose first
+  `TextComment` is a run of slashes followed by whitespace or nothing (`IsRunBeforeWhitespace`; `/// /usr/path` is not
+  a separator) is left out by
   `CollectTextNodes`, with the nodes clang split from it on that line, so a `/////`-framed `/// Doc` keeps `Doc`.
 - **Markdown code blocks (HandleParagraphComment, AppendParagraphLines, HandleDetailsCommand,
   FullCommentState.OpenFence / OpenIndentedBlock, MarkdownCodeBlock)** — Doxygen reads Markdown, so a fenced or
@@ -996,8 +998,11 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   (`IsRelativeDoxygenPage`); other links, escaped `\[`, and images are kept as written. A `%` at the start or after a
   character other than a letter, digit, `_`, `%`, `\`, or a URL delimiter (`/`, `?`, `=`, `&`, `#`) and directly
   followed by an identifier (`::` allowed, `PercentWordRegex`) is Doxygen's prefix that suppresses an automatic link
-  (`%Matrix`) and is removed (`IsDoxygenPercentPrefix`), unless the word is one letter or a printf conversion with a
-  length modifier (`PrintfConversionRegex`: `%lu`, `%zu`, `%I64d`), so `50%`, `%d`, `%Y`, and `\%` stay. Pure and
+  (`%Matrix`) and is removed (`IsDoxygenPercentPrefix`), unless the word is a printf or strftime conversion
+  (`ConversionRegex`, an explicit set: a printf conversion `d i o u x X e E f F g G a A c C s S p n` with an optional
+  length modifier `hh h ll l j z t L q I32 I64 I`, a strftime conversion
+  `a A b B c C d D e F g G h H I j m M n p r R S t T u U V w W x X y Y z Z`, or one with an `E` or `O` modifier), so
+  `50%`, `%d`, `%lu`, `%Y`, and `\%` stay and `%Q` loses its prefix. Pure and
   idempotent. **Design decision**: rewriting the collected Markdown, rather than each text node, also covers links
   that `<a href>` tags became and C++ text split over several nodes.
 - **EscapeHeadingSyntax** — applied to every collected text (`DocText.Text`): a `#` that starts a line (after at

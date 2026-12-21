@@ -948,6 +948,11 @@ doc.` line between two `/////` lines has the summary `Framed doc.` and no detail
 */` keeps its slash. Regression test (#187) for banner lines, which clang reads as doc comments, published as
 documentation. Tested by `ClangAstParser_Parse_SeparatorBanners_NotDocumentation`.
 
+**Star banner without a space not documentation**: Verifies, in an inline header, that `/***text */` and
+`/***Banner***/` give no doc comment, while `/** *Emphasis* first. */` has the summary `*Emphasis* first.`.
+Regression test (#187 review) for an extra star recognized only before whitespace. Tested by
+`ClangAstParser_Parse_StarBannerWithoutSpace_NotDocumentation`.
+
 **Markdown fenced code blocks**: Verifies, in an inline header, that a ```` ```cpp ```` block holding
 `std::vector<int>`, `a && b`, `'\t'`, and a blank line, and a `~~~` block without a language are returned as the code
 examples (`cpp`, with their lines as written) in source order, that the details are `Before the fence.` and
@@ -971,6 +976,12 @@ it), and one after two tabs and eight spaces is returned as the example `code();
 indentation measured past the comment markers. Tested by
 `ClangAstParser_Parse_MarkdownIndentedCodeBlock_MeasuredInSourceColumns`.
 
+**Markdown indented code block in a details command**: Verifies, in an inline header, that an indented block after a
+blank line in the text of `@details Details text.`, of a `@remarks` whose text starts on the next line, and of an
+empty `@details` line is returned as a code example (`code_one();`, `code_two();`, `code_three();`), while the
+command's text stays in the details. Regression test (#187 review) for indented code in command-owned details.
+Tested by `ClangAstParser_Parse_MarkdownIndentedCodeBlock_InDetailsCommand_ReturnedAsExample`.
+
 **C++ prose brackets not links**: Verifies, in an inline header, that `operator[](3)`, `[](3)`, and `handlers[i](x)`
 are returned with an escaped bracket (`operator\[](3)`), that `[the guide](group__Foo.html#a1)` and
 `<a href="classFoo.html">Foo</a>` are returned as their text, that links to `https:` targets and a code span
@@ -990,6 +1001,11 @@ and `.htm` pages (also in angle brackets, with `#` or `?`) by their text, removi
 links with a scheme, to other files, and to anchors; removes the percent prefix only before a word that is not a
 conversion and not after a letter, digit, `%`, or `\`; leaves code spans and fenced blocks alone (a blank line ends an
 unclosed span); and is idempotent. Tested by `ClangAstParser_RewriteDoxygenProse_LinksAndPercent_RewrittenOutsideCode`.
+
+**Percent prefix kept only for conversions**: Verifies that `RewriteDoxygenProse` removes the prefix of the one-letter
+words `%Q` and `%K`, which are no conversion, and keeps `%d`, `%s`, `%zu`, `%Y`, `%m`, `%H`, and `%Ey`. Regression test
+(#187 review) for every one-letter word keeping its prefix. Tested by
+`ClangAstParser_RewriteDoxygenProse_OneLetterNonConversion_PrefixRemoved`.
 
 **Member class template specializations**: Verifies that `SpecializationHost` has the nested primary `inner`, the
 explicit specialization `inner<int>` (no parameters, the field `number`, its own summary), and the partial

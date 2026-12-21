@@ -290,6 +290,7 @@ sections:
             tests:
               - ClangAstParser_Parse_PlainComments_NotDocumentation
               - ClangAstParser_Parse_SeparatorBanners_NotDocumentation
+              - ClangAstParser_Parse_StarBannerWithoutSpace_NotDocumentation
               - ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier
               - ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten
           - id: ApiMarkCpp-ClangAstParser-ReturnMarkdownCodeBlocks
@@ -307,6 +308,7 @@ sections:
               - ClangAstParser_Parse_MarkdownFencedCodeBlock_ReturnedAsExample
               - ClangAstParser_Parse_MarkdownIndentedCodeBlock_ReturnedAsExample
               - ClangAstParser_Parse_MarkdownIndentedCodeBlock_MeasuredInSourceColumns
+              - ClangAstParser_Parse_MarkdownIndentedCodeBlock_InDetailsCommand_ReturnedAsExample
           - id: ApiMarkCpp-ClangAstParser-KeepCppProseOutOfLinks
             title: >-
               ClangAstParser shall show C++ text that has the form of a Markdown link with empty text or with its
@@ -324,13 +326,15 @@ sections:
             title: >-
               ClangAstParser shall remove the Doxygen % prefix that suppresses auto-linking before a word in
               doc-comment prose (%Matrix becomes Matrix), keeping % in code spans and code blocks, after a letter or
-              digit (50%), before printf and strftime conversions (%d, %lu, %Y), and written as \%.
+              digit (50%), before printf and strftime conversions (%d, %lu, %zu, %Y, %m, %Ey, but not other
+              letters such as %Q), and written as \%.
             justification: |
               Doxygen removes the prefix when it renders the comment; shown as written, %Matrix reads as a typo or
               a format placeholder, while percentages, format strings, and escaped percents must stay.
             tests:
               - ClangAstParser_Parse_DoxygenPercentPrefix_Removed
               - ClangAstParser_RewriteDoxygenProse_LinksAndPercent_RewrittenOutsideCode
+              - ClangAstParser_RewriteDoxygenProse_OneLetterNonConversion_PrefixRemoved
           - id: ApiMarkCpp-ClangAstParser-DefaultMemberAccessByClassKey
             title: >-
               ClangAstParser shall give members declared before any access specifier public
