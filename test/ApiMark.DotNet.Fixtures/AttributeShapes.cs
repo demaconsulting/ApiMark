@@ -362,6 +362,16 @@ public static partial class NativeShapes
     [DllImport("kernel32.dll", EntryPoint = "GetTickCount64", CharSet = CharSet.Unicode, SetLastError = true, CallingConvention = CallingConvention.Cdecl)]
     public static extern ulong Ticks();
 
+    /// <summary>Frees unused libraries with exact spelling and error-code translation.</summary>
+    [DllImport("ole32.dll", ExactSpelling = true, PreserveSig = false)]
+    public static extern void CoFreeUnusedLibraries();
+
+    /// <summary>Plays a sound with explicit best-fit mapping and unmappable-character settings.</summary>
+    /// <param name="type">The sound type.</param>
+    /// <returns>Nonzero on success.</returns>
+    [DllImport("user32.dll", EntryPoint = "MessageBeep", BestFitMapping = false, ThrowOnUnmappableChar = true)]
+    public static extern int MessageBeepStrict(uint type);
+
     /// <summary>Gets the tick count through a source-generated entry point.</summary>
     /// <returns>The tick count.</returns>
     [LibraryImport("kernel32.dll", EntryPoint = "GetTickCount64")]

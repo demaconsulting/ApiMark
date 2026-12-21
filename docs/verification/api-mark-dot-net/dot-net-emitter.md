@@ -941,11 +941,12 @@ typed arrays (`new int[] { 3, 4 }`,
 named properties and fields. Tested by
 `DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations`.
 
-**DllImport is rebuilt from P/Invoke metadata**: Expected: `[DllImport("user32.dll")]` for a declaration with
-only the library; for one with non-default settings, `[DllImport("kernel32.dll", ...)]` with
-`EntryPoint = "GetTickCount64"`, `CharSet = CharSet.Unicode`, `CallingConvention = CallingConvention.Cdecl`, and
-`SetLastError = true` in that order and no default setting; and only the `[LibraryImport(...)]` line for a
-source-generated P/Invoke. Tested by
+**DllImport is rebuilt from P/Invoke metadata**: Expected: `[DllImport("user32.dll")]` for a declaration with only the
+library; for one with non-default settings, `[DllImport("kernel32.dll", ...)]` with `EntryPoint = "GetTickCount64"`,
+`CharSet = CharSet.Unicode`, `CallingConvention = CallingConvention.Cdecl`, and `SetLastError = true` in that order and
+no default setting; `ExactSpelling = true, PreserveSig = false` and
+`BestFitMapping = false, ThrowOnUnmappableChar = true` for declarations setting those; and only the
+`[LibraryImport(...)]` line for a source-generated P/Invoke. Tested by
 `DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations` and
 `DotNetEmitterSingleFile_Emit_SignatureAttributes_SignaturesMatchGradual`.
 

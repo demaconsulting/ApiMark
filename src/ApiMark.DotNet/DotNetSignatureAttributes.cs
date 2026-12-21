@@ -156,16 +156,14 @@ internal static class DotNetSignatureAttributes
         var getterReturn = property.GetMethod?.MethodReturnType;
         var setterValue = property.SetMethod is { HasParameters: true } setter ? setter.Parameters[^1] : null;
         var providers = new ICustomAttributeProvider?[] { getterReturn, setterValue };
-        foreach (var provider in providers.OfType<ICustomAttributeProvider>().Where(p => p.HasCustomAttributes))
-        {
-            foreach (var attribute in provider.CustomAttributes.Where(a => MovedPropertyAttributeNames.Contains(a.AttributeType.FullName)))
-            {
-                if (TryFormatAttribute(attribute, contextNamespace) is { } text)
-                {
-                    yield return text;
-                }
-            }
-        }
+        return providers
+            .OfType<ICustomAttributeProvider>()
+            .Where(p => p.HasCustomAttributes)
+            .SelectMany(p => p.CustomAttributes)
+            .Where(a => MovedPropertyAttributeNames.Contains(a.AttributeType.FullName))
+            .Select(a => TryFormatAttribute(a, contextNamespace))
+            .Where(text => text != null)
+            .Select(text => text!);
     }
 
     /// <summary>
@@ -216,16 +214,14 @@ internal static class DotNetSignatureAttributes
     {
         if (!provider.HasCustomAttributes)
         {
-            yield break;
+            return [];
         }
 
-        foreach (var attribute in provider.CustomAttributes)
-        {
-            if (IsShown(attribute) && TryFormatAttribute(attribute, contextNamespace) is { } text)
-            {
-                yield return text;
-            }
-        }
+        return provider.CustomAttributes
+            .Where(IsShown)
+            .Select(a => TryFormatAttribute(a, contextNamespace))
+            .Where(text => text != null)
+            .Select(text => text!);
     }
 
     /// <summary>

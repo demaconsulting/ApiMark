@@ -126,6 +126,8 @@ public class DotNetEmitterSignatureAttributeTests
     [InlineData("Producer{1}", "[return: MaybeNull] | public delegate T Producer<T>([AllowNull] T seed)")]
     [InlineData("NativeShapes/MessageBeep", "[DllImport(\"user32.dll\")] | public static int MessageBeep(uint type)")]
     [InlineData("NativeShapes/Ticks", "[DllImport(\"kernel32.dll\", EntryPoint = \"GetTickCount64\", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl, SetLastError = true)] | public static ulong Ticks()")]
+    [InlineData("NativeShapes/CoFreeUnusedLibraries", "[DllImport(\"ole32.dll\", ExactSpelling = true, PreserveSig = false)] | public static void CoFreeUnusedLibraries()")]
+    [InlineData("NativeShapes/MessageBeepStrict", "[DllImport(\"user32.dll\", EntryPoint = \"MessageBeep\", BestFitMapping = false, ThrowOnUnmappableChar = true)] | public static int MessageBeepStrict(uint type)")]
     [InlineData("NativeShapes/TickCount", "[LibraryImport(\"kernel32.dll\", EntryPoint = \"GetTickCount64\")] | public static ulong TickCount()")]
     [InlineData("AttributeExtensions/Secret", "extension(AttributeReceiver receiver) | { |     [EditorBrowsable(EditorBrowsableState.Never)] |     public int Secret { get; } | }")]
     public void DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations(string key, string expected)
