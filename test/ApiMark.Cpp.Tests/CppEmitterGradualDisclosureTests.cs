@@ -898,7 +898,7 @@ public partial class CppEmitterGradualDisclosureTests
         var operations = EmitSignatureShapes().GetWriter("testlib/Widget", "operators").Operations;
 
         // Assert
-        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator bool()");
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == "operator bool() const");
         Assert.Contains(operations.OfType<SignatureOperation>(), s => s.Code == "// testlib::Widget::operator bool\noperator bool() const noexcept");
     }
 

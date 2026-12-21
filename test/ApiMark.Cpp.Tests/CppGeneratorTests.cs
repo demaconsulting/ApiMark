@@ -2702,8 +2702,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
                 factory.Writers.Values.SelectMany(w => w.Operations).ToList();
             static List<string> Cells(InMemoryMarkdownWriterFactory factory) =>
                 All(factory).OfType<TableOperation>().SelectMany(t => t.Rows).SelectMany(r => r).ToList();
-            Assert.Contains(All(gradual).OfType<HeadingOperation>(), h => h.Text == @"operator\*(int \*)");
-            Assert.Contains(All(single).OfType<HeadingOperation>(), h => h.Text == @"operator\*(int \*)");
+            Assert.Contains(All(gradual).OfType<HeadingOperation>(), h => h.Text == @"operator\*(int \*) const");
+            Assert.Contains(All(single).OfType<HeadingOperation>(), h => h.Text == @"operator\*(int \*) const");
             Assert.Contains(All(gradual).OfType<HeadingOperation>(), h => h.Text.StartsWith("operator|(", StringComparison.Ordinal));
             Assert.Contains(All(single).OfType<HeadingOperation>(), h => h.Text.StartsWith("operator|(", StringComparison.Ordinal));
 
@@ -2713,9 +2713,9 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
             Assert.Contains(Cells(compact), c => c.EndsWith(@"Box\<int\> \*", StringComparison.Ordinal));
 
             // Assert: the compact entry renders literally and is anchored with the slug of the raw signature
-            var anchor = PageAnchorAllocator.Slug("operator*(int *)");
+            var anchor = PageAnchorAllocator.Slug("operator*(int *) const");
             Assert.Contains(
-                new ParagraphOperation($@"<a id=""{anchor}""></a>**operator\*(int \*)**"),
+                new ParagraphOperation($@"<a id=""{anchor}""></a>**operator\*(int \*) const**"),
                 All(compact));
         }
         finally
@@ -2993,8 +2993,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: conversions
         var operators = factory.Writers["fixtures/LiteralWidget/operators"].Operations;
-        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == @"operator LiteralBox\<'('\>()");
-        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == @"operator LiteralBox\<'\<'\>()");
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == @"operator LiteralBox\<'('\>() const");
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == @"operator LiteralBox\<'\<'\>() const");
         Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\nexplicit operator LiteralBox<'('>() const", StringComparison.Ordinal));
         Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code.EndsWith("\noperator LiteralBox<'<'>() const", StringComparison.Ordinal));
 
@@ -3038,7 +3038,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         Assert.Contains("literal_take_char(decltype(')'))", headings);
         Assert.Contains(@"LiteralBox\<'\>'\>", headings);
         Assert.Contains(@"LiteralBox\<')'\>", headings);
-        Assert.Contains(@"operator LiteralBox\<'\<'\>()", headings);
+        Assert.Contains(@"operator LiteralBox\<'\<'\>() const", headings);
     }
 
     /// <summary>
@@ -3196,7 +3196,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert
         var operators = factory.Writers["fixtures/DeclaratorReturnWidget/operators"].Operations;
-        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator bool()");
+        Assert.Contains(operators.OfType<HeadingOperation>(), h => h.Text == "operator bool() const");
         Assert.Contains(operators.OfType<SignatureOperation>(), s => s.Code == "// fixtures::DeclaratorReturnWidget::operator bool\noperator bool() const noexcept");
         var methodCells = factory.Writers["fixtures/DeclaratorReturnWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]);
         Assert.DoesNotContain(methodCells, cell => cell.Contains("operator bool", StringComparison.Ordinal));
@@ -3289,10 +3289,10 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var box = factory.Writers["fixtures/ConversionBox/operators"].Operations;
 
         // Assert: headings
-        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == @"operator T \*()");
-        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator size_type()");
-        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == @"operator U \*()");
-        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == @"operator ConversionPair\<T, U\>()");
+        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == @"operator T \*() const");
+        Assert.Contains(widget.OfType<HeadingOperation>(), h => h.Text == "operator size_type() const");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == @"operator U \*() const");
+        Assert.Contains(box.OfType<HeadingOperation>(), h => h.Text == @"operator ConversionPair\<T, U\>() const");
 
         // Assert: signatures
         Assert.Contains(
@@ -3315,8 +3315,8 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
         var operations = _fixture.PublicSingleFileFactory.Writers["api"].Operations;
 
         // Assert
-        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == @"operator T \*()");
-        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == @"operator ConversionPair\<T, U\>()");
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == @"operator T \*() const");
+        Assert.Contains(operations.OfType<HeadingOperation>(), h => h.Text == @"operator ConversionPair\<T, U\>() const");
         Assert.Contains(
             operations.OfType<SignatureOperation>(),
             s => s.Code == "// fixtures::ConversionWidget::operator T *\ntemplate <typename T>\noperator T *() const");
@@ -3415,7 +3415,7 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: the type page lists the template and the template's page shows its header and parameters
         var cells = factory.Writers["fixtures/TemplateMemberWidget"].Operations.OfType<TableOperation>().SelectMany(t => t.Rows).Select(r => r[0]).ToList();
-        Assert.Contains("[as()](TemplateMemberWidget/as.md)", cells);
+        Assert.Contains("[as() const](TemplateMemberWidget/as.md)", cells);
         Assert.EndsWith("\ntemplate <typename T>\nT as() const", GetSignature(factory, "fixtures/TemplateMemberWidget/as"), StringComparison.Ordinal);
         Assert.Contains(
             factory.Writers["fixtures/TemplateMemberWidget/as"].Operations.OfType<TableOperation>(),

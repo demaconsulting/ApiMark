@@ -838,7 +838,7 @@ public class CppEmitterSingleFileTests
 
         // Assert
         Assert.Contains(headings, h => h.Text == @"log(const char \*, int, ...)");
-        Assert.Contains(headings, h => h.Text == @"Log(const char \*, ...)");
+        Assert.Contains(headings, h => h.Text == @"Log(const char \*, ...) const");
     }
 
     /// <summary>
