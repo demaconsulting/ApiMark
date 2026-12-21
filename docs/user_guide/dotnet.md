@@ -322,7 +322,10 @@ Additional details rendered in signatures:
     from the C# defaults (`[DllImport("user32.dll", SetLastError = true)]`), and `[LibraryImport(...)]`;
   - `[Experimental(...)]`, `[EditorBrowsable(EditorBrowsableState.Never)]`, and `[AttributeUsage(...)]` on attribute
     classes;
-  - every public attribute class that the documented assembly defines itself, with its arguments.
+  - every public attribute class that the documented assembly defines itself, with its arguments. Such an attribute is
+    shown on members even when an `--exclude` pattern removes the attribute class's own page. An attribute class in a
+    `System` or `System.*` namespace, or in `Microsoft.CodeAnalysis*`, never counts as defined by the documented
+    assembly (polyfills of framework attributes are shown only when listed above).
 
   A type or member attribute stands on its own line before the declaration, after the `[Obsolete]` and `[Flags]` lines
   and before `[SetsRequiredMembers]`; return-value attributes stand on `[return: ...]` lines; parameter attributes are

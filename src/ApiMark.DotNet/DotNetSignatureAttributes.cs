@@ -390,7 +390,7 @@ internal static class DotNetSignatureAttributes
         {
             return DotNetEmitter.TryResolve(argument.Type) is { IsEnum: true } enumType
                 ? FormatEnumValue(argument.Type, enumType, argument.Value)
-                : $"({DotNetEmitter.StripArity(argument.Type.Name)}){DotNetEmitter.FormatConstantValue(argument.Value)}";
+                : DotNetEmitter.EnumCast(DotNetEmitter.StripArity(argument.Type.Name), DotNetEmitter.FormatConstantValue(argument.Value));
         }
 
         return DotNetEmitter.FormatConstantValue(argument.Value, argument.Type);
@@ -405,7 +405,9 @@ internal static class DotNetSignatureAttributes
     /// <returns>The <c>typeof</c> expression.</returns>
     private static string FormatTypeOf(TypeReference type, string contextNamespace)
     {
-        if (type is GenericInstanceType || !type.Name.Contains('`'))
+        // Only a generic definition is open: an array, pointer, or instance of a generic type is a
+        // specification whose name may still carry the arity suffix (List`1[]) but whose arguments are closed
+        if (type is TypeSpecification || !type.Name.Contains('`'))
         {
             return $"typeof({TypeNameSimplifier.Simplify(type, contextNamespace)})";
         }

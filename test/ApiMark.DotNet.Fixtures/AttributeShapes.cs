@@ -162,6 +162,12 @@ public class AttributeConsumer
     {
     }
 
+    /// <summary>Carries a type argument that names an array of a closed generic type.</summary>
+    [Shape(typeof(List<int>[]))]
+    public void TypedArray()
+    {
+    }
+
     /// <summary>Carries an array argument and an array field.</summary>
     [Shape(3, 4, Tags = new[] { "x", "y" })]
     public void Sized()
@@ -196,6 +202,12 @@ public class AttributeConsumer
     /// <summary>Carries a boxed enum argument that no enum member names.</summary>
     [Value((ShapeKind)7)]
     public void Unnamed()
+    {
+    }
+
+    /// <summary>Carries a boxed negative enum argument that no enum member names.</summary>
+    [Value((ShapeKind)(-1))]
+    public void NegativeUnnamed()
     {
     }
 

@@ -1066,11 +1066,11 @@ by its shape (`FormatArgument`):
 | --- | --- |
 | boxed `object` argument | the value it holds, formatted by its own type |
 | `null` | `null` |
-| `System.Type` | `typeof(List<int>)`; an open generic type as `typeof(Dictionary<,>)` |
+| `System.Type` | `typeof(List<int>)`, `typeof(List<int>[])`; an open generic as `typeof(Dictionary<,>)` |
 | array | `new int[] { 1, 2 }`; empty as `new int[0]` |
 | enum value with a member | `EditorBrowsableState.Never` (`EnumLiteral`) |
 | `[Flags]` enum value without a member | `AttributeTargets.Method \| AttributeTargets.Property` |
-| enum value that no member or combination names | `(ShapeKind)7` |
+| enum value that no member or combination names | `(ShapeKind)7`; negative as `(ShapeKind)(-1)` |
 | other primitive or string | `FormatConstantValue` (escaped strings and chars, `true`/`false`, `5L`, `1.5f`) |
 
 A flags value is covered by members largest value first, each only when all its bits are still uncovered,

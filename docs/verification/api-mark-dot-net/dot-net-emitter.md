@@ -934,8 +934,9 @@ attributes of the fixture assembly, including a generic one (`[Tagged<int>]`). T
 
 **Attribute arguments are C# literals**: Expected: an escaped string and char (`"A \"quoted\" \\ name"`,
 `'\''`), `5L`, `true`/`false`, `null`, `ShapeKind.Circle`, the flags combination
-`ShapeOptions.Filled | ShapeOptions.Shadowed`, `(ShapeKind)7` for a value without a member,
-`typeof(List<int>)` and `typeof(Dictionary<,>)`, typed arrays (`new int[] { 3, 4 }`,
+`ShapeOptions.Filled | ShapeOptions.Shadowed`, `(ShapeKind)7` for a value without a member and
+`(ShapeKind)(-1)` for a negative one, `typeof(List<int>)`, `typeof(Dictionary<,>)`, and `typeof(List<int>[])`,
+typed arrays (`new int[] { 3, 4 }`,
 `new string[] { "x", "y" }`), boxed `object` arguments written as their value, and positional arguments before
 named properties and fields. Tested by
 `DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_SignaturesMatchDeclarations`.

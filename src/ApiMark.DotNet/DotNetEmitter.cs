@@ -3513,7 +3513,10 @@ internal sealed class DotNetEmitter : IApiEmitter
     private static bool IsNullableValueType(TypeReference type) =>
         type is GenericInstanceType { ElementType.FullName: "System.Nullable`1" };
 
-    /// <summary>Renders an enum constant as <c>EnumType.Member</c>, or <c>(EnumType)n</c> when no literal matches.</summary>
+    /// <summary>
+    ///     Renders an enum constant as <c>EnumType.Member</c>, or as a cast <c>(EnumType)n</c> (see
+    ///     <see cref="EnumCast"/>) when no literal matches.
+    /// </summary>
     /// <param name="typeRef">The enum type reference, used for the display name.</param>
     /// <param name="enumType">The resolved enum definition.</param>
     /// <param name="value">The underlying primitive value.</param>
@@ -3531,8 +3534,20 @@ internal sealed class DotNetEmitter : IApiEmitter
             }
         }
 
-        return $"({displayName}){text}";
+        return EnumCast(displayName, text);
     }
+
+    /// <summary>
+    ///     Writes a cast of a numeric value to an enum type, <c>(EnumType)n</c>, with a negative value in
+    ///     parentheses, <c>(EnumType)(-1)</c>, as C# requires.
+    /// </summary>
+    /// <param name="displayName">The enum type display name.</param>
+    /// <param name="valueText">The numeric value text.</param>
+    /// <returns>The cast text.</returns>
+    internal static string EnumCast(string displayName, string? valueText) =>
+        valueText != null && valueText.StartsWith('-')
+            ? $"({displayName})({valueText})"
+            : $"({displayName}){valueText}";
 
     /// <summary>
     ///     Appends <c> = value</c> to a rendered parameter declaration when the parameter has a default value.

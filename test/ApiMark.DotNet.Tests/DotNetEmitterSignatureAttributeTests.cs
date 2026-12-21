@@ -104,7 +104,9 @@ public class DotNetEmitterSignatureAttributeTests
     [InlineData("AttributeConsumer/NullValue", "[Value(null)] | public void NullValue()")]
     [InlineData("AttributeConsumer/BoxedEnum", "[Value(ShapeKind.Square)] | public void BoxedEnum()")]
     [InlineData("AttributeConsumer/BoxedArray", "[Value(new int[] { 1, 2 })] | public void BoxedArray()")]
+    [InlineData("AttributeConsumer/TypedArray", "[Shape(typeof(List<int>[]))] | public void TypedArray()")]
     [InlineData("AttributeConsumer/Unnamed", "[Value((ShapeKind)7)] | public void Unnamed()")]
+    [InlineData("AttributeConsumer/NegativeUnnamed", "[Value((ShapeKind)(-1))] | public void NegativeUnnamed()")]
     [InlineData("AttributeConsumer/Tagged", "[Tagged<int>] | public int Tagged { get; set; }")]
     [InlineData("AttributeConsumer/Changed", "[EditorBrowsable(EditorBrowsableState.Advanced)] | public event EventHandler? Changed")]
     [InlineData("NullabilityContracts/Cached", "[MaybeNull] | public string Cached { get; set; }")]
@@ -147,7 +149,7 @@ public class DotNetEmitterSignatureAttributeTests
         string[] hidden =
         [
             "[Nullable", "NullableContext", "CompilerGenerated", "[Extension", "ExtensionMarker", "IsReadOnly",
-            "Debugger", "ExcludeFromCodeCoverage",             "SuppressMessage", "[InternalMarker", "GeneratedCode",
+            "Debugger", "ExcludeFromCodeCoverage", "SuppressMessage", "[InternalMarker", "GeneratedCode",
             "SkipLocalsInit", "ParamArray", "RefSafetyRules",
         ];
         var suffixed = new System.Text.RegularExpressions.Regex(@"\[(return: )?[\w.]*Attribute\b");
