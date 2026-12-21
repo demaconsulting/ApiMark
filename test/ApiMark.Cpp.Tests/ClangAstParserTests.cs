@@ -2699,6 +2699,59 @@ public partial class ClangAstParserTests
         Assert.Equal(new string?[] { "'a'", null }, kind.Values.Select(v => v.Initializer));
     }
 
+    /// <summary>
+    ///     Validates that the fixed underlying type of an enumeration is kept as written when an attribute precedes the
+    ///     name or a comment separates the name from the enum-base, and that no type is shown when none is written.
+    /// </summary>
+    /// <remarks>
+    ///     An attribute-specifier-seq is only allowed before the enumeration name (clang rejects one between the name
+    ///     and the enum-base), so a comment is what may separate the name from the <c>:</c>. clang reports
+    ///     <c>unsigned int</c> for <c>unsigned</c> and <c>int</c> for every scoped enumeration, so only reading the
+    ///     header past the comment gives the written type, or no type.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_EnumBaseAfterAttributeOrComment_ReturnsWrittenUnderlyingType()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief The enumerations.
+            namespace enums {
+            /// @brief Unscoped with an attribute before the name.
+            enum [[deprecated]] Legacy : unsigned { L1 };
+            /// @brief Scoped with an attribute before the name and a comment before the enum-base.
+            enum class [[deprecated]] Tagged /* storage */ : unsigned { T1 };
+            /// @brief Scoped with a line comment before the enum-base.
+            enum class Commented // the storage type
+                : unsigned { C1 };
+            /// @brief Scoped with an attribute and a comment but no enum-base.
+            enum class [[deprecated]] Plain /* no base */ { P1 };
+            }
+            """;
+
+        // Act
+        var enums = ParseInlineHeader(header).Namespaces
+            .Single(ns => ns.QualifiedName == "enums").Enums
+            .ToDictionary(e => e.Name, StringComparer.Ordinal);
+
+        // Assert: the type as written past the attribute and comments; none when no enum-base follows
+        Assert.Equal("unsigned", enums["Legacy"].UnderlyingType);
+        Assert.Equal("unsigned", enums["Tagged"].UnderlyingType);
+        Assert.Equal("unsigned", enums["Commented"].UnderlyingType);
+        Assert.Null(enums["Plain"].UnderlyingType);
+
+        // Assert: the attributes are still read from the declaration
+        Assert.Equal(["deprecated"], enums["Tagged"].Attributes);
+        Assert.Equal(["deprecated"], enums["Plain"].Attributes);
+        Assert.Empty(enums["Commented"].Attributes);
+    }
+
     /// <summary>Validates that an inline namespace is marked inline and its enclosing namespace is not.</summary>
     [Fact]
     public void ClangAstParser_Parse_InlineNamespace_MarkedInline()

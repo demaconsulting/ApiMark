@@ -832,6 +832,13 @@ expansion `Bs`. Tested by `ClangAstParser_Parse_ClassKeysAndBases_ReturnsWritten
 `-1`, and `'a'` as written, with none for an enumerator without an initializer. Tested by
 `ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers`.
 
+**Enum base after an attribute or comment**: Verifies that an inline header's `enum [[deprecated]] Legacy : unsigned`,
+`enum class [[deprecated]] Tagged /* storage */ : unsigned`, and `Commented`, whose `: unsigned` follows a line
+comment, keep the underlying type `unsigned` as written rather than clang's `unsigned int`, that
+`enum class [[deprecated]] Plain /* no base */` has no underlying type although clang reports `int` for it, and that
+the `deprecated` attribute is still read. Tested by
+`ClangAstParser_Parse_EnumBaseAfterAttributeOrComment_ReturnsWrittenUnderlyingType`.
+
 **Inline namespaces**: Verifies that `fixtures::declarations::v1` is marked inline and `fixtures::declarations` is not.
 Tested by `ClangAstParser_Parse_InlineNamespace_MarkedInline`.
 

@@ -743,6 +743,7 @@ sections:
               - Clang-AstDump-ExposesDeclarationSourceRanges
             tests:
               - ClangAstParser_Parse_EnumDeclaration_ReturnsScopedKeywordUnderlyingTypeAndInitializers
+              - ClangAstParser_Parse_EnumBaseAfterAttributeOrComment_ReturnsWrittenUnderlyingType
           - id: ApiMarkCpp-ClangAstParser-ParseInlineNamespaces
             title: ClangAstParser shall mark each namespace that is declared inline in any of its declarations as inline.
             justification: |
