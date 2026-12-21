@@ -570,6 +570,34 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> keeps every use of <c>basic_string</c> and
+    ///     <c>basic_string_view</c> as declared, and writes only the spelled-out standard string type
+    ///     (<c>std::basic_string&lt;char, std::char_traits&lt;char&gt;, std::allocator&lt;char&gt;&gt;</c>) as
+    ///     <c>std::string</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: every <c>basic_string</c> was replaced by <c>string</c>, giving the invalid
+    ///     <c>std::string&lt;Char&gt;</c> and turning <c>basic_string_view&lt;Char&gt;</c> into a link to an unrelated
+    ///     <c>string_view</c> alias.
+    /// </remarks>
+    [Fact]
+    public void CppEmitter_BuildMethodSignature_BasicStringTypes_WrittenAsDeclared()
+    {
+        // Arrange
+        var make = MakeFunction("make", "std::basic_string<Char>", new CppParameter("s", "const Char *")) with { HasTrailingReturn = true };
+        var wide = MakeFunction("wide", "std::basic_string<wchar_t>");
+        var use = MakeFunction("use", "void", new CppParameter("v", "basic_string_view<Char>"));
+        var spelledOut = MakeFunction("name", "std::basic_string<char, std::char_traits<char>, std::allocator<char>>");
+
+        // Act / Assert
+        Assert.Equal("auto make(const Char *s) -> std::basic_string<Char>", CppEmitter.BuildMethodSignature(make));
+        Assert.Equal("std::basic_string<wchar_t> wide()", CppEmitter.BuildMethodSignature(wide));
+        Assert.Equal("void use(basic_string_view<Char> v)", CppEmitter.BuildMethodSignature(use));
+        Assert.Equal("basic_string_view<Char>", CppEmitter.BuildParameterTypeList(use));
+        Assert.Equal("std::string name()", CppEmitter.BuildMethodSignature(spelledOut));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> writes a conversion function and a constructor
     ///     without a return type, with their qualifiers, defaults, and C-style variadic ellipsis.
     /// </summary>
@@ -1217,6 +1245,51 @@ public class CppEmitterTests
         Assert.Contains(new HeadingOperation(1, @"\_M_get"), headings);
         Assert.Contains(new HeadingOperation(2, @"\_M_get(int \*) (Method)"), headings);
         Assert.Contains(new HeadingOperation(2, @"\_M_get(Box\<int\> &) (Method)"), headings);
+    }
+
+    /// <summary>
+    ///     Validates that the headings of a combined member page tell apart overloads that differ only in their cv-
+    ///     and ref-qualifiers by showing those qualifiers after the parameter list, without the exception
+    ///     specification, so each heading and the anchor made from it is distinct.
+    /// </summary>
+    /// <remarks>Regression test: the four overloads of <c>subset()</c> all had the heading <c>subset() (Method)</c>.</remarks>
+    [Fact]
+    public void CppEmitter_WriteCombinedMemberPage_QualifierOnlyOverloads_HeadingsShowQualifiers()
+    {
+        // Arrange: four overloads of subset that differ only in their qualifiers
+        var factory = new InMemoryMarkdownWriterFactory();
+        var resolver = new CppTypeLinkResolver(new Dictionary<string, string>(StringComparer.Ordinal));
+        var cls = new CppClass(
+            "variant",
+            [],
+            [],
+            [
+                MakeFunction("subset", "int") with { Qualifiers = "&" },
+                MakeFunction("subset", "int") with { Qualifiers = "const &" },
+                MakeFunction("subset", "int") with { Qualifiers = "&& noexcept" },
+                MakeFunction("subset", "int") with { Qualifiers = "const && noexcept(true)" },
+            ],
+            [],
+            [],
+            [],
+            false,
+            false,
+            null,
+            null);
+        var (names, classKey) = BuildNames("fixtures", cls);
+
+        // Act
+        CppEmitter.WriteCombinedMemberPage(factory, names, classKey, "fixtures", cls, [.. cls.Members], resolver);
+
+        // Assert
+        var headings = factory.GetWriter("fixtures/variant", "subset").Operations
+            .OfType<HeadingOperation>()
+            .Where(h => h.Level == 2)
+            .Select(h => h.Text)
+            .ToList();
+        Assert.Equal(
+            ["subset() & (Method)", "subset() const & (Method)", "subset() && (Method)", "subset() const && (Method)"],
+            headings);
     }
 
     /// <summary>

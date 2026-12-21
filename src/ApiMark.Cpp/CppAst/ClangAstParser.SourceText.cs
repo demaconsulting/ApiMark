@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ApiMark.Cpp.CppAst;
 
@@ -865,4 +866,160 @@ internal sealed partial class ClangAstParser
 
         return ReadRangeSourceText(width) ?? ReadConstantExpressionValue(width) ?? ElidedDefaultArgument;
     }
+
+    /// <summary>
+    ///     Restores the qualifier of each dependent template name that clang 18 writes without it in a template
+    ///     argument, from the declaration as written: <c>apply&lt;template fn, T...&gt;</c> becomes
+    ///     <c>apply&lt;Q::template fn, T...&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     A dependent template name used as a template template argument (<c>Q::template fn</c>) is printed without
+    ///     its nested-name-specifier by clang 18, which leaves <c>template fn</c>, not valid C++, while clang 22 prints
+    ///     it whole; the JSON holds nothing more of it. So each such name, a <c>template</c> keyword right after
+    ///     <c>&lt;</c> or <c>,</c>, is matched in order to the next <c>::template</c> of the same name in the source text
+    ///     of the declaration that is not followed by an argument list, and takes that qualifier (see
+    ///     <see cref="ReadDependentTemplateQualifier"/>). A type without such a name is returned at once, so the header
+    ///     is read only where clang lost a qualifier; when the text cannot be read (a macro or an unreadable header) or
+    ///     holds no matching name, the type is kept as clang printed it.
+    /// </remarks>
+    /// <param name="type">The type as clang prints it.</param>
+    /// <param name="node">The declaration JSON node whose range holds the type.</param>
+    /// <returns>The type with the qualifiers restored; the same instance when none is missing or none can be read.</returns>
+    private string RestoreDependentTemplateQualifiers(string type, JsonElement node)
+    {
+        if (!type.Contains("template ", StringComparison.Ordinal))
+        {
+            return type;
+        }
+
+        var lost = UnqualifiedDependentTemplateNameRegex().Matches(type);
+        if (lost.Count == 0 || ReadRangeSourceText(node) is not { } source)
+        {
+            return type;
+        }
+
+        // Pair each lost name, in order, with the next qualified one of the same name in the header
+        var written = WrittenDependentTemplateNameRegex().Matches(source);
+        var nextWritten = 0;
+        var builder = new StringBuilder(type.Length);
+        var copied = 0;
+        var restored = false;
+        foreach (Match match in lost)
+        {
+            var name = match.Groups["name"].Value;
+            while (nextWritten < written.Count && written[nextWritten].Groups["name"].Value != name)
+            {
+                nextWritten++;
+            }
+
+            if (nextWritten == written.Count)
+            {
+                break;
+            }
+
+            if (ReadDependentTemplateQualifier(source, written[nextWritten++].Index) is { } qualifier)
+            {
+                builder.Append(type, copied, match.Index - copied).Append(qualifier).Append("::");
+                copied = match.Index;
+                restored = true;
+            }
+        }
+
+        return !restored ? type : builder.Append(type, copied, type.Length - copied).ToString();
+    }
+
+    /// <summary>
+    ///     Reads the nested-name-specifier written before the <c>::</c> of a <c>::template</c>, such as <c>Q</c>,
+    ///     <c>mp_quote&lt;F&gt;</c>, or <c>::ns::Q</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The text is scanned back from the <c>::</c> over names, each with its template argument list (matched by its
+    ///     angle brackets), joined by <c>::</c>, and a leading global <c>::</c>; it stops at anything else, such as the
+    ///     <c>&lt;</c> or <c>,</c> before the template argument. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="source">The declaration text, with whitespace runs collapsed.</param>
+    /// <param name="scope">The index of the <c>::</c> right before <c>template</c>.</param>
+    /// <returns>The qualifier, or <see langword="null"/> when no name precedes the <c>::</c>.</returns>
+    private static string? ReadDependentTemplateQualifier(string source, int scope)
+    {
+        var start = scope;
+        var index = scope - 1;
+        while (true)
+        {
+            // The template argument list of this component, if any
+            index = SkipBackSpaces(source, index);
+            if (index >= 0 && source[index] == '>')
+            {
+                var depth = 0;
+                for (; index >= 0; index--)
+                {
+                    depth += source[index] switch { '>' => 1, '<' => -1, _ => 0 };
+                    if (depth == 0)
+                    {
+                        break;
+                    }
+                }
+
+                index = SkipBackSpaces(source, index - 1);
+            }
+
+            // The name of this component; without one, the qualifier ends at the component before it
+            var nameEnd = index;
+            while (index >= 0 && (char.IsAsciiLetterOrDigit(source[index]) || source[index] == '_'))
+            {
+                index--;
+            }
+
+            if (index == nameEnd)
+            {
+                break;
+            }
+
+            start = index + 1;
+
+            // Another component, or the global scope, before this one
+            var before = SkipBackSpaces(source, index);
+            if (before < 1 || source[before] != ':' || source[before - 1] != ':')
+            {
+                break;
+            }
+
+            start = before - 1;
+            index = before - 2;
+        }
+
+        // A qualifier that is only the global scope operator names nothing
+        var qualifier = source[start..scope].Trim();
+        return qualifier.Length == 0 || qualifier == "::" ? null : qualifier;
+    }
+
+    /// <summary>Returns the index of the last character at or before a position that is not a space.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="index">The position to start at.</param>
+    /// <returns>The index of the last non-space character, or -1.</returns>
+    private static int SkipBackSpaces(string text, int index)
+    {
+        while (index >= 0 && text[index] == ' ')
+        {
+            index--;
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    ///     Matches a dependent template name that clang 18 prints without its qualifier as a template argument, such as
+    ///     <c>template fn</c> in <c>apply&lt;template fn, T...&gt;</c>.
+    /// </summary>
+    /// <returns>The regular expression; group <c>name</c> is the template name.</returns>
+    [GeneratedRegex(@"(?<=[<,]\s*)template (?<name>[A-Za-z_]\w*)(?=\s*(?:\.\.\.)?\s*[,>])")]
+    private static partial Regex UnqualifiedDependentTemplateNameRegex();
+
+    /// <summary>
+    ///     Matches the <c>::template name</c> of a dependent template name written in a header without an argument list
+    ///     after it, as a template template argument is.
+    /// </summary>
+    /// <returns>The regular expression; it matches from the <c>::</c>, and group <c>name</c> is the template name.</returns>
+    [GeneratedRegex(@"::\s*template\s+(?<name>[A-Za-z_]\w*)\b(?!\s*<)")]
+    private static partial Regex WrittenDependentTemplateNameRegex();
 }

@@ -105,7 +105,7 @@ a fenced-code signature block (template header first for a function template), t
 function: the documentation, the template parameter table, the parameters table, the `**Returns:**` line (which the
 section used to leave out), the return values, exceptions, and see-also line. Class, alias, variable, and concept
 sections also write the template parameter table through `WriteDocumentation`.
-The heading is the name followed by `CppEmitter.BuildParameterTypeList` (`log(const char *, int, ...)`), and the
+The heading is `CppEmitter.BuildOverloadLabel` (`log(const char *, int, ...)`), and the
 signature block is `CppEmitter.BuildFunctionDeclaration` with the namespace-qualified name as the declared name
 (`void (*probe::get_handler(int id))(int)`, `void probe::log(const char *fmt, int level = 0, ...)`), so a free
 function shows the same default arguments, variadic ellipsis, qualifiers, and return declarators as every other
@@ -155,8 +155,9 @@ covers compact member entries too, and mirrors `WriteFieldContent`'s gradual-dis
 rendering exactly.
 
 **GetMemberDisplayAndSummary** (private static): Returns the display name and
-one-line summary for a class member, the name followed by `CppEmitter.BuildParameterTypeList` (so a variadic
-member ends with `...`); constructors use the class name as the display name.
+one-line summary for a class member: a function is shown with `CppEmitter.BuildOverloadLabel` (so a variadic
+member ends with `...`, and overloads that differ only in their cv- or ref-qualifiers get distinct headings and
+anchors); a constructor is shown by its own name, the class name without template arguments.
 
 ### Error Handling
 

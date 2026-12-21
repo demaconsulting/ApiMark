@@ -244,7 +244,7 @@ internal sealed class CppEmitterSingleFile
         // Compact bullet list (no anchor links — names can collide across types in single file)
         var bulletLines = allMembers.Select(member =>
         {
-            var (displayName, memberSummary) = GetMemberDisplayAndSummary(member, cls.Name);
+            var (displayName, memberSummary) = GetMemberDisplayAndSummary(member);
             return $"- **{displayName}**: {memberSummary}";
         });
         writer.WriteParagraph(string.Join("\n", bulletLines));
@@ -331,8 +331,8 @@ internal sealed class CppEmitterSingleFile
         string nsDisplay,
         CppFunction fn)
     {
-        // Show parameter types in the heading so overloads are distinguishable
-        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape($"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})"));
+        // Show parameter types and qualifiers in the heading so overloads are distinguishable
+        writer.WriteHeading(depth + 2, MarkdownEscaper.Escape(CppEmitter.BuildOverloadLabel(fn)));
 
         // Signature as fenced code block, declaring the namespace-qualified name (valid C++ outside the
         // namespace) with the shared builder so defaults, "...", and declarators match every other page
@@ -462,7 +462,7 @@ internal sealed class CppEmitterSingleFile
         object member,
         string className)
     {
-        var (displayName, _) = GetMemberDisplayAndSummary(member, className);
+        var (displayName, _) = GetMemberDisplayAndSummary(member);
         writer.WriteHeading(depth + 3, displayName);
 
         switch (member)
@@ -530,23 +530,22 @@ internal sealed class CppEmitterSingleFile
     /// <summary>
     ///     Returns the display name and one-line summary for a class member.
     /// </summary>
+    /// <remarks>
+    ///     A function is shown with its overload label (see <see cref="CppEmitter.BuildOverloadLabel"/>), so
+    ///     overloads that differ only in their qualifiers get distinct headings and anchors.
+    /// </remarks>
     /// <param name="member">The member object; either <see cref="CppFunction"/> or <see cref="CppField"/>.</param>
-    /// <param name="className">The declaring class name, used to format constructor display names.</param>
     /// <returns>
     ///     A tuple of (DisplayName, Summary) for use in headings and bullet lists. The display name is
     ///     Markdown-escaped, so a <c>*</c> or <c>&lt;</c> of the signature renders literally; the summary
     ///     is doc-comment Markdown and is returned as written.
     /// </returns>
-    private static (string DisplayName, string Summary) GetMemberDisplayAndSummary(object member, string className)
+    private static (string DisplayName, string Summary) GetMemberDisplayAndSummary(object member)
     {
         switch (member)
         {
             case CppFunction fn:
-                var paramTypes = CppEmitter.BuildParameterTypeList(fn);
-                var baseName = string.Equals(fn.Name, className, StringComparison.Ordinal)
-                    ? className  // constructor display: same as class name
-                    : fn.Name;
-                return (MarkdownEscaper.Escape($"{baseName}({paramTypes})"), CppEmitter.GetSummary(fn.Doc) ?? CppEmitter.NoDescriptionPlaceholder);
+                return (MarkdownEscaper.Escape(CppEmitter.BuildOverloadLabel(fn)), CppEmitter.GetSummary(fn.Doc) ?? CppEmitter.NoDescriptionPlaceholder);
 
             case CppField field:
                 return (MarkdownEscaper.Escape(field.Name), CppEmitter.GetSummary(field.Doc) ?? CppEmitter.NoDescriptionPlaceholder);

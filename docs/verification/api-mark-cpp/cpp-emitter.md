@@ -289,6 +289,14 @@ Regression test for `void (*)(int) get_handler(int id)` (issue #139). Tested by
 `auto fetch(int id) const -> void (*)(int)` and `auto next(T x) -> decltype(x + 1)`. Tested by
 `CppEmitter_BuildMethodSignature_TrailingReturn_WrittenInTrailingForm`.
 
+**Standard string types written as declared**: Verifies that `auto make(const Char *s) -> std::basic_string<Char>`,
+`std::basic_string<wchar_t> wide()`, and `void use(basic_string_view<Char> v)` keep their types, that the
+parameter-type list of `use` is `basic_string_view<Char>`, and that a function returning the spelled-out
+`std::basic_string<char, std::char_traits<char>, std::allocator<char>>` is written as `std::string name()`.
+Regression test for the replacement of every `basic_string` by `string`, which gave `std::string<Char>` and
+linked `basic_string_view<Char>` to an unrelated `string_view` alias. Tested by
+`CppEmitter_BuildMethodSignature_BasicStringTypes_WrittenAsDeclared`.
+
 **Conversion functions and variadic constructors**: Verifies that a conversion function is written
 `operator bool() const noexcept` and a variadic constructor with a default `Logger(int level = 0, ...)`, both
 without a return type. Tested by `CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType`.
@@ -412,6 +420,12 @@ and `template <typename T>` followed by `constexpr int size_v<T*> = 8;`. Tested 
 `_M_get` taking `int *` and `Box<int> &` has the H1 `\_M_get` and the H2 headings
 `\_M_get(int \*) (Method)` and `\_M_get(Box\<int\> &) (Method)`. Tested by
 `CppEmitter_WriteCombinedMemberPage_MarkdownSignificantSignatures_EscapesHeadings`.
+
+**Qualifier-only overloads have distinct headings**: Verifies that a combined page for four overloads of `subset`
+with the qualifiers `&`, `const &`, `&& noexcept`, and `const && noexcept(true)` has the H2 headings
+`subset() & (Method)`, `subset() const & (Method)`, `subset() && (Method)`, and `subset() const && (Method)`,
+without the exception specification. Regression test for the identical `subset() (Method)` headings. Tested by
+`CppEmitter_WriteCombinedMemberPage_QualifierOnlyOverloads_HeadingsShowQualifiers`.
 
 **External Types cells are escaped**: Verifies that the External Types rows for `_Impl` in
 `__detail` and `Holder<T>` in `acme` are `\_Impl` / `\_\_detail` and `Holder\<T\>` / `acme`. Tested by

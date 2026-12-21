@@ -497,6 +497,29 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
+    ///     Builds the label that headings, link texts, and bullets show for a function to tell its overloads apart:
+    ///     the name, the parameter types, and the cv- and ref-qualifiers, such as <c>subset() const &amp;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     Shared by every heading, overload link, and member bullet of both output formats, so they all name an
+    ///     overload the same way and the anchors made from the headings differ. Member functions can be overloaded on
+    ///     their cv-qualifiers and ref-qualifier alone (<c>get()</c> and <c>get() const</c>, or <c>subset() &amp;</c>
+    ///     and <c>subset() &amp;&amp;</c>), so those follow the parameter list as in the declaration; the exception
+    ///     specification cannot tell overloads apart and is left to the signature. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="fn">The function to label.</param>
+    /// <returns>A label such as <c>log(const char *, ...)</c>, <c>get() const</c>, or <c>subset() const &amp;&amp;</c>.</returns>
+    internal static string BuildOverloadLabel(CppFunction fn)
+    {
+        // The cv- and ref-qualifiers lead the qualifiers clang writes; the exception specification follows them
+        var qualifiers = fn.Qualifiers
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .TakeWhile(token => token is "const" or "volatile" or "&" or "&&");
+        var label = $"{fn.Name}({BuildParameterTypeList(fn)})";
+        return string.Join(' ', qualifiers.Prepend(label));
+    }
+
+    /// <summary>
     ///     Builds the class declaration line for a <see cref="CppClass"/> for display in the signature block of its
     ///     type page or section, as declared: the class key, the name, <c>final</c>, and the base clause.
     /// </summary>
@@ -1146,19 +1169,33 @@ internal sealed partial class CppEmitter : IApiEmitter
     }
 
     /// <summary>
-    ///     Simplifies a C++ type display name by replacing verbose internal STL names
-    ///     with their idiomatic user-facing spellings.
+    ///     Simplifies a C++ type display name by writing the fully spelled-out standard string type
+    ///     (<c>basic_string&lt;char, char_traits&lt;char&gt;, allocator&lt;char&gt;&gt;</c>) as <c>string</c>.
     /// </summary>
+    /// <remarks>
+    ///     clang spells <c>std::string</c> that way only where it has lost the typedef (a canonical type), and the
+    ///     two name the same type, so the short spelling is shown. Only that whole template-id is replaced: any
+    ///     other use of <c>basic_string</c> (<c>std::basic_string&lt;Char&gt;</c>,
+    ///     <c>std::basic_string&lt;wchar_t&gt;</c>) and names that merely contain it (<c>basic_string_view</c>,
+    ///     <c>my_basic_string</c>) are kept as written, because rewriting them gives invalid C++ or names an unrelated
+    ///     type. Pure and thread-safe.
+    /// </remarks>
     /// <param name="typeName">The raw display name from the clang AST <c>type.qualType</c>.</param>
-    /// <returns>A more readable type name string.</returns>
-    internal static string SimplifyTypeName(string typeName)
-    {
-        // std::string is a typedef for std::basic_string<char>; replace the internal name
-        return typeName
-            .Replace("basic_string<char, char_traits<char>, allocator<char>>", "string")
-            .Replace("basic_string<char,char_traits<char>,allocator<char>>", "string")
-            .Replace("basic_string", "string");
-    }
+    /// <returns>The type name with each spelled-out standard string written as <c>string</c>.</returns>
+    internal static string SimplifyTypeName(string typeName) =>
+        typeName.Contains("basic_string<char,", StringComparison.Ordinal)
+            ? SpelledOutStringRegex().Replace(typeName, "string")
+            : typeName;
+
+    /// <summary>
+    ///     Matches the spelled-out standard string type, <c>basic_string&lt;char, char_traits&lt;char&gt;,
+    ///     allocator&lt;char&gt;&gt;</c>, with or without <c>std::</c> before its default arguments and with any
+    ///     spacing, as a whole name (not the end of a longer identifier).
+    /// </summary>
+    /// <returns>The regular expression.</returns>
+    [System.Text.RegularExpressions.GeneratedRegex(
+        @"(?<![\w])basic_string<char,\s*(?:std::)?char_traits<char>,\s*(?:std::)?allocator<char>\s*>")]
+    private static partial System.Text.RegularExpressions.Regex SpelledOutStringRegex();
 
     /// <summary>
     ///     Renders a C++ type for the single-file format, which has no type links: simplified and escaped.
@@ -1227,9 +1264,9 @@ internal sealed partial class CppEmitter : IApiEmitter
             {
                 case CppFunction fn:
                     // Constructors and methods both use WriteFunctionContent but need distinct labels.
-                    // Include parameter types in the heading so overloaded functions are distinguishable.
+                    // Include parameter types and qualifiers in the heading so overloaded functions are distinguishable.
                     var fnKind = fn.IsConstructor ? "Constructor" : "Method";
-                    var signature = MarkdownEscaper.Escape($"{fn.Name}({BuildParameterTypeList(fn)})");
+                    var signature = MarkdownEscaper.Escape(BuildOverloadLabel(fn));
                     writer.WriteHeading(2, $"{signature} ({fnKind})");
                     CppEmitterGradualDisclosure.WriteFunctionContent(writer, fn, new CppFunctionWriteContext(nsDisplayName, cls.Name, cppResolver, combinedCurrentFolder, externalTypes, 3));
                     break;
