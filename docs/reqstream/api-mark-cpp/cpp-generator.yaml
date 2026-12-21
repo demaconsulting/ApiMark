@@ -159,8 +159,9 @@ sections:
               - CppGenerator_Generate_FreeFunctionReturn_SingleFileWritesReturns
           - id: ApiMarkCpp-CppGenerator-RenderCodeExampleDocComments
             title: >-
-              CppGenerator shall render every @code/@endcode block and every Markdown fenced or indented code block of
-              a doc comment as a fenced code example, in source order, in both output formats.
+              CppGenerator shall render every @code/@endcode block, and every Markdown fenced or indented code block
+              in the description or the @details, @remarks, or @remark text, of a doc comment as a fenced code
+              example, in source order, in both output formats.
             justification: |
               Example blocks provide usage guidance without requiring readers to open source files; only the last
               block of a comment was kept, so earlier examples were lost, and Markdown code blocks were flattened

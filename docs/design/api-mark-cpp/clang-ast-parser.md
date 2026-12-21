@@ -857,16 +857,21 @@ the text is preferred and the AST value is only the fallback (header unreadable,
 - **Separator banners (IsStarBannerComment, IsSlashSeparatorText)** — clang reads a block comment opened with
   three or more stars (`/*** text */`, a `/*****` banner) and a line of four or more slashes (`////`, a
   `//////` banner line) as doc comments, which Doxygen treats as plain comments. clang gives the text after the
-  opener, so the extra stars or slashes start the text. A comment whose first `TextComment` (`FindFirstText`) starts
-  with a star, whatever follows it (`/***text */` too), gives no documentation (`/** *emphasis* */` starts with
-  whitespace and is kept; a `///*emphasis*` line cannot be told apart and is ignored too). A source line whose first
+  opener, so the extra stars or slashes start the text. A comment whose opening text (`FindOpeningText`: the first
+  `TextComment` of the comment's first top-level node, when that is a `ParagraphComment`) starts with a star, whatever
+  follows it (`/***text */` too), gives no documentation (`/** *emphasis* */` starts with whitespace and is kept; a
+  `///*emphasis*` line cannot be told apart and is ignored too). Only the opening is checked, so the text of a command
+  or a `@code` line that starts with a star (`///@brief*Important*`, `*p = 1;`) is kept. A source line whose first
   `TextComment` is a run of slashes followed by whitespace or nothing (`IsRunBeforeWhitespace`; `/// /usr/path` is not
   a separator) is left out by
   `CollectTextNodes`, with the nodes clang split from it on that line, so a `/////`-framed `/// Doc` keeps `Doc`.
 - **Markdown code blocks (HandleParagraphComment, AppendParagraphLines, HandleDetailsCommand,
   FullCommentState.OpenFence / OpenIndentedBlock, MarkdownCodeBlock)** — Doxygen reads Markdown, so a fenced or
   indented code block in a comment is code. clang splits it into one `TextComment` per source line (and more at
-  `<` and `&`), into top-level paragraphs at blank lines, and reads a Doxygen command in it as a command.
+  `<` and `&`), into top-level paragraphs at blank lines, and reads a Doxygen command in it as a command. Only the
+  top-level paragraphs (the description) and the `@details`/`@remarks`/`@remark` text are walked for code blocks; the
+  text of every other command (`@brief`, `@note`, `@warning`, `@param`, ...) is collected as prose, a documented limit
+  (`@code` serves code there).
   `GetCommentLines` splits a paragraph's children into source lines (`CommentLine`: child range, text, and the source
   column of the text from the `range.begin.col` clang reports, `GetCommentColumn`), each
   rebuilt as written by `RebuildCommentNodeText` (text as is, an inline command as `\name args`, an HTML tag as

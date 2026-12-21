@@ -6647,15 +6647,18 @@ internal sealed partial class ClangAstParser
     ///     <c>/*****</c> banner), which Doxygen treats as a plain comment though clang reads it as a doc comment.
     /// </summary>
     /// <remarks>
-    ///     clang gives the text after <c>/**</c>, so the comment's first text starts with the extra star, whatever
-    ///     follows it (<c>/***text */</c> too); <c>/** *emphasis* */</c> is a doc comment, because its text starts with
-    ///     whitespace. clang gives the text after <c>///</c> the same way, so a <c>///</c> comment whose text starts
-    ///     right after the slashes with a star (<c>///*emphasis*</c>) cannot be told apart and is ignored too.
+    ///     clang gives the text after <c>/**</c>, so the text at the comment's opening (see
+    ///     <see cref="FindOpeningText"/>) starts with the extra star, whatever follows it (<c>/***text */</c> too);
+    ///     <c>/** *emphasis* */</c> is a doc comment, because its text starts with whitespace. Only the opening is
+    ///     checked, so a star at the start of a command's text (<c>/// @brief *Important*</c>) or of a <c>@code</c>
+    ///     line (<c>*p = 1;</c>) is kept. clang gives the text after <c>///</c> the same way, so a <c>///</c> comment
+    ///     whose text starts right after the slashes with a star (<c>///*emphasis*</c>) cannot be told apart and is
+    ///     ignored too.
     /// </remarks>
     /// <param name="fullComment">The <c>FullComment</c> node.</param>
     /// <returns><see langword="true"/> for a star banner comment.</returns>
     private static bool IsStarBannerComment(JsonElement fullComment) =>
-        FindFirstText(fullComment) is { } text && text.StartsWith('*');
+        FindOpeningText(fullComment) is { } text && text.StartsWith('*');
 
     /// <summary>
     ///     Returns whether the text of a line is a separator of slashes (<c>////</c>, a <c>//////</c> banner line, or
@@ -6684,30 +6687,31 @@ internal sealed partial class ClangAstParser
         return run > 0 && (run == text.Length || char.IsWhiteSpace(text[run]));
     }
 
-    /// <summary>Returns the text of the first <c>TextComment</c> in a comment subtree, depth first.</summary>
-    /// <param name="node">The comment node.</param>
-    /// <returns>The text, or <see langword="null"/> when the subtree has no text node.</returns>
-    private static string? FindFirstText(JsonElement node)
+    /// <summary>
+    ///     Returns the text right after a comment's opener: the first <c>TextComment</c> of the comment's first
+    ///     top-level node when that node is a <c>ParagraphComment</c> and its first child is a <c>TextComment</c>.
+    /// </summary>
+    /// <remarks>
+    ///     A comment that starts with a command gets a whitespace-only paragraph before it (or none), so the text of a
+    ///     command, a verbatim block, or a later paragraph is never the opening text.
+    /// </remarks>
+    /// <param name="fullComment">The <c>FullComment</c> node.</param>
+    /// <returns>The opening text, or <see langword="null"/> when the comment does not open with text.</returns>
+    private static string? FindOpeningText(JsonElement fullComment)
     {
-        if (GetKind(node) == "TextComment")
-        {
-            return node.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
-        }
-
-        if (!node.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array)
+        if (!fullComment.TryGetProperty(InnerProperty, out var inner) || inner.ValueKind != JsonValueKind.Array ||
+            inner.GetArrayLength() == 0 || GetKind(inner[0]) != "ParagraphComment" ||
+            !inner[0].TryGetProperty(InnerProperty, out var paragraphInner) ||
+            paragraphInner.ValueKind != JsonValueKind.Array || paragraphInner.GetArrayLength() == 0)
         {
             return null;
         }
 
-        foreach (var child in inner.EnumerateArray())
-        {
-            if (FindFirstText(child) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
+        var first = paragraphInner[0];
+        return GetKind(first) == "TextComment" && first.TryGetProperty("text", out var text) &&
+               text.ValueKind == JsonValueKind.String
+            ? text.GetString()
+            : null;
     }
 
     /// <summary>

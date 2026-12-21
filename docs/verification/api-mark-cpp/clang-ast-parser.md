@@ -160,8 +160,9 @@ scratch folder.
   declaration: plain `//` and `/* */` comments, lines of four or more slashes, and blocks opened with three or more
   stars give no documentation, and a plain comment next to or inside a declaration neither joins nor hides its doc
   comment.
-- Markdown fenced and indented code blocks of a doc comment are returned as code examples in source order with their
-  lines as written and the fence's language (default `cpp`), not as prose.
+- Markdown fenced and indented code blocks in the description and the `@details`/`@remarks` text of a doc comment are
+  returned as code examples in source order with their lines as written and the fence's language (default `cpp`), not
+  as prose.
 - C++ text in the form of a Markdown link (`operator[](3)`, `v[i](x)`) is returned with an escaped bracket, a link to
   a relative Doxygen `.html` page as its text, and the Doxygen `%` prefix before a word is removed, outside code, while
   `50%`, printf and strftime conversions, and `\%` are kept.
@@ -952,6 +953,11 @@ documentation. Tested by `ClangAstParser_Parse_SeparatorBanners_NotDocumentation
 `/***Banner***/` give no doc comment, while `/** *Emphasis* first. */` has the summary `*Emphasis* first.`.
 Regression test (#187 review) for an extra star recognized only before whitespace. Tested by
 `ClangAstParser_Parse_StarBannerWithoutSpace_NotDocumentation`.
+
+**Star after a command is documentation**: Verifies, in an inline header, that `/// @brief *Important* operation.` and
+`///@brief*Tight* operation.` keep their summaries and that a comment opening with `///@code` whose line is `*p = 1;`
+returns that example. Regression test (#187 review) for a star in a command's text or code read as a star banner.
+Tested by `ClangAstParser_Parse_StarAfterCommand_IsDocumentation`.
 
 **Markdown fenced code blocks**: Verifies, in an inline header, that a ```` ```cpp ```` block holding
 `std::vector<int>`, `a && b`, `'\t'`, and a blank line, and a `~~~` block without a language are returned as the code

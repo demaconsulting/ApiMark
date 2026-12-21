@@ -59,7 +59,8 @@ on Windows and a symbolic link elsewhere, and the test is skipped where it canno
 - When `CppGeneratorOptions.WorkingDirectory` is null or empty, relative `ApiHeaderPatterns`
   entries are resolved from the process's current working directory instead.
 - Doxygen `@code`/`@endcode` blocks are rendered as fenced `cpp` code blocks on both
-  gradual-disclosure member pages and single-file output, and so are Markdown fenced and indented code blocks.
+  gradual-disclosure member pages and single-file output, and so are Markdown fenced and indented code blocks in the
+  description and the `@details`/`@remarks` text.
 - A declaration preceded only by plain comments (a separator banner, a to-do note) shows the missing-comment
   placeholder in both output formats.
 - C++ text in the form of a Markdown link (`operator[](3)`) is shown as written, a link to a Doxygen `.html` page as its

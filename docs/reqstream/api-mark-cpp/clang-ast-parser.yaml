@@ -291,17 +291,21 @@ sections:
               - ClangAstParser_Parse_PlainComments_NotDocumentation
               - ClangAstParser_Parse_SeparatorBanners_NotDocumentation
               - ClangAstParser_Parse_StarBannerWithoutSpace_NotDocumentation
+              - ClangAstParser_Parse_StarAfterCommand_IsDocumentation
               - ClangAstParser_Parse_ExplicitConstructorsAndConversions_ReturnExplicitSpecifier
               - ClangAstParser_Parse_ConditionalExplicit_ReturnedAsWritten
           - id: ApiMarkCpp-ClangAstParser-ReturnMarkdownCodeBlocks
             title: >-
               ClangAstParser shall return every Markdown fenced code block (three or more backticks or tildes) and
-              indented code block (indented four source columns past the comment text, after a blank line) of a doc
-              comment as a code example in source order, with its lines as written, the sanitized language of the fence
-              info string (default cpp), and not as prose.
+              indented code block (indented four source columns past the comment text, after a blank line) in the
+              description paragraphs and the @details, @remarks, and @remark text of a doc comment as a code example
+              in source order, with its lines as written, the sanitized language of the fence info string (default
+              cpp), and not as prose; the text of other commands is returned as prose.
             justification: |
               Doxygen reads Markdown in comments, so authors write examples as fenced or indented code blocks.
-              Flattened into one line of escaped prose, such an example could neither be read nor copied.
+              Flattened into one line of escaped prose, such an example could neither be read nor copied. The
+              description and the details commands hold the examples in practice; other commands (@brief, @note,
+              @param) hold short prose, and @code serves code there.
             children:
               - Clang-AstDump-ExposesDocComments
             tests:

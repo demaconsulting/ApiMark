@@ -1375,6 +1375,45 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a comment whose command text or code starts with a star is documentation: only the text right
+    ///     after the comment's opener decides a star banner, not the text of a <c>@brief</c> (also written right after
+    ///     the command) or a <c>@code</c> line.
+    /// </summary>
+    /// <remarks>Regression test (#187 review): the first text anywhere in the comment was checked, so such docs were lost.</remarks>
+    [Fact]
+    public void ClangAstParser_Parse_StarAfterCommand_IsDocumentation()
+    {
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            /// @brief *Important* operation.
+            void spaced_brief();
+
+            ///@brief*Tight* operation.
+            void tight_brief();
+
+            ///@code
+            /// *p = 1;
+            ///@endcode
+            void code_first();
+            """;
+
+        // Act
+        var docs = ParseEmphasisHeader(header);
+
+        // Assert
+        Assert.Equal("*Important* operation.", docs["spaced_brief"]?.Summary);
+        Assert.Equal("*Tight* operation.", docs["tight_brief"]?.Summary);
+        var code = Assert.Single(docs["code_first"]!.Examples);
+        Assert.Equal("*p = 1;", code.Code);
+    }
+
+    /// <summary>
     ///     Validates that a Markdown fenced code block (backticks with a language, or tildes without one) is returned as
     ///     a code example with its lines as written (<c>&lt;</c>, <c>&amp;&amp;</c>, <c>'\t'</c>, and a blank line kept),
     ///     not as prose, that the text before and after it stays in the description (an escape in a code span kept as

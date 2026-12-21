@@ -469,7 +469,8 @@ Markdown in comments is passed through, as Doxygen supports it by default: empha
 would misread are escaped outside code: `<`, `>`, and an `&` that does not start an entity reference, so
 `A angle <T> and a < b && c > d` keeps its `<T>` (raw HTML tags other than the Doxygen ones listed below are shown as
 text). A line that starts with `#` and a raw HTML heading tag such as `<h2>` are shown as text too, so a comment cannot
-add a heading to the page. Markdown fenced and indented code blocks are code examples (see *Example Code Blocks*).
+add a heading to the page. Markdown fenced and indented code blocks in the description and in `@details`/`@remarks`
+are code examples (see *Example Code Blocks*).
 
 Three Doxygen conventions are shown as Doxygen shows them, outside code spans and code blocks:
 
@@ -601,6 +602,9 @@ a comment indented with tabs lines up when its lines use the same tabs; indent t
 text, or use a fence. The code keeps its lines as written, without the indentation of the fence or block. clang still
 reads a Doxygen command at the start of a line inside a Markdown fence (a `@param` line ends the block there, and `@c x`
 is shown as `\c x`, so that escapes such as `'\t'` stay as written), so use `@code` for code that holds such text.
+Markdown code blocks are recognized only in the description (the summary paragraph and the paragraphs after it) and in
+the text of `@details`, `@remarks`, and `@remark`; in the text of other commands, such as `@brief`, `@note`,
+`@warning`, `@param`, or `@return`, a fence or indented code is shown as prose, so use `@code` there.
 
 ## Output Structure
 

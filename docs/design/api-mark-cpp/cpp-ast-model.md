@@ -67,7 +67,8 @@ The members of the larger model types are:
   when deduced), `RequiresClause` (the constraint after the template header) and `TrailingRequiresClause` (the
   constraint after the declarator), both as written on one line without the `requires` keyword.
 - `CppDocComment`: `Examples` (init property, default empty), one `CppCodeExample` (`Code`, `Language`) per `@code`
-  block and per Markdown fenced or indented code block, in source order; `CppParamDoc`: `Direction` (init property,
+  block and per Markdown fenced or indented code block of the description or the `@details`/`@remarks` text, in source
+  order; `CppParamDoc`: `Direction` (init property,
   default `null`), the direction written on `@param[in]`, `@param[out]`, or `@param[in,out]` (`in`, `out`, `in,out`).
   The doc text is Markdown with `<`, `>`, and a stray `&` escaped outside code spans, and with C++ text in the form of a
   link written with `\[`.
