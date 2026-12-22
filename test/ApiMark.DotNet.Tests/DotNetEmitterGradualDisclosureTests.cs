@@ -64,6 +64,36 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.True(factory.HasWriter("", "api"), "Expected api index page to be created");
     }
 
+    /// <summary>
+    ///     Validates that the Types count of every <c>api.md</c> namespace row is the number of types its
+    ///     namespace page lists: the types declared directly in the namespace, without the nested types
+    ///     (listed on the pages of the types they are nested in) or the types of child namespaces.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_ApiIndexTypeCounts_MatchNamespacePageTypeRows()
+    {
+        // Arrange / Act
+        var factory = EmitFixture();
+
+        // Assert: the fixture namespace has types nested several levels deep, which get pages of their own
+        Assert.True(
+            factory.Writers.ContainsKey("ApiMark.DotNet.Fixtures/NestedInterfaceHost{1}/Inner{1}/INested{1}"),
+            "Expected a page for a type nested two levels deep");
+
+        // Assert: each namespace row's count equals the rows of its namespace page's type table
+        var namespaceTable = factory.GetWriter("", "api").Operations.OfType<TableOperation>().First();
+        Assert.NotEmpty(namespaceTable.Rows);
+        foreach (var row in namespaceTable.Rows)
+        {
+            var pageKey = Regex.Match(row[0], @"\]\((.*)\.md\)$").Groups[1].Value;
+            var typeRows = factory.Writers[pageKey].Operations
+                .OfType<TableOperation>()
+                .Where(t => t.Headers[0] == "Type")
+                .Sum(t => t.Rows.Count);
+            Assert.Equal(typeRows.ToString(System.Globalization.CultureInfo.InvariantCulture), row[1]);
+        }
+    }
+
     /// <summary>Validates that an AssemblyDescriptionAttribute value is emitted as a paragraph after the assembly-level heading on the api index page.</summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_AssemblyWithDescription_EmitsDescriptionParagraph()
@@ -1153,6 +1183,28 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.Equal(expectedMember, row[0]);
         var heading = factory.Writers[$"ApiMark.DotNet.Fixtures/{pageKey}"].Operations.OfType<HeadingOperation>().First();
         Assert.Equal(expectedHeading, heading.Text);
+    }
+
+    /// <summary>
+    ///     Validates that explicit interface implementations are listed among a type's other members by the
+    ///     names their rows show (<c>IOrderLineInfo.LineNumber</c> between <c>First</c> and <c>Last</c>, the
+    ///     non-generic <c>IEnumerable.GetEnumerator</c> before the generic one, and an explicit overload
+    ///     group before <c>Zap</c>), not by their metadata names.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_ExplicitInterfaceMembers_OrderedByShownName()
+    {
+        // Arrange / Act
+        var factory = EmitFixture();
+
+        // Assert: the label of each row, up to its parameter list, in table order
+        var tables = factory.Writers["ApiMark.DotNet.Fixtures/ExplicitOrderShapes"].Operations
+            .OfType<TableOperation>()
+            .Select(t => t.Rows.Select(r => Regex.Match(r[0], @"^\[([^(\]]*)").Groups[1].Value.TrimEnd()).ToList())
+            .ToList();
+        Assert.Contains(tables, names => names.SequenceEqual(["First", "IOrderLineInfo.LineNumber", "Last", "Next"]));
+        Assert.Contains(tables, names => names.SequenceEqual(
+            ["Add", "IEnumerable.GetEnumerator", @"IEnumerable\<int\>.GetEnumerator", "IOrderLineInfo.Seek", "Zap"]));
     }
 
     /// <summary>Validates the exact constructor row of the params fixture.</summary>

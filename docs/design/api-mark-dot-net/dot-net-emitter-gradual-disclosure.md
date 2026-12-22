@@ -47,7 +47,10 @@ explicitly-supplied `DotNetGeneratorOptions.LibraryDescription` option takes
 precedence when present; otherwise the compiled `AssemblyDescriptionAttribute`
 value is emitted as a fallback when present on the assembly. The
 all-namespaces table uses three columns: `Namespace`, `Types`, and `Description`,
-where `Types` contains the direct type count for each namespace.
+where `Types` contains the direct type count for each namespace: the types declared
+directly in it (`ByNamespace`), which are exactly the rows of its namespace page's type
+table. Nested types are not counted, because they are listed in the Nested Types section
+of the type they are nested in, and neither are the types of child namespaces.
 
 **WriteNamespacePage** (private): Writes the Markdown summary page for a
 single namespace.
@@ -96,8 +99,9 @@ single namespace.
   Operators, Nested Types) and writes one table row per member (or one representative row
   per method overload group), instance constructors first, then a static constructor written in source (listed
   only at the `All` tier, on the constructors' shared page, after the instance constructors), and then in ordinal
-  order of the member names
-  (`CollectTypePageMembers`, mirrored by `BuildMemberPageIndex`, so the order does not depend on the
+  order of the member names as shown — an explicit interface implementation under its C# name
+  (`IJsonLineInfo.LineNumber`), not its metadata name (`DotNetEmitter.OrderMembers`, used by
+  `CollectTypePageMembers` and mirrored by `BuildMemberPageIndex`, so the order does not depend on the
   machine's culture), with a link to the member's dedicated page; calls per-kind
   page writers for each member or member group.
   The Nested Types section is written unconditionally via `WriteNestedTypesSection`,

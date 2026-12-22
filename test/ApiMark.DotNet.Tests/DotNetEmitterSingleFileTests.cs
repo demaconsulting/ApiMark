@@ -745,6 +745,31 @@ public class DotNetEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Validates that the member bullet list of a type lists explicit interface implementations among
+    ///     its other members by the names the bullets show, not by their metadata names.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_ExplicitInterfaceMembers_OrderedByShownName()
+    {
+        // Arrange / Act
+        var writer = EmitFixture();
+
+        // Assert: the first member bullet list after the type heading, each label up to its parameter list
+        var operations = writer.Operations.ToList();
+        var headingIndex = operations.FindIndex(op => op is HeadingOperation { Text: "ExplicitOrderShapes" });
+        Assert.True(headingIndex >= 0, "ExplicitOrderShapes heading not found");
+        var bullets = operations.Skip(headingIndex).OfType<ParagraphOperation>()
+            .First(p => p.Text.StartsWith("- **", StringComparison.Ordinal)).Text;
+        var names = bullets.Split('\n').Select(line => line[4..line.IndexOfAny(['(', '*'], 4)]).ToList();
+        Assert.Equal(
+            [
+                "ExplicitOrderShapes", "Add", "First", "IEnumerable.GetEnumerator", @"IEnumerable\<int\>.GetEnumerator",
+                "IOrderLineInfo.LineNumber", "IOrderLineInfo.Seek", "IOrderLineInfo.Seek", "Last", "Next", "Zap",
+            ],
+            names);
+    }
+
+    /// <summary>
     ///     Validates that single-file output escapes names that contain Markdown syntax characters in
     ///     the namespace and member headings, the member bullets, and the parameter cells.
     /// </summary>

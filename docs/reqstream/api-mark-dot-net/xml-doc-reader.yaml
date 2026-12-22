@@ -547,6 +547,23 @@ sections:
               - XmlDocReader_GetRemarks_LineBreakBetweenInlineElements_KeepsLineBreak
               - XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine
               - XmlDocReader_GetSummary_InheritedExternalInlineElements_KeepsSpace
+          - id: ApiMarkDotNet-XmlDocReader-RenderParaAsParagraph
+            title: XmlDocReader shall render each para element as a paragraph of its own, separated by one blank line from the text, paragraphs, lists, and code blocks around it, in multi-line summary, remarks, returns, and value text and as a separate prose part of an example, and shall keep single-line summary, parameter, type-parameter, exception, and list-item text on one line with the paragraphs separated by one space.
+            justification: |
+              Authors split long documentation into para elements; joining them with a single line
+              break renders them as one Markdown paragraph, so prose and the list that follows it ran
+              together. A table cell or list item cannot hold a paragraph break, so there the
+              paragraphs must still read apart without breaking the line.
+            tests:
+              - XmlDocReader_GetSummaryMarkdown_ConsecutiveParas_SeparatedByBlankLine
+              - XmlDocReader_GetRemarks_ParaAdjacentToTextAndEmptyPara_EachParagraphSeparated
+              - XmlDocReader_GetRemarks_ParaWithCodeBlock_FencesBlockBetweenParagraphs
+              - XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine
+              - XmlDocReader_GetReturnsAndValue_Paras_SeparatedByBlankLine
+              - XmlDocReader_TableCellReaders_Paras_JoinedBySpaceOnOneLine
+              - XmlDocReader_GetRemarks_ParasInListItems_KeepItemsOnOneLine
+              - XmlDocReader_GetRemarks_InheritedParas_SeparatedByBlankLine
+              - XmlDocReader_GetExampleBlocks_ParaBetweenText_IsSeparateProsePart
           - id: ApiMarkDotNet-XmlDocReader-KeepLinkLabelsValid
             title: XmlDocReader shall escape the label of a Markdown link it writes from element text (an href reference, an HTML anchor, or an explicit see cref label that becomes a link) so that no backslash of the text escapes the link's closing bracket and every square bracket of the text stays escaped, without escaping a character twice.
             justification: |

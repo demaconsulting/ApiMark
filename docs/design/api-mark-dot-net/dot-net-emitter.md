@@ -227,7 +227,12 @@ These helpers are grouped by concern:
   `All` tier shows it. It is named `static Type` (`GetMethodGroupName`), so its heading and row read
   `static Widget()`, `GetAccessibilityPrefix` gives it no `private`, `BuildMethodSignature` declares it
   `static Widget()`, `GetMemberTypeRef` gives it no type (like an instance constructor), and
-  `DotNetNames.RawMemberName` names it after the type, so it shares the constructors' page. `IsCompilerGeneratedField`
+  `DotNetNames.RawMemberName` names it after the type, so it shares the constructors' page. `OrderMembers` is the one
+  listing order of a type's (or an extension block's) members, shared by both emitters and the cref-link page index:
+  `GetConstructorOrder`, then the ordinal order of the declared C# name without parameters (`GetDeclaredMemberName`,
+  the start of the member's heading and row, so an explicit interface implementation sorts as
+  `IJsonLineInfo.LineNumber`, not under its metadata name `MyLib.Json.IJsonLineInfo.LineNumber`), then the
+  metadata name to break ties between explicit implementations whose shown names read alike. `IsCompilerGeneratedField`
   treats a field as compiler-generated when its name contains angle brackets
   (auto-property and primary-constructor-property backing fields) *or* it
   carries `CompilerGeneratedAttribute` — the latter check is required for a

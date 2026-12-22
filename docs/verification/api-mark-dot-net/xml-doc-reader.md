@@ -1123,8 +1123,38 @@ on separate lines. Expected: remarks `` `a`\n`b` `` and the description `` `a` `
 
 **Indentation between blocks adds no blank line**: Arrange indented remarks with two `<para>` elements, a bullet
 list, a multi-line `<code>` block, and a final `<para>`. Expected:
-``First.\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.``. Tested by
+``First.\n\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.``. Tested by
 `XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine`.
+
+**Each para is its own paragraph**: Arrange a summary of two `<para>` elements. Expected: `GetSummaryMarkdown` returns
+`First paragraph.\n\nSecond paragraph.` and `GetSummary` returns `First paragraph. Second paragraph.`. Tested by
+`XmlDocReader_GetSummaryMarkdown_ConsecutiveParas_SeparatedByBlankLine`.
+
+**A para right after text, and empty paras**: Arrange remarks `Intro<para>One.</para><para/>Tail<para/><para/>End.`.
+Expected: `Intro\n\nOne.\n\nTail\n\nEnd.`, one blank line between the parts however many empty paras separate them.
+Tested by `XmlDocReader_GetRemarks_ParaAdjacentToTextAndEmptyPara_EachParagraphSeparated`.
+
+**A para holding a code block**: Arrange remarks whose first `<para>` holds prose and a multi-line `<code>` block,
+followed by a second `<para>`. Expected: the prose, the fenced block, and the second paragraph, each separated by one
+blank line. Tested by `XmlDocReader_GetRemarks_ParaWithCodeBlock_FencesBlockBetweenParagraphs`.
+
+**Paras in returns and value**: Expected: `R1.\n\nR2.` and `V1.\n\nV2.`. Tested by
+`XmlDocReader_GetReturnsAndValue_Paras_SeparatedByBlankLine`.
+
+**Paras in table cells stay on one line**: Arrange a `<typeparam>` with text before two paras, a `<param>` whose second
+para holds a multi-line `<code>` block, and an `<exception>` with an empty para between two paras. Expected:
+`Intro T1. T2.`, ``P1. P2: `x = 1; y = 2;` ``, and `E1. E2.`, none with a line break. Tested by
+`XmlDocReader_TableCellReaders_Paras_JoinedBySpaceOnOneLine`.
+
+**Paras in list items stay on one line**: Arrange a bullet list item and a table list item whose term and description
+are paras. Expected: `- A1. A2.` and the row `| K | D1. D2. |`. Tested by
+`XmlDocReader_GetRemarks_ParasInListItems_KeepItemsOnOneLine`.
+
+**Inherited paras**: Arrange a member whose `<inheritdoc cref>` target has two remarks paras. Expected:
+`First.\n\nSecond.`. Tested by `XmlDocReader_GetRemarks_InheritedParas_SeparatedByBlankLine`.
+
+**An example para between text**: Arrange `<example>Intro<para>Middle.</para>Tail</example>`. Expected: three prose
+parts, `Intro`, `Middle.`, and `Tail`. Tested by `XmlDocReader_GetExampleBlocks_ParaBetweenText_IsSeparateProsePart`.
 
 **Space kept in inherited external documentation**: Arrange a member with a bare `<inheritdoc/>` whose base member is
 documented in a referenced assembly's XML file as `Runs <c>a</c> <c>b</c>.`, read through an

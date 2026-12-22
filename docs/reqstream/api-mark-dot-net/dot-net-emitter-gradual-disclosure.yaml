@@ -7,14 +7,17 @@ sections:
       - title: DotNetEmitterGradualDisclosure Requirements
         requirements:
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitApiIndexPage
-            title: DotNetEmitterGradualDisclosure shall emit an api.md index page listing all namespaces with type counts.
+            title: DotNetEmitterGradualDisclosure shall emit an api.md index page listing all namespaces with type counts, each the number of types declared directly in the namespace, which its namespace page lists, without nested types or the types of child namespaces.
             justification: |
               The api.md entrypoint gives AI agents and human readers a complete navigation
               map in a single read. Listing all namespaces with type counts provides scope
-              signal without requiring further page traversal.
+              signal without requiring further page traversal. The count matches the rows a
+              reader finds on the namespace page; nested types are listed on the pages of the
+              types they are nested in.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_ValidModel_CreatesApiIndexPage
               - DotNetEmitterGradualDisclosure_Emit_ValidModel_ApiIndexContainsAssemblyNameHeading
+              - DotNetEmitterGradualDisclosure_Emit_ApiIndexTypeCounts_MatchNamespacePageTypeRows
               - DotNetGenerator_OutputFiles_FollowNamingConvention
               - DotNetGenerator_Generate_ApiMd_ListsAllNamespacesWithTypeCount
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-IndexUsesConfiguredTitle
@@ -468,13 +471,16 @@ sections:
               - DotNetEmitterGradualDisclosure_Emit_RefReturningMembers_TypeCellKeepsRefKeyword
               - DotNetEmitterGradualDisclosure_Emit_RefFields_TypeCellKeepsRefKeyword
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-SortNamesInOrdinalOrder
-            title: DotNetEmitterGradualDisclosure shall list child namespaces, and the members of each type page with constructors first, in an ordinal order of their names, independent of the machine's culture.
+            title: DotNetEmitterGradualDisclosure shall list child namespaces, and the members of each type page with constructors first, in an ordinal order of their names as shown, with an explicit interface implementation ordered by its interface-qualified C# name, independent of the machine's culture.
             justification: |
               Generated pages are committed and compared between builds; a culture-aware order of
               names such as alpha and Beta changes from machine to machine without any change to
-              the API, producing spurious differences.
+              the API, producing spurious differences. Ordering an explicit interface implementation
+              by its metadata name, which starts with the interface's namespace, placed it among
+              unrelated names, so the visible list was not in order.
             tests:
               - DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder
+              - DotNetEmitterGradualDisclosure_Emit_ExplicitInterfaceMembers_OrderedByShownName
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-ListExtensionBlocks
             title: DotNetEmitterGradualDisclosure shall write, on the page of a static class that declares C# 14 extension blocks, an Extension Members section with one sub-section per block holding the block's declaration, its documentation, a Type Parameters table, a Receiver table for a named receiver, and a table of the block's members and operators, and shall write the type's Operators section only for operators the type declares itself.
             justification: |

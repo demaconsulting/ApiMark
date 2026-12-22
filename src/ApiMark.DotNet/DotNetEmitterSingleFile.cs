@@ -318,12 +318,9 @@ internal sealed class DotNetEmitterSingleFile
             return;
         }
 
-        // Collect visible members: constructors first, then by name, compared by ordinal value so the
-        // order never depends on the machine's culture
-        var allMembers = _emitter.GetVisibleMembers(type)
-            .OrderBy(GetConstructorOrder)
-            .ThenBy(m => m.Name, StringComparer.Ordinal)
-            .ToList();
+        // Collect visible members: constructors first, then by shown name, compared by ordinal value so
+        // the order never depends on the machine's culture
+        var allMembers = OrderMembers(_emitter.GetVisibleMembers(type)).ToList();
 
         if (allMembers.Count > 0)
         {
@@ -419,8 +416,8 @@ internal sealed class DotNetEmitterSingleFile
             writer.WriteTable(ReceiverTableHeaders, [BuildReceiverRow(block, _model.XmlDocs, null, LinkifyPlain(context))]);
         }
 
-        // The members in page order: by ordinal name, as the type's own members are listed
-        var members = block.Members.OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
+        // The members in page order: by shown name, as the type's own members are listed
+        var members = OrderMembers(block.Members).ToList();
         WriteMemberBulletList(writer, members);
         foreach (var member in members)
         {
