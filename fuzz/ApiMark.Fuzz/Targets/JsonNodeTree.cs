@@ -7,10 +7,12 @@ namespace ApiMark.Fuzz.Targets;
 /// </summary>
 /// <remarks>
 ///     The oracles compare an input with what the code under test wrote from it. That code copies tokens with their
-///     original bytes, escapes included, so the oracles compare raw bytes and never decode a string: a decoded
-///     comparison would throw for a string that holds an escaped lone surrogate, which is valid JSON, and would
-///     report a false defect. The tree is built and compared without recursion, so a value nested as deep as the
-///     reader allows cannot exhaust the stack.
+///     original bytes, escapes included, so the oracles compare raw bytes and never compare decoded strings. The
+///     decoded text of every string and property name is kept as well, but only to classify a value as the code under
+///     test classifies it (a property named <c>inner</c> or <c>kind</c>, a kind name): the code under test compares
+///     names and kinds after unescaping. A string that holds an escaped lone surrogate, which is valid JSON, cannot be
+///     decoded; it has no text instead of failing the read, which would report a false defect. The tree is built and
+///     compared without recursion, so a value nested as deep as the reader allows cannot exhaust the stack.
 /// </remarks>
 internal sealed class JsonNodeTree
 {
@@ -19,10 +21,12 @@ internal sealed class JsonNodeTree
     /// </summary>
     /// <param name="token">The token that starts the value.</param>
     /// <param name="raw">The raw bytes of a scalar (between the quotes for a string); empty for a container.</param>
-    private JsonNodeTree(JsonTokenType token, byte[] raw)
+    /// <param name="text">The decoded text of a string; null for any other value and for a string that cannot be decoded.</param>
+    private JsonNodeTree(JsonTokenType token, byte[] raw, string? text)
     {
         Token = token;
         Raw = raw;
+        Text = text;
     }
 
     /// <summary>
@@ -34,6 +38,12 @@ internal sealed class JsonNodeTree
     /// <summary>Gets the raw bytes of a scalar (between the quotes for a string); empty for a container.</summary>
     internal byte[] Raw { get; }
 
+    /// <summary>
+    ///     Gets the decoded text of a string, for classification only; null for any other value and for a string that
+    ///     cannot be decoded (an escaped lone surrogate).
+    /// </summary>
+    internal string? Text { get; }
+
     /// <summary>Gets the properties of an object, in document order; empty for any other value.</summary>
     internal List<JsonNodeProperty> Properties { get; } = [];
 
@@ -44,10 +54,6 @@ internal sealed class JsonNodeTree
     ///     Reads one value from a reader positioned on its first token.
     /// </summary>
     /// <param name="reader">The reader, on the first token of the value; left on its last token.</param>
-    /// <param name="innerName">
-    ///     The name that marks a property as <see cref="JsonNodeProperty.IsInner"/>, compared after unescaping, as
-    ///     the code under test compares it.
-    /// </param>
     /// <param name="hasUndecodableString">
     ///     Set to <see langword="true"/> as soon as a string or property name is read that cannot be decoded (an escaped
     ///     lone surrogate); left unchanged otherwise. It is set even when the read fails later with a
@@ -55,7 +61,7 @@ internal sealed class JsonNodeTree
     /// </param>
     /// <returns>The value.</returns>
     /// <exception cref="JsonException">Thrown when the reader finds the JSON invalid or cut short.</exception>
-    internal static JsonNodeTree Read(ref Utf8JsonReader reader, ReadOnlySpan<byte> innerName, ref bool hasUndecodableString)
+    internal static JsonNodeTree Read(ref Utf8JsonReader reader, ref bool hasUndecodableString)
     {
         var root = Create(ref reader, ref hasUndecodableString);
         if (!IsContainer(root.Token))
@@ -67,7 +73,7 @@ internal sealed class JsonNodeTree
         var open = new Stack<JsonNodeTree>();
         open.Push(root);
         byte[]? pendingName = null;
-        var pendingIsInner = false;
+        string? pendingText = null;
         while (open.Count > 0)
         {
             if (!reader.Read())
@@ -85,7 +91,7 @@ internal sealed class JsonNodeTree
             if (token == JsonTokenType.PropertyName)
             {
                 pendingName = reader.ValueSpan.ToArray();
-                pendingIsInner = NameEquals(ref reader, innerName, ref hasUndecodableString);
+                pendingText = Decode(ref reader, ref hasUndecodableString);
                 continue;
             }
 
@@ -94,7 +100,7 @@ internal sealed class JsonNodeTree
             var parent = open.Peek();
             if (parent.Token == JsonTokenType.StartObject)
             {
-                parent.Properties.Add(new JsonNodeProperty(pendingName!, pendingIsInner, value));
+                parent.Properties.Add(new JsonNodeProperty(pendingName!, pendingText, value));
             }
             else
             {
@@ -152,54 +158,29 @@ internal sealed class JsonNodeTree
     }
 
     /// <summary>
-    ///     Compares the property name the reader is on with a name, after unescaping, without failing on a name
-    ///     that cannot be unescaped.
+    ///     Decodes the string or property name the reader is on, without failing on one that cannot be decoded.
     /// </summary>
     /// <remarks>
-    ///     A property name that holds an escaped lone surrogate is valid JSON, but
-    ///     <see cref="Utf8JsonReader.ValueTextEquals(ReadOnlySpan{byte})"/> throws
-    ///     <see cref="InvalidOperationException"/> when it unescapes it. Such a name is recorded in
-    ///     <paramref name="hasUndecodableString"/> and is simply not the name compared with. The code under test
-    ///     makes the same comparison on every property name of the root and of its top-level nodes, the only names
-    ///     whose <see cref="JsonNodeProperty.IsInner"/> an oracle reads, so it fails on such a name there with that
-    ///     documented exception and no oracle runs.
+    ///     A string or property name that holds an escaped lone surrogate is valid JSON, but
+    ///     <see cref="Utf8JsonReader.GetString"/> throws <see cref="InvalidOperationException"/> when it unescapes it.
+    ///     Such a value is recorded in <paramref name="hasUndecodableString"/> and has no text. The code under test
+    ///     decodes every property name of the root and of its namespace-scope nodes, and every <c>id</c>,
+    ///     <c>kind</c>, and <c>name</c> it reads, so it fails there with that documented exception and no oracle
+    ///     runs; a value it does not read has no text here and is simply not classified.
     /// </remarks>
-    /// <param name="reader">The reader, on a property name.</param>
-    /// <param name="name">The name to compare with.</param>
-    /// <param name="hasUndecodableString">Set to <see langword="true"/> when the property name cannot be decoded.</param>
-    /// <returns>True when the unescaped property name equals <paramref name="name"/>.</returns>
-    private static bool NameEquals(ref Utf8JsonReader reader, ReadOnlySpan<byte> name, ref bool hasUndecodableString)
-    {
-        if (!CanDecode(ref reader))
-        {
-            hasUndecodableString = true;
-            return false;
-        }
-
-        return reader.ValueTextEquals(name);
-    }
-
-    /// <summary>
-    ///     Tells whether the string or property name the reader is on can be decoded: an unescaped one always can,
-    ///     because the reader has validated its UTF-8, and an escaped one can unless it holds a lone surrogate.
-    /// </summary>
     /// <param name="reader">The reader, on a string or property name.</param>
-    /// <returns>True when the value can be decoded.</returns>
-    private static bool CanDecode(ref Utf8JsonReader reader)
+    /// <param name="hasUndecodableString">Set to <see langword="true"/> when the value cannot be decoded.</param>
+    /// <returns>The decoded text, or null when the value cannot be decoded.</returns>
+    private static string? Decode(ref Utf8JsonReader reader, ref bool hasUndecodableString)
     {
-        if (!reader.ValueIsEscaped)
-        {
-            return true;
-        }
-
         try
         {
-            reader.GetString();
-            return true;
+            return reader.GetString();
         }
         catch (InvalidOperationException)
         {
-            return false;
+            hasUndecodableString = true;
+            return null;
         }
     }
 
@@ -211,12 +192,9 @@ internal sealed class JsonNodeTree
     /// <returns>The node, without children.</returns>
     private static JsonNodeTree Create(ref Utf8JsonReader reader, ref bool hasUndecodableString)
     {
-        if (reader.TokenType == JsonTokenType.String && !CanDecode(ref reader))
-        {
-            hasUndecodableString = true;
-        }
-
-        return new(reader.TokenType, IsContainer(reader.TokenType) ? [] : reader.ValueSpan.ToArray());
+        var token = reader.TokenType;
+        var text = token == JsonTokenType.String ? Decode(ref reader, ref hasUndecodableString) : null;
+        return new(token, IsContainer(token) ? [] : reader.ValueSpan.ToArray(), text);
     }
 
     /// <summary>
@@ -232,6 +210,16 @@ internal sealed class JsonNodeTree
 ///     One property of a <see cref="JsonNodeTree"/> object.
 /// </summary>
 /// <param name="Name">The raw bytes of the property name, between the quotes.</param>
-/// <param name="IsInner">Whether the name, unescaped, is the name of the property that holds child nodes.</param>
+/// <param name="Text">
+///     The decoded property name, for classification only; null when it cannot be decoded (an escaped lone
+///     surrogate).
+/// </param>
 /// <param name="Value">The value of the property.</param>
-internal readonly record struct JsonNodeProperty(byte[] Name, bool IsInner, JsonNodeTree Value);
+internal readonly record struct JsonNodeProperty(byte[] Name, string? Text, JsonNodeTree Value)
+{
+    /// <summary>
+    ///     Gets a value indicating whether the decoded name is <c>inner</c>, the property that holds the child nodes
+    ///     of a clang node, compared after unescaping as the code under test compares it.
+    /// </summary>
+    internal bool IsInner => Text == "inner";
+}

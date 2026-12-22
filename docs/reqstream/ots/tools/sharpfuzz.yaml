@@ -26,7 +26,7 @@ sections:
             # the test assembly and replay the committed seed corpora. Each ID matches a TestCase Name in the test
             # TRX output (artifacts/**/*.trx in CI); ReqStream consumes the artifacts/**/*.trx glob.
             tests:
-              - FuzzCorpus_Replay_ClangJson_EveryInputIsHandled
+              - FuzzCorpus_Replay_EveryTarget_EveryInputIsHandled
               - FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed
               - FuzzCorpus_Registry_EveryTarget_IsRegistered
               - FuzzCorpus_SeedReplay_HangingTarget_ReportsFailureNamingSeed
@@ -46,4 +46,11 @@ sections:
               - ClangJsonTarget_CheckPruned_TopLevelNodeDropped_ThrowsFuzzCrashException
               - ClangJsonTarget_CheckPruned_OutputLargerThanInput_ThrowsFuzzCrashException
               - ClangJsonTarget_CheckPruned_TopLevelPropertyChanged_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_RealPruneOutputWithNamespaces_DoesNotThrow
+              - ClangJsonTarget_CheckPruned_RetainedChildReplacedByEmptyObject_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_RetainedChildNameChanged_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_RetainedChildKindChanged_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_RetainedChildrenReordered_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_NamespaceInnerDropped_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept
               - ClangJsonTarget_TryReadFirstValue_TrailingContentAndInvalidJson_ReadsFirstValueOnly

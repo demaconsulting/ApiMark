@@ -17,11 +17,24 @@ namespace ApiMark.Fuzz.Tests;
 /// </remarks>
 public class ClangJsonTargetTests
 {
+    /// <summary>A header under the include root of the fixed layout that is not the selected header.</summary>
+    private const string OtherHeader = "/apimark-fuzz/include/other.h";
+
     /// <summary>A translation unit with one record in the selected header and one in another header of the root.</summary>
     private static readonly string OwnershipAst =
         "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
         Record("0x10", "Owned", ClangJsonTarget.SelectedHeader) + "," +
-        Record("0x20", "Other", "/apimark-fuzz/include/other.h") + "]}";
+        Record("0x20", "Other", OtherHeader) + "]}";
+
+    /// <summary>
+    ///     A translation unit whose namespace holds a record of the selected header and one of another header, followed
+    ///     by a namespace with a reserved name: pruning reduces the first namespace and leaves out the second one's
+    ///     children.
+    /// </summary>
+    private static readonly string NamespaceAst =
+        "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+        Namespace("0x2", "ns", Record("0x10", "Owned", ClangJsonTarget.SelectedHeader) + "," + Record("0x20", "Other", OtherHeader)) + "," +
+        Namespace("0x3", "__detail", Record("0x30", "Hidden", ClangJsonTarget.SelectedHeader)) + "]}";
 
     /// <summary>
     ///     Verifies that an input that is not valid JSON is handled: the documented JSON error is not a defect.
@@ -187,7 +200,7 @@ public class ClangJsonTargetTests
             ClangJsonTarget.CheckPruned(input, "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[]}", bytes.Length));
 
         // Assert - the message names the root
-        Assert.Contains("the root", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("properties of root", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -206,7 +219,7 @@ public class ClangJsonTargetTests
             ClangJsonTarget.CheckPruned(input, "{\"id\":\"0x1\",\"inner\":[{\"id\":\"0x2\"}]}", bytes.Length));
 
         // Assert - the message names the root inner array
-        Assert.Contains("root inner array", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("inner array root.inner ", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -247,6 +260,146 @@ public class ClangJsonTargetTests
     }
 
     /// <summary>
+    ///     Verifies that the oracle accepts the real output of pruning for nested namespaces, where pruning reduces a
+    ///     namespace's children and leaves out the children of a namespace with a reserved name.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_RealPruneOutputWithNamespaces_DoesNotThrow()
+    {
+        // Arrange - the real pruned document
+        var bytes = Encoding.UTF8.GetBytes(NamespaceAst);
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
+        var pruned = ClangJsonTarget.Prune(NamespaceAst);
+
+        // Act
+        ClangJsonTarget.CheckPruned(input, pruned, bytes.Length);
+
+        // Assert - pruning did reduce the document as described, so the oracle accepted real reductions
+        Assert.Contains("\"OwnedField\"", pruned, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"OtherField\"", pruned, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"Hidden\"", pruned, StringComparison.Ordinal);
+        Assert.Contains("\"__detail\"", pruned, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the oracle reports a pruned document in which a kept child of a namespace was replaced by an
+    ///     empty object.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_RetainedChildReplacedByEmptyObject_ThrowsFuzzCrashException()
+    {
+        // Arrange - the real pruned document, with the owned record in the namespace replaced by {}
+        var (input, pruned, byteCount) = PruneNamespaceAst();
+        var corrupted = ReplaceOnce(pruned, Record("0x10", "Owned", ClangJsonTarget.SelectedHeader), "{}");
+
+        // Act
+        var exception = Assert.Throws<FuzzCrashException>(() => ClangJsonTarget.CheckPruned(input, corrupted, byteCount));
+
+        // Assert - the message names the record inside the namespace
+        Assert.Contains("properties other than inner of root.inner[0].inner[0]", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the oracle reports a pruned document in which a kept child of a namespace changed its name.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_RetainedChildNameChanged_ThrowsFuzzCrashException()
+    {
+        // Arrange - the real pruned document, with the owned record renamed
+        var (input, pruned, byteCount) = PruneNamespaceAst();
+        var corrupted = ReplaceOnce(pruned, "\"name\":\"Owned\",", "\"name\":\"Owner\",");
+
+        // Act
+        var exception = Assert.Throws<FuzzCrashException>(() => ClangJsonTarget.CheckPruned(input, corrupted, byteCount));
+
+        // Assert - the message names the record and the property
+        Assert.Contains("root.inner[0].inner[0], property 'name'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the oracle reports a pruned document in which a kept child of a namespace changed its kind,
+    ///     and one in which a node inside a kept record changed its kind.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_RetainedChildKindChanged_ThrowsFuzzCrashException()
+    {
+        // Arrange - the real pruned document, with the kind of the owned record, or of its field, changed
+        var (input, pruned, byteCount) = PruneNamespaceAst();
+        var recordKind = ReplaceOnce(pruned, "\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\"", "\"id\":\"0x10\",\"kind\":\"EnumDecl\"");
+        var fieldKind = ReplaceOnce(pruned, "\"kind\":\"FieldDecl\",\"name\":\"OwnedField\"", "\"kind\":\"VarDecl\",\"name\":\"OwnedField\"");
+
+        // Act
+        var recordException = Assert.Throws<FuzzCrashException>(() => ClangJsonTarget.CheckPruned(input, recordKind, byteCount));
+        var fieldException = Assert.Throws<FuzzCrashException>(() => ClangJsonTarget.CheckPruned(input, fieldKind, byteCount));
+
+        // Assert - the record's kind is named; the record's children are copied whole, so its inner is named
+        Assert.Contains("root.inner[0].inner[0], property 'kind'", recordException.Message, StringComparison.Ordinal);
+        Assert.Contains("root.inner[0].inner[0], property 'inner'", fieldException.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the oracle reports a pruned document in which two kept children of a namespace changed places.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_RetainedChildrenReordered_ThrowsFuzzCrashException()
+    {
+        // Arrange - the real pruned document, with the owned record and the reduced record swapped
+        var (input, pruned, byteCount) = PruneNamespaceAst();
+        var owned = Record("0x10", "Owned", ClangJsonTarget.SelectedHeader);
+        var other = RecordHead("0x20", "Other", OtherHeader) + "}";
+        var corrupted = ReplaceOnce(pruned, owned + "," + other, other + "," + owned);
+
+        // Act
+        var exception = Assert.Throws<FuzzCrashException>(() => ClangJsonTarget.CheckPruned(input, corrupted, byteCount));
+
+        // Assert - the first element of the namespace is named
+        Assert.Contains("root.inner[0].inner[0]", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the oracle reports a pruned document that left out the children of a namespace whose name is
+    ///     not reserved, which pruning always keeps.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_NamespaceInnerDropped_ThrowsFuzzCrashException()
+    {
+        // Arrange - the real pruned document, without the children of the first namespace
+        var (input, pruned, byteCount) = PruneNamespaceAst();
+        var children = Record("0x10", "Owned", ClangJsonTarget.SelectedHeader) + "," + RecordHead("0x20", "Other", OtherHeader) + "}";
+        var corrupted = ReplaceOnce(pruned, ",\"inner\":[" + children + "]", string.Empty);
+
+        // Act
+        var exception = Assert.Throws<FuzzCrashException>(() => ClangJsonTarget.CheckPruned(input, corrupted, byteCount));
+
+        // Assert - the namespace and its kind are named
+        Assert.Contains("root.inner[0] lost 1 inner properties", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'NamespaceDecl'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that, of repeated <c>inner</c> properties of a node that pruning can reduce, the oracle accepts
+    ///     leaving out the first ones and keeping the last, but not keeping an earlier one in place of the last.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept()
+    {
+        // Arrange - a record that pruning could leave out, with two inner properties
+        var text = "{\"inner\":[{\"id\":\"0x2\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":1},\"inner\":[1],\"inner\":[2]}]}";
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
+        const string prefix = "{\"inner\":[{\"id\":\"0x2\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":1}";
+
+        // Act
+        ClangJsonTarget.CheckPruned(input, prefix + ",\"inner\":[2]}]}", bytes.Length);
+        ClangJsonTarget.CheckPruned(input, prefix + "}]}", bytes.Length);
+        var exception = Assert.Throws<FuzzCrashException>(() =>
+            ClangJsonTarget.CheckPruned(input, prefix + ",\"inner\":[1]}]}", bytes.Length));
+
+        // Assert - the kept property is compared with the last one of the run
+        Assert.Contains("root.inner[0], property 'inner'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that the validity check reads only the first JSON value and rejects a value that is not valid.
     /// </summary>
     [Fact]
@@ -270,7 +423,53 @@ public class ClangJsonTargetTests
     /// <param name="file">The file of the record's location.</param>
     /// <returns>The JSON text of the record.</returns>
     private static string Record(string id, string name, string file) =>
+        RecordHead(id, name, file) +
+        $",\"inner\":[{{\"id\":\"{id}1\",\"kind\":\"FieldDecl\",\"name\":\"{name}Field\",\"type\":{{\"qualType\":\"int\"}}}}]}}";
+
+    /// <summary>
+    ///     Builds the properties of a record before its <c>inner</c>, without the closing brace: the record as pruning
+    ///     writes it when it leaves out the record's children, once the brace is added.
+    /// </summary>
+    /// <param name="id">The id of the record.</param>
+    /// <param name="name">The name of the record.</param>
+    /// <param name="file">The file of the record's location.</param>
+    /// <returns>The JSON text of the record's start.</returns>
+    private static string RecordHead(string id, string name, string file) =>
         $"{{\"id\":\"{id}\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":7,\"file\":\"{file}\",\"line\":1,\"col\":8,\"tokLen\":5}}," +
-        $"\"name\":\"{name}\",\"tagUsed\":\"struct\",\"completeDefinition\":true," +
-        $"\"inner\":[{{\"id\":\"{id}1\",\"kind\":\"FieldDecl\",\"name\":\"{name}Field\",\"type\":{{\"qualType\":\"int\"}}}}]}}";
+        $"\"name\":\"{name}\",\"tagUsed\":\"struct\",\"completeDefinition\":true";
+
+    /// <summary>
+    ///     Builds a namespace located in the selected header.
+    /// </summary>
+    /// <param name="id">The id of the namespace.</param>
+    /// <param name="name">The name of the namespace.</param>
+    /// <param name="children">The JSON text of the children, separated by commas.</param>
+    /// <returns>The JSON text of the namespace.</returns>
+    private static string Namespace(string id, string name, string children) =>
+        $"{{\"id\":\"{id}\",\"kind\":\"NamespaceDecl\",\"loc\":{{\"offset\":10,\"file\":\"{ClangJsonTarget.SelectedHeader}\",\"line\":1,\"col\":11,\"tokLen\":2}}," +
+        $"\"name\":\"{name}\",\"inner\":[{children}]}}";
+
+    /// <summary>
+    ///     Prunes <see cref="NamespaceAst"/> with the fixed layout and reads it as the oracle reads an input.
+    /// </summary>
+    /// <returns>The input as read by the validity check, the real pruned text, and the input's byte count.</returns>
+    private static (JsonNodeTree Input, string Pruned, int ByteCount) PruneNamespaceAst()
+    {
+        var bytes = Encoding.UTF8.GetBytes(NamespaceAst);
+        return (ClangJsonTarget.TryReadFirstValue(bytes, out _)!, ClangJsonTarget.Prune(NamespaceAst), bytes.Length);
+    }
+
+    /// <summary>
+    ///     Replaces the only occurrence of a fragment, so that a corruption of a pruned document cannot silently miss.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="fragment">The fragment, which must occur exactly once.</param>
+    /// <param name="replacement">The replacement.</param>
+    /// <returns>The text with the fragment replaced.</returns>
+    private static string ReplaceOnce(string text, string fragment, string replacement)
+    {
+        var index = text.IndexOf(fragment, StringComparison.Ordinal);
+        Assert.True(index >= 0 && text.IndexOf(fragment, index + 1, StringComparison.Ordinal) < 0, $"Fragment not found exactly once: {fragment}");
+        return string.Concat(text.AsSpan(0, index), replacement, text.AsSpan(index + fragment.Length));
+    }
 }

@@ -31,8 +31,9 @@ namespace ApiMark.Fuzz.Targets;
 ///         is a defect.
 ///     </para>
 ///     <para>
-///         Oracles: when pruning succeeds, <see cref="CheckPruned"/> checks the structural promises that hold by
-///         design. Idempotence (pruning the pruned document again gives the same document) is deliberately not
+///         Oracles: when pruning succeeds, <see cref="CheckPruned"/> compares the pruned document with the input,
+///         node by node at every depth, and allows only what pruning promises to change: leaving out the
+///         <c>inner</c> property of a namespace-scope node that it can leave out. Idempotence (pruning the pruned document again gives the same document) is deliberately not
 ///         checked: the ownership of a node can depend on a location printed inside a part that pruning drops,
 ///         because clang prints a location's file only when it changes, so a second pass can attribute a node to a
 ///         different file than the first one did.
@@ -59,9 +60,6 @@ internal static class ClangJsonTarget
     ///     oracle check fewer inputs, never report a false defect.
     /// </summary>
     private const int ParserMaxDepth = 2048;
-
-    /// <summary>The name of the property that holds the child nodes of a clang node.</summary>
-    private static readonly byte[] InnerName = "inner"u8.ToArray();
 
     /// <summary>The reader options of the validity check and the oracle: the depth limit of the parser's reader.</summary>
     private static readonly JsonReaderOptions ReaderOptions = new() { MaxDepth = ParserMaxDepth };
@@ -147,14 +145,36 @@ internal static class ClangJsonTarget
     ///     Checks a pruned document against the promises of pruning, and throws for the first one it breaks.
     /// </summary>
     /// <remarks>
-    ///     The promises, which hold by design for every valid input: the pruned text is one valid JSON value
-    ///     (O1); it is no larger than the input, because pruning only leaves out properties and whitespace and
-    ///     copies every token with its original bytes (O2); a root that is not an object is copied whole, and an
-    ///     object root keeps every property in order, with every value other than <c>inner</c> unchanged (O3); a
-    ///     root <c>inner</c> array keeps every element, and each object element (a namespace-scope node) keeps
-    ///     every property other than <c>inner</c> unchanged and in order, and has no more <c>inner</c> properties
-    ///     than before (O4). Values are compared token by token with their raw bytes, so whitespace is ignored and
-    ///     no string is decoded.
+    ///     <para>
+    ///         The promises, which hold by design for every valid input (the design of <c>ClangAstParser</c>, section
+    ///         <i>Streaming input</i>, and the <c>AstPruner</c> and <c>PrunedJsonWriter</c> classes): pruning only
+    ///         leaves out <c>inner</c> properties of namespace-scope nodes, each with its whole value, and copies every
+    ///         other token with its original bytes, adding only structure and commas. It never removes, adds, or
+    ///         reorders an array element or any other property, and it never rewrites a value: it does not inject or
+    ///         rewrite a location's <c>file</c>, although clang prints a file only when it changes and a dropped part
+    ///         can hold the location that printed it.
+    ///     </para>
+    ///     <para>
+    ///         So: the pruned text is one valid JSON value (O1); it is no larger than the input (O2); a root that is not
+    ///         an object is copied whole, and an object root keeps every property in order, with every value other than
+    ///         an <c>inner</c> array unchanged (O3). Every <c>inner</c> array of the root, and every kept <c>inner</c>
+    ///         array of a namespace-scope node that can hold namespace-scope nodes, keeps every element in order; an
+    ///         element that is not an object is unchanged, and an object element is a namespace-scope node (O4). A
+    ///         namespace-scope node keeps every property other than <c>inner</c>, in order and unchanged; a kept
+    ///         <c>inner</c> value is unchanged unless it is an array that can hold namespace-scope nodes, which is
+    ///         checked in turn by O4; and an <c>inner</c> property is left out only where pruning can leave it out (O5).
+    ///         Values are compared token by token with their raw bytes, so whitespace is ignored and no value is
+    ///         compared decoded; names and kinds are classified after unescaping, as the pruner classifies them.
+    ///     </para>
+    ///     <para>
+    ///         Limits: whether a node is owned depends on the location replay, which this oracle does not repeat, so it
+    ///         checks necessary conditions only (see <see cref="ScopedNodeState"/>): a node that pruning could reduce
+    ///         or leave out by its properties is accepted whether or not it was, and a node that the replay takes for a
+    ///         bare location (an object whose first property is a numeric <c>offset</c>) is held to the rules of its
+    ///         properties although the pruner copies it whole. The oracle never rejects what pruning can write; a
+    ///         defect that only removes or keeps the <c>inner</c> of a node that could be reduced or dropped is not
+    ///         seen.
+    ///     </para>
     /// </remarks>
     /// <param name="input">The first JSON value of the input, as read by <see cref="TryReadFirstValue"/>.</param>
     /// <param name="pruned">The text that pruning returned.</param>
@@ -182,74 +202,185 @@ internal static class ClangJsonTarget
 
         if (input.Token != JsonTokenType.StartObject)
         {
-            RequireEqual(input, output, "the root");
+            RequireEqual(input, output, DocumentPath.Root);
             return;
         }
 
-        // O3: an object root keeps every property, in order, and every value other than inner
-        RequireSameNames(input.Properties, output.Properties, includeInner: true, "the root");
+        // O3: an object root keeps every property, in order, and every value other than an inner array
+        RequireSameNames(input.Properties, output.Properties, includeInner: true, DocumentPath.Root);
+        var pending = new Stack<ScopedArray>();
         for (var index = 0; index < input.Properties.Count; index++)
         {
-            var (name, isInner, value) = input.Properties[index];
-            var prunedValue = output.Properties[index].Value;
-            if (!isInner || value.Token != JsonTokenType.StartArray)
+            var property = input.Properties[index];
+            if (property.IsInner && property.Value.Token == JsonTokenType.StartArray)
             {
-                RequireEqual(value, prunedValue, $"root property '{Encoding.UTF8.GetString(name)}'");
-                continue;
+                pending.Push(new ScopedArray(property.Value, output.Properties[index].Value, DocumentPath.Root.Property(property.Name)));
             }
+            else
+            {
+                RequireEqualProperty(property, output.Properties[index], DocumentPath.Root);
+            }
+        }
 
-            // O4: a root inner array keeps every element; its nodes lose at most their inner properties
-            CheckScopedElements(value, prunedValue);
+        // O4 and O5, without recursion: namespaces can nest as deep as the reader allows
+        while (pending.Count > 0)
+        {
+            CheckScopedElements(pending.Pop(), pending);
         }
     }
 
     /// <summary>
-    ///     Checks the elements of a root <c>inner</c> array: the namespace-scope nodes.
+    ///     Checks an <c>inner</c> array whose object elements are namespace-scope nodes (O4), and the nodes in it (O5).
     /// </summary>
-    /// <param name="input">The array in the input.</param>
-    /// <param name="output">The array in the pruned document.</param>
-    /// <exception cref="FuzzCrashException">Thrown when an element was lost or changed beyond its inner properties.</exception>
-    private static void CheckScopedElements(JsonNodeTree input, JsonNodeTree output)
+    /// <param name="array">The array in the input and in the pruned document, with its place.</param>
+    /// <param name="pending">Receives the kept <c>inner</c> arrays of the nodes that hold namespace-scope nodes in turn.</param>
+    /// <exception cref="FuzzCrashException">Thrown when an element was lost, moved, or changed beyond what pruning allows.</exception>
+    private static void CheckScopedElements(ScopedArray array, Stack<ScopedArray> pending)
     {
+        var (input, output, path) = array;
         if (output.Token != JsonTokenType.StartArray || output.Items.Count != input.Items.Count)
         {
             throw new FuzzCrashException(
-                $"The root inner array of {input.Items.Count} elements became {output.Token} with {output.Items.Count} elements.");
+                $"The inner array {path} of {input.Items.Count} elements became {output.Token} with {output.Items.Count} elements.");
         }
 
+        // Elements are matched by position: pruning never removes, adds, or reorders one
         for (var index = 0; index < input.Items.Count; index++)
         {
             var node = input.Items[index];
-            var prunedNode = output.Items[index];
-            var where = $"top-level node {index}";
-            if (node.Token != JsonTokenType.StartObject)
+            var elementPath = path.Element(index);
+            if (node.Token == JsonTokenType.StartObject)
             {
-                RequireEqual(node, prunedNode, where);
-                continue;
+                CheckScopedNode(node, output.Items[index], elementPath, pending);
             }
-
-            if (prunedNode.Token != JsonTokenType.StartObject)
+            else
             {
-                throw new FuzzCrashException($"{where} changed from an object to {prunedNode.Token}.");
-            }
-
-            // Every property other than inner stays, in order and unchanged
-            var kept = node.Properties.Where(property => !property.IsInner).ToList();
-            var prunedKept = prunedNode.Properties.Where(property => !property.IsInner).ToList();
-            RequireSameNames(kept, prunedKept, includeInner: false, where);
-            for (var property = 0; property < kept.Count; property++)
-            {
-                RequireEqual(kept[property].Value, prunedKept[property].Value, $"{where}, property '{Encoding.UTF8.GetString(kept[property].Name)}'");
-            }
-
-            // The inner properties can only be left out
-            var innerCount = node.Properties.Count - kept.Count;
-            var prunedInnerCount = prunedNode.Properties.Count - prunedKept.Count;
-            if (prunedInnerCount > innerCount)
-            {
-                throw new FuzzCrashException($"{where} has {prunedInnerCount} inner properties, more than its {innerCount} before pruning.");
+                RequireEqual(node, output.Items[index], elementPath);
             }
         }
+    }
+
+    /// <summary>
+    ///     Checks a namespace-scope node (O5): every property other than <c>inner</c> is kept unchanged and in order,
+    ///     and each <c>inner</c> property is kept unchanged, kept and reduced, or left out, as its node allows.
+    /// </summary>
+    /// <param name="node">The node in the input.</param>
+    /// <param name="prunedNode">The node in the pruned document.</param>
+    /// <param name="path">The place of the node, for the message.</param>
+    /// <param name="pending">Receives the kept <c>inner</c> arrays that hold namespace-scope nodes in turn.</param>
+    /// <exception cref="FuzzCrashException">Thrown when the node changed beyond what pruning allows.</exception>
+    private static void CheckScopedNode(JsonNodeTree node, JsonNodeTree prunedNode, DocumentPath path, Stack<ScopedArray> pending)
+    {
+        if (prunedNode.Token != JsonTokenType.StartObject)
+        {
+            throw new FuzzCrashException($"The node {path} changed from an object to {prunedNode.Token}.");
+        }
+
+        // Every property other than inner stays, in order; so the pruned properties split into the same runs
+        RequireSameNames(
+            [.. node.Properties.Where(property => !property.IsInner)],
+            [.. prunedNode.Properties.Where(property => !property.IsInner)],
+            includeInner: false,
+            path);
+
+        // Walk the runs of inner properties and the property other than inner that ends each run, updating what the
+        // pruner knows of the node as it reaches each inner property
+        var state = new ScopedNodeState();
+        var inputIndex = 0;
+        var outputIndex = 0;
+        while (true)
+        {
+            var runStart = inputIndex;
+            while (inputIndex < node.Properties.Count && node.Properties[inputIndex].IsInner)
+            {
+                inputIndex++;
+            }
+
+            outputIndex = CheckInnerRun(node, runStart, inputIndex - runStart, prunedNode, outputIndex, state, path, pending);
+            if (inputIndex == node.Properties.Count)
+            {
+                // The names check above leaves no property other than inner after the last run in the pruned node
+                return;
+            }
+
+            var property = node.Properties[inputIndex];
+            RequireEqualProperty(property, prunedNode.Properties[outputIndex], path);
+            state.Observe(property);
+            inputIndex++;
+            outputIndex++;
+        }
+    }
+
+    /// <summary>
+    ///     Checks one run of consecutive <c>inner</c> properties of a namespace-scope node against the run of
+    ///     <c>inner</c> properties at the same place in the pruned node.
+    /// </summary>
+    /// <remarks>
+    ///     All properties of a run are decided with the same properties read before them, so they share
+    ///     <paramref name="state"/>. The only thing that changes between them is the set of origins that the replay
+    ///     has recorded, which only grows (an origin recorded inside one of them, for a node with the same id, keeps
+    ///     the later ones); so when some are left out, they are the first ones of the run, and the kept ones are
+    ///     matched with the last ones. clang prints at most one <c>inner</c> per node; a run longer than one comes
+    ///     only from a mutated input.
+    /// </remarks>
+    /// <param name="node">The node in the input.</param>
+    /// <param name="runStart">The index of the first property of the run in <paramref name="node"/>.</param>
+    /// <param name="runLength">The number of properties of the run; zero for a run that is empty.</param>
+    /// <param name="prunedNode">The node in the pruned document.</param>
+    /// <param name="outputIndex">The index of the first property of the pruned run in <paramref name="prunedNode"/>.</param>
+    /// <param name="state">What the pruner knows of the node when it reaches the run.</param>
+    /// <param name="path">The place of the node, for the message.</param>
+    /// <param name="pending">Receives the kept <c>inner</c> arrays that hold namespace-scope nodes in turn.</param>
+    /// <returns>The index of the first property after the pruned run.</returns>
+    /// <exception cref="FuzzCrashException">Thrown when the run changed beyond what pruning allows.</exception>
+    private static int CheckInnerRun(
+        JsonNodeTree node,
+        int runStart,
+        int runLength,
+        JsonNodeTree prunedNode,
+        int outputIndex,
+        ScopedNodeState state,
+        DocumentPath path,
+        Stack<ScopedArray> pending)
+    {
+        // The pruned run ends at the next property other than inner, or at the end of the node
+        var kept = 0;
+        while (outputIndex + kept < prunedNode.Properties.Count && prunedNode.Properties[outputIndex + kept].IsInner)
+        {
+            kept++;
+        }
+
+        if (kept > runLength)
+        {
+            throw new FuzzCrashException(
+                $"The node {path} has {kept} inner properties where the input has {runLength}.");
+        }
+
+        if (kept < runLength && !state.CanDrop)
+        {
+            throw new FuzzCrashException(
+                $"The node {path} lost {runLength - kept} inner properties, which pruning keeps for {state.Describe()}.");
+        }
+
+        // The kept properties are the last ones of the run; each is unchanged, or reduced when it holds namespace-scope
+        // nodes
+        var first = runStart + runLength - kept;
+        for (var index = 0; index < kept; index++)
+        {
+            var property = node.Properties[first + index];
+            var prunedProperty = prunedNode.Properties[outputIndex + index];
+            if (state.CanReduce && property.Value.Token == JsonTokenType.StartArray)
+            {
+                RequireSameName(property, prunedProperty, path);
+                pending.Push(new ScopedArray(property.Value, prunedProperty.Value, path.Property(property.Name)));
+            }
+            else
+            {
+                RequireEqualProperty(property, prunedProperty, path);
+            }
+        }
+
+        return outputIndex + kept;
     }
 
     /// <summary>
@@ -258,13 +389,13 @@ internal static class ClangJsonTarget
     /// <param name="input">The properties in the input.</param>
     /// <param name="output">The properties in the pruned document.</param>
     /// <param name="includeInner">Whether the lists include the inner properties (only for the message).</param>
-    /// <param name="where">The place in the document, for the message.</param>
+    /// <param name="path">The place of the object that holds the properties, for the message.</param>
     /// <exception cref="FuzzCrashException">Thrown when the names differ.</exception>
     private static void RequireSameNames(
         IReadOnlyList<JsonNodeProperty> input,
         IReadOnlyList<JsonNodeProperty> output,
         bool includeInner,
-        string where)
+        DocumentPath path)
     {
         var same = input.Count == output.Count &&
             input.Zip(output).All(pair => pair.First.Name.AsSpan().SequenceEqual(pair.Second.Name));
@@ -272,7 +403,40 @@ internal static class ClangJsonTarget
         {
             var scope = includeInner ? "properties" : "properties other than inner";
             throw new FuzzCrashException(
-                $"The {scope} of {where} changed from [{DescribeNames(input)}] to [{DescribeNames(output)}].");
+                $"The {scope} of {path} changed from [{DescribeNames(input)}] to [{DescribeNames(output)}].");
+        }
+    }
+
+    /// <summary>
+    ///     Requires a property to keep its raw name.
+    /// </summary>
+    /// <param name="input">The property in the input.</param>
+    /// <param name="output">The property at the same place in the pruned document.</param>
+    /// <param name="owner">The place of the object that holds the property, for the message.</param>
+    /// <exception cref="FuzzCrashException">Thrown when the names differ.</exception>
+    private static void RequireSameName(JsonNodeProperty input, JsonNodeProperty output, DocumentPath owner)
+    {
+        if (!input.Name.AsSpan().SequenceEqual(output.Name))
+        {
+            throw new FuzzCrashException(
+                $"The property '{Encoding.UTF8.GetString(input.Name)}' of {owner} became '{Encoding.UTF8.GetString(output.Name)}'.");
+        }
+    }
+
+    /// <summary>
+    ///     Requires a property to keep its raw name and its value, token by token.
+    /// </summary>
+    /// <param name="input">The property in the input.</param>
+    /// <param name="output">The property at the same place in the pruned document.</param>
+    /// <param name="owner">The place of the object that holds the property, for the message.</param>
+    /// <exception cref="FuzzCrashException">Thrown when the name or the value differs.</exception>
+    private static void RequireEqualProperty(JsonNodeProperty input, JsonNodeProperty output, DocumentPath owner)
+    {
+        RequireSameName(input, output, owner);
+        if (!JsonNodeTree.ValueEquals(input.Value, output.Value))
+        {
+            throw new FuzzCrashException(
+                $"The value of {owner}, property '{Encoding.UTF8.GetString(input.Name)}' changed during pruning.");
         }
     }
 
@@ -281,13 +445,13 @@ internal static class ClangJsonTarget
     /// </summary>
     /// <param name="input">The value in the input.</param>
     /// <param name="output">The value in the pruned document.</param>
-    /// <param name="where">The place in the document, for the message.</param>
+    /// <param name="path">The place of the value, for the message.</param>
     /// <exception cref="FuzzCrashException">Thrown when the values differ.</exception>
-    private static void RequireEqual(JsonNodeTree input, JsonNodeTree output, string where)
+    private static void RequireEqual(JsonNodeTree input, JsonNodeTree output, DocumentPath path)
     {
         if (!JsonNodeTree.ValueEquals(input, output))
         {
-            throw new FuzzCrashException($"The value of {where} changed during pruning.");
+            throw new FuzzCrashException($"The value of {path} changed during pruning.");
         }
     }
 
@@ -298,6 +462,194 @@ internal static class ClangJsonTarget
     /// <returns>The names, separated by commas.</returns>
     private static string DescribeNames(IEnumerable<JsonNodeProperty> properties) =>
         string.Join(", ", properties.Select(property => Encoding.UTF8.GetString(property.Name)));
+
+    /// <summary>
+    ///     An <c>inner</c> array whose object elements are namespace-scope nodes, in the input and in the pruned
+    ///     document, waiting to be checked.
+    /// </summary>
+    /// <param name="Input">The array in the input.</param>
+    /// <param name="Output">The value at the same place in the pruned document.</param>
+    /// <param name="Path">The place of the array, for the message.</param>
+    private readonly record struct ScopedArray(JsonNodeTree Input, JsonNodeTree Output, DocumentPath Path);
+
+    /// <summary>
+    ///     What the pruner can know of a namespace-scope node when it reaches one of its <c>inner</c> properties, from
+    ///     the properties before it, and the necessary conditions it gives for leaving out or reducing that property.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The pruner decides an <c>inner</c> property when it reaches its name (<c>AstPruner.DecideInner</c>), from
+    ///         the node's last <c>kind</c> (null when it is not a string), its last <c>id</c>, whether one of its
+    ///         <c>loc</c> values is a non-empty object, and its last <c>name</c> string. It leaves the property out only
+    ///         for a <c>NamespaceDecl</c> whose name is reserved, or for a declaration the walk enters (a kind that ends
+    ///         with <c>Decl</c>, other than <c>ParmVarDecl</c>) that is not a <c>LinkageSpecDecl</c>,
+    ///         <c>NamespaceDecl</c>, or template, has a string id and a non-empty location, and is known not to be owned.
+    ///         It treats the elements of a kept <c>inner</c> array as namespace-scope nodes only for a
+    ///         <c>NamespaceDecl</c> (whose name is not reserved), a <c>LinkageSpecDecl</c>, and a
+    ///         <c>ClassTemplateDecl</c>, <c>FunctionTemplateDecl</c>, or <c>VarTemplateDecl</c> known not to be owned
+    ///         (which needs the same id and location). Anything else is copied whole.
+    ///     </para>
+    ///     <para>
+    ///         The conditions here are necessary, not sufficient: ownership comes from the location replay, which is not
+    ///         repeated, and the pruner reads no <c>kind</c> or <c>id</c> of a node that the replay ignores (one shaped
+    ///         like a bare location) and so copies it whole; both cases only make the oracle accept more.
+    ///     </para>
+    /// </remarks>
+    private sealed class ScopedNodeState
+    {
+        /// <summary>The kind of a namespace, whose namespace-scope nodes are in its <c>inner</c>.</summary>
+        private const string NamespaceKind = "NamespaceDecl";
+
+        /// <summary>The kind of an <c>extern "C"</c> block, whose namespace-scope nodes are in its <c>inner</c>.</summary>
+        private const string LinkageKind = "LinkageSpecDecl";
+
+        /// <summary>The decoded value of the last <c>kind</c> so far; null when it is missing, not a string, or cannot be decoded.</summary>
+        private string? _kind;
+
+        /// <summary>Whether the last <c>id</c> so far is a string that can be decoded.</summary>
+        private bool _hasStringId;
+
+        /// <summary>Whether a <c>loc</c> so far is an object with at least one property.</summary>
+        private bool _hasNonEmptyLocation;
+
+        /// <summary>The decoded value of the last <c>name</c> string so far; a value of another type leaves it unchanged.</summary>
+        private string? _name;
+
+        /// <summary>Gets a value indicating whether pruning can leave out an <c>inner</c> property reached now.</summary>
+        internal bool CanDrop => _kind switch
+        {
+            NamespaceKind => IsReservedName,
+            LinkageKind => false,
+            _ => !IsTemplateKind && IsWalkedDeclarationKind && _hasStringId && _hasNonEmptyLocation,
+        };
+
+        /// <summary>
+        ///     Gets a value indicating whether pruning can keep an <c>inner</c> array reached now with its object
+        ///     elements reduced as namespace-scope nodes, rather than copied whole.
+        /// </summary>
+        internal bool CanReduce => _kind switch
+        {
+            NamespaceKind => !IsReservedName,
+            LinkageKind => true,
+            _ => IsTemplateKind && _hasStringId && _hasNonEmptyLocation,
+        };
+
+        /// <summary>Gets a value indicating whether the kind is a template that wraps a declaration.</summary>
+        private bool IsTemplateKind => _kind is "ClassTemplateDecl" or "FunctionTemplateDecl" or "VarTemplateDecl";
+
+        /// <summary>Gets a value indicating whether the kind is a declaration the walk enters: it ends with <c>Decl</c> and is not <c>ParmVarDecl</c>.</summary>
+        private bool IsWalkedDeclarationKind =>
+            _kind != null && _kind != "ParmVarDecl" && _kind.EndsWith("Decl", StringComparison.Ordinal);
+
+        /// <summary>Gets a value indicating whether a <c>name</c> string was read and is reserved.</summary>
+        private bool IsReservedName => _name != null && IsReservedIdentifier(_name);
+
+        /// <summary>
+        ///     Updates the state with a property other than <c>inner</c>, in document order.
+        /// </summary>
+        /// <param name="property">The property.</param>
+        internal void Observe(JsonNodeProperty property)
+        {
+            var value = property.Value;
+            var isString = value.Token == JsonTokenType.String;
+            switch (property.Text)
+            {
+                case "kind":
+                    _kind = isString ? value.Text : null;
+                    break;
+
+                case "id":
+                    _hasStringId = isString && value.Text != null;
+                    break;
+
+                case "loc":
+                    _hasNonEmptyLocation |= value.Token == JsonTokenType.StartObject && value.Properties.Count > 0;
+                    break;
+
+                case "name" when isString && value.Text != null:
+                    _name = value.Text;
+                    break;
+            }
+        }
+
+        /// <summary>
+        ///     Tells whether an identifier is reserved for the C++ implementation, as the C++ standard defines it: it
+        ///     begins with two underscores, or with an underscore and an uppercase letter.
+        /// </summary>
+        /// <remarks>Pruning leaves out the <c>inner</c> of a <c>NamespaceDecl</c> with such a name, because the walk skips it.</remarks>
+        /// <param name="name">The identifier.</param>
+        /// <returns>True for a reserved identifier.</returns>
+        private static bool IsReservedIdentifier(string name) =>
+            name.StartsWith("__", StringComparison.Ordinal) ||
+            (name.Length > 1 && name[0] == '_' && char.IsAsciiLetterUpper(name[1]));
+
+        /// <summary>
+        ///     Describes the node for a message.
+        /// </summary>
+        /// <returns>The kind of the node, or a note that it has none.</returns>
+        internal string Describe() => _kind == null ? "a node without a string kind" : $"a node of kind '{_kind}'";
+    }
+
+    /// <summary>
+    ///     The place of a value in a document, such as <c>root.inner[2].inner[0]</c>, built step by step and rendered
+    ///     only for a message.
+    /// </summary>
+    private sealed class DocumentPath
+    {
+        /// <summary>The place of the root value.</summary>
+        internal static readonly DocumentPath Root = new(null, null, 0);
+
+        /// <summary>The place that holds this one; null for the root.</summary>
+        private readonly DocumentPath? _parent;
+
+        /// <summary>The raw name of the property this place is the value of; null for an element or the root.</summary>
+        private readonly byte[]? _name;
+
+        /// <summary>The index of the element this place is; used only when <see cref="_name"/> is null.</summary>
+        private readonly int _index;
+
+        /// <summary>
+        ///     Initializes a new instance of the <see cref="DocumentPath"/> class.
+        /// </summary>
+        /// <param name="parent">The place that holds this one; null for the root.</param>
+        /// <param name="name">The raw name of the property; null for an element.</param>
+        /// <param name="index">The index of the element.</param>
+        private DocumentPath(DocumentPath? parent, byte[]? name, int index)
+        {
+            _parent = parent;
+            _name = name;
+            _index = index;
+        }
+
+        /// <summary>
+        ///     Gets the place of a property of the object at this place.
+        /// </summary>
+        /// <param name="name">The raw name of the property.</param>
+        /// <returns>The place of the property's value.</returns>
+        internal DocumentPath Property(byte[] name) => new(this, name, 0);
+
+        /// <summary>
+        ///     Gets the place of an element of the array at this place.
+        /// </summary>
+        /// <param name="index">The index of the element.</param>
+        /// <returns>The place of the element.</returns>
+        internal DocumentPath Element(int index) => new(this, null, index);
+
+        /// <inheritdoc/>
+        public override string ToString()
+        {
+            // Walk up without recursion: the path can be as deep as the reader allows
+            var steps = new List<string>();
+            for (var place = this; place._parent != null; place = place._parent)
+            {
+                steps.Add(place._name != null ? $".{Encoding.UTF8.GetString(place._name)}" : $"[{place._index}]");
+            }
+
+            steps.Add("root");
+            steps.Reverse();
+            return string.Concat(steps);
+        }
+    }
 
     /// <summary>
     ///     Reads the first JSON value of the input as the parser's reader does, ignoring anything after it.
@@ -319,7 +671,7 @@ internal static class ClangJsonTarget
         try
         {
             var reader = new Utf8JsonReader(bytes, ReaderOptions);
-            return reader.Read() ? JsonNodeTree.Read(ref reader, InnerName, ref hasUndecodableString) : null;
+            return reader.Read() ? JsonNodeTree.Read(ref reader, ref hasUndecodableString) : null;
         }
         catch (JsonException)
         {
@@ -344,7 +696,7 @@ internal static class ClangJsonTarget
 
             // Only the input's flag decides an outcome; the pruned document's is not needed
             var hasUndecodableString = false;
-            var value = JsonNodeTree.Read(ref reader, InnerName, ref hasUndecodableString);
+            var value = JsonNodeTree.Read(ref reader, ref hasUndecodableString);
             return reader.Read() ? null : value;
         }
         catch (JsonException)

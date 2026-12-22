@@ -33,6 +33,7 @@ replay needs no driver binary, no clang, and no network.
 
 ### Test Scenarios
 
-**Saved inputs are replayed**: every seed of `fuzz/corpus/clang-json`, including the regression seeds that keep the
-minimized inputs of earlier findings, is replayed through the clang JSON target and handled; a seed that exposed a
-defect would fail the test and name the seed. Tested by `FuzzCorpus_Replay_ClangJson_EveryInputIsHandled`.
+**Saved inputs are replayed**: for every registered target (one test case each), every seed of
+`fuzz/corpus/{target}`, including the regression seeds that keep the minimized inputs of earlier findings, is replayed
+through the target and handled; a seed that exposed a defect would fail the test and name the seed, and a target whose
+corpus folder is missing or empty fails. Tested by `FuzzCorpus_Replay_EveryTarget_EveryInputIsHandled`.

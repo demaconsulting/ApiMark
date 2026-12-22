@@ -49,9 +49,17 @@ run must unset it too.
     unexpected JSON type must be tolerated, because the shape of clang's output changes between versions.
   - Oracles: the input is read first with the reader options of the parser (a JSON error on an input that this validity
     check accepts is a defect, and so is success on an input that it rejects). The pruned text must be one valid JSON
-    value, no larger than the input; the root keeps every property in order, and every value other than `inner`; a root
-    `inner` array keeps every element; and each top-level node keeps every property other than `inner`, in order and
-    unchanged.
+    value, no larger than the input, and is compared with the input node by node at every depth, by raw bytes: pruning
+    only leaves out `inner` properties of namespace-scope nodes and copies every other token unchanged (it never
+    rewrites or injects a location's `file`). The root keeps every property in order, and every value other than an
+    `inner` array; an `inner` array of the root, or a kept one of a namespace, an `extern` block, or a template that
+    pruning can reduce, keeps every element in place; each namespace-scope node keeps every property other than
+    `inner`, in order and unchanged; and an `inner` property may be missing only where pruning can leave it out (a
+    namespace with a reserved name, or a declaration other than a namespace, an `extern` block, or a template, with a
+    string `id` and a non-empty `loc`). Otherwise a kept `inner` must be unchanged.
+  - Oracle limit: ownership comes from the location replay, which the oracle does not repeat, so it checks necessary
+    conditions only. A node that pruning could reduce or leave out by its properties is accepted whether or not it was,
+    so a defect that only drops or keeps the `inner` of such a node is not seen.
   - Not checked: idempotence. Pruning the pruned document again can give a different result by design, because clang
     prints a location's file only when it changes, and the location that set the file of a later node can be inside
     a part that the first pass dropped.

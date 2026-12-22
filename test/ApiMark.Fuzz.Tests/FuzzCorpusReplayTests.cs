@@ -24,10 +24,19 @@ namespace ApiMark.Fuzz.Tests;
 public class FuzzCorpusReplayTests
 {
     /// <summary>
-    ///     Verifies that every input of the clang JSON corpus is handled by the clang JSON target.
+    ///     Gets the name of every registered target, one test case each, so that a new target's corpus is replayed
+    ///     without a new test.
     /// </summary>
-    [Fact]
-    public void FuzzCorpus_Replay_ClangJson_EveryInputIsHandled() => ReplayCorpus("clang-json");
+    public static TheoryData<string> TargetNames => [.. FuzzTargets.Names];
+
+    /// <summary>
+    ///     Verifies that every input of a target's corpus is handled by that target, for every registered target; a
+    ///     target whose corpus folder is missing or empty fails.
+    /// </summary>
+    /// <param name="target">The name of the target.</param>
+    [Theory]
+    [MemberData(nameof(TargetNames))]
+    public void FuzzCorpus_Replay_EveryTarget_EveryInputIsHandled(string target) => ReplayCorpus(target);
 
     /// <summary>
     ///     Verifies that every target has at least one seed, so that no target is replayed over nothing.
@@ -202,9 +211,9 @@ public class FuzzCorpusReplayTests
     /// <param name="target">The name of the target.</param>
     private static void ReplayCorpus(string target)
     {
-        // Arrange - an empty corpus would replay nothing and pass vacuously
+        // Arrange - a missing or empty corpus would replay nothing and pass vacuously
         var seeds = Seeds(target);
-        Assert.NotEmpty(seeds);
+        Assert.True(seeds.Count > 0, $"Target '{target}' has no seed in its corpus folder (Fuzz/Corpus/{target}).");
         var action = FuzzTargets.Get(target);
 
         // Act - every seed is replayed so that all defects are reported at once; the first hang ends the replay,

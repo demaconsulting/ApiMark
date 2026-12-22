@@ -25,4 +25,4 @@ sections:
             # corpora through the fuzz targets. Each ID matches a TestCase Name in the test TRX output
             # (artifacts/**/*.trx in CI); ReqStream consumes the artifacts/**/*.trx glob.
             tests:
-              - FuzzCorpus_Replay_ClangJson_EveryInputIsHandled
+              - FuzzCorpus_Replay_EveryTarget_EveryInputIsHandled

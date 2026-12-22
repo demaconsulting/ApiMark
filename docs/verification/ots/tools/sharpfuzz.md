@@ -41,8 +41,9 @@ tests need no clang, no network, and no SharpFuzz or libFuzzer binary: the seeds
 
 ### Test Scenarios
 
-**Corpus replay**: every seed of `fuzz/corpus/clang-json`, including the regression seeds of earlier findings, is run
-through the clang JSON target and handled. Tested by `FuzzCorpus_Replay_ClangJson_EveryInputIsHandled`.
+**Corpus replay**: for every registered target (one test case each), every seed of `fuzz/corpus/{target}`, including
+the regression seeds of earlier findings, is run through the target and handled, and a target whose corpus folder is
+missing or empty fails. Tested by `FuzzCorpus_Replay_EveryTarget_EveryInputIsHandled`.
 
 **Every target has seeds**: no registered target has an empty corpus. Tested by
 `FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed`.
@@ -92,3 +93,17 @@ other than `inner` is reported as a `FuzzCrashException`; the validity check rea
 `ClangJsonTarget_CheckPruned_OutputLargerThanInput_ThrowsFuzzCrashException`,
 `ClangJsonTarget_CheckPruned_TopLevelPropertyChanged_ThrowsFuzzCrashException`, and
 `ClangJsonTarget_TryReadFirstValue_TrailingContentAndInvalidJson_ReadsFirstValueOnly`.
+
+**The oracle compares kept nodes at every depth**: the real pruned document of nested namespaces, in which pruning
+reduces one namespace's children and leaves out those of a namespace with a reserved name, passes; a pruned document in
+which a kept child of a namespace was replaced by an empty object, changed its `name` or its `kind`, or changed places
+with its sibling, in which a node inside a kept record changed its `kind`, or which left out the children of a namespace
+whose name is not reserved, is reported as a `FuzzCrashException` that names the place; of repeated `inner` properties
+that pruning can leave out, only keeping the last one is accepted. Tested by
+`ClangJsonTarget_CheckPruned_RealPruneOutputWithNamespaces_DoesNotThrow`,
+`ClangJsonTarget_CheckPruned_RetainedChildReplacedByEmptyObject_ThrowsFuzzCrashException`,
+`ClangJsonTarget_CheckPruned_RetainedChildNameChanged_ThrowsFuzzCrashException`,
+`ClangJsonTarget_CheckPruned_RetainedChildKindChanged_ThrowsFuzzCrashException`,
+`ClangJsonTarget_CheckPruned_RetainedChildrenReordered_ThrowsFuzzCrashException`,
+`ClangJsonTarget_CheckPruned_NamespaceInnerDropped_ThrowsFuzzCrashException`, and
+`ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept`.
