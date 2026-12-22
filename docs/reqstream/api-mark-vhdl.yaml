@@ -71,15 +71,18 @@ sections:
           - VhdlGenerator_Generate_ExtendedIdentifiers_RenderLiterally
       - id: ApiMarkVhdl-DocumentProtectedTypeMethods
         title: >-
-          ApiMarkVhdl shall document each method of a protected type declaration with its signature, parameters,
-          return type, and --! documentation, in the same form as a package subprogram in every output format, and
-          shall not document protected type bodies.
+          ApiMarkVhdl shall document each method of a protected type declared in a package with its signature,
+          parameters, return type, and --! documentation, in the same form as a package subprogram in every output
+          format; shall list each documented method of a documented protected type declared in an architecture as a
+          one-line entry with its label, kind, and summary only, like the other architecture internals; and shall
+          not document protected type bodies.
         tags: [system]
         justification: |
           A protected type is the object-oriented interface of a VHDL verification library (its scoreboards,
           random generators, and coverage models): its methods are what users call. Shown as one code span, a type with
-          a hundred methods becomes an unreadable line and the method documentation is lost. The body is the
-          implementation and stays out of the documentation, like every other body.
+          a hundred methods becomes an unreadable line and the method documentation is lost. A protected type in an
+          architecture is an implementation detail, so it gets the compact summary entries of the other architecture
+          internals. The body is the implementation and stays out of the documentation, like every other body.
         children:
           - ApiMarkVhdl-VhdlAstParser-ParseProtectedTypeMethods
           - ApiMarkVhdl-VhdlEmitter-RenderPackageMembers

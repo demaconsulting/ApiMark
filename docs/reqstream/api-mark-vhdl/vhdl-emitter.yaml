@@ -93,7 +93,8 @@ sections:
           - id: ApiMarkVhdl-VhdlEmitter-RenderArchitectureProtectedTypes
             title: >-
               VhdlEmitter shall list a documented protected type among the architecture internals as protected,
-              followed by a nested item with the label, kind, and summary of each of its documented methods.
+              followed by a one-line nested item with only the label, kind, and summary of each of its documented
+              methods, without signature, parameters, or return value.
             justification: |
               The whole declaration of a protected type would put every method on one line; its documented methods
               explain what the architecture's shared object offers, and the undocumented ones are implementation

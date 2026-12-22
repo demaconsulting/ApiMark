@@ -42,10 +42,10 @@ sections:
               - VhdlEmitterGradualDisclosure_Emit_PackageWithSubprograms_PackagePageLinkUsesSubfolderPath
           - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitProtectedTypeMethodPages
             title: >-
-              VhdlEmitterGradualDisclosure shall list each method of a protected type in the type's entry on the
-              package page, after a bold Methods label, as a link with its label, kind, and summary, and shall write
-              one detail page per method, attributed to the type and package, in a folder named after the type
-              inside the package folder ({packageName}/{typeName}/{methodName}.md).
+              VhdlEmitterGradualDisclosure shall list each method of a protected type declared in a package in the
+              type's entry on the package page, after a bold Methods label, as a link with its label, kind, and
+              summary, and shall write one detail page per method, attributed to the type and package, in a folder
+              named after the type inside the package folder ({packageName}/{typeName}/{methodName}.md).
             justification: |
               The methods of a protected type are its callable interface, like the subprograms of a package, so
               they get the same gradual disclosure: a one-line entry on the package page and a detail page each.

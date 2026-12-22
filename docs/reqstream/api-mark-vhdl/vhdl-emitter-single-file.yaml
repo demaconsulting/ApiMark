@@ -57,9 +57,10 @@ sections:
               - VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsParagraph
           - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderProtectedTypeMethods
             title: >-
-              VhdlEmitterSingleFile shall write each method of a protected type in the type's entry, after a bold
-              Methods label, as a bold entry with its label and kind followed by the same signature code block,
-              description, parameters table, and Returns paragraph as a package subprogram, with no heading.
+              VhdlEmitterSingleFile shall write each method of a protected type declared in a package in the type's
+              entry in the package's Types section, after a bold Methods label, as a bold entry with its label and
+              kind followed by the same signature code block, description, parameters table, and Returns paragraph as
+              a package subprogram, with no heading.
             justification: |
               Readers expect a method to read like a package subprogram. The type entry already sits at the
               deepest heading level, so the methods are bold entries like the components of a package, which
