@@ -74,11 +74,13 @@ includes:
   - docs/reqstream/ots/tools/buildmark.yaml
   - docs/reqstream/ots/tools/canvasnet.yaml
   - docs/reqstream/ots/tools/fileassert.yaml
+  - docs/reqstream/ots/tools/libfuzzer.yaml
   - docs/reqstream/ots/tools/lintmark.yaml
   - docs/reqstream/ots/tools/pandoc.yaml
   - docs/reqstream/ots/tools/reqstream.yaml
   - docs/reqstream/ots/tools/reviewmark.yaml
   - docs/reqstream/ots/tools/sarifmark.yaml
+  - docs/reqstream/ots/tools/sharpfuzz.yaml
   - docs/reqstream/ots/tools/sonarmark.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
   - docs/reqstream/ots/tools/sysml2tools.yaml

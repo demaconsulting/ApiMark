@@ -1,0 +1,46 @@
+---
+# SharpFuzz OTS Software Requirements
+#
+# Requirements for the SharpFuzz instrumentation tool and library used to fuzz the parsers of ApiMark.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: SharpFuzz Requirements
+        requirements:
+          - id: ApiMark-OTS-SharpFuzz-Instrumentation
+            title: >-
+              SharpFuzz shall instrument the ApiMark parser assemblies so that a coverage-guided fuzzer can drive the
+              parser entry points.
+            justification: |
+              Coverage-guided fuzzing finds the inputs that crash, hang, or exhaust a parser only when the fuzzer
+              can see which branches an input reaches. The SharpFuzz command line tool rewrites the ApiMark
+              assemblies (and the FileScope assembly they use) to report that coverage, and the SharpFuzz library
+              connects a fuzz target to the fuzzing driver. The tool has no self-validation and runs only in the
+              scheduled fuzz campaign, so the evidence that the build records is that every fuzz target, the code
+              that SharpFuzz instruments, runs over its committed corpus without a defect, that its oracle reports
+              a result that breaks the contract of the code under test, and that no target is left without a
+              corpus.
+            tags: [ots]
+            # Test IDs below are ApiMark's own tests (test/ApiMark.Fuzz.Tests), which compile the fuzz targets into
+            # the test assembly and replay the committed seed corpora. Each ID matches a TestCase Name in the test
+            # TRX output (artifacts/**/*.trx in CI); ReqStream consumes the artifacts/**/*.trx glob.
+            tests:
+              - FuzzCorpus_Replay_ClangJson_EveryInputIsHandled
+              - FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed
+              - FuzzCorpus_Registry_EveryTarget_IsRegistered
+              - FuzzCorpus_SeedReplay_HangingTarget_ReportsFailureNamingSeed
+              - FuzzCorpus_SeedReplay_RunAll_HangEndsReplay
+              - FuzzCorpus_SeedReplay_RunAll_NoHang_ReplaysEveryInput
+              - FuzzCorpus_SeedReplay_IncludeStackTrace_DescribesExceptionWithStack
+              - FuzzCorpus_SeedReplay_ResourceFatalException_IsRethrown
+              - ClangJsonTarget_Run_InvalidJson_ReturnsNormally
+              - ClangJsonTarget_Run_LocationFileOfWrongJsonType_ReturnsNormally
+              - ClangJsonTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally
+              - ClangJsonTarget_Run_SelectedHeaderDeclaration_KeepsInner
+              - ClangJsonTarget_CheckPruned_RealPruneOutput_DoesNotThrow
+              - ClangJsonTarget_CheckPruned_RootPropertyDropped_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_TopLevelNodeDropped_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_OutputLargerThanInput_ThrowsFuzzCrashException
+              - ClangJsonTarget_CheckPruned_TopLevelPropertyChanged_ThrowsFuzzCrashException
+              - ClangJsonTarget_TryReadFirstValue_TrailingContentAndInvalidJson_ReadsFirstValueOnly

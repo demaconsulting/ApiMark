@@ -975,6 +975,12 @@ reviews:
       - docs/reqstream/ots/tools/fileassert.yaml
       - docs/design/ots/tools/fileassert.md
       - docs/verification/ots/tools/fileassert.md
+  - id: OTS-LibFuzzer
+    title: Review that LibFuzzer Provides Required Functionality
+    paths:
+      - docs/reqstream/ots/tools/libfuzzer.yaml
+      - docs/design/ots/tools/libfuzzer.md
+      - docs/verification/ots/tools/libfuzzer.md
   - id: OTS-LintMark
     title: Review that LintMark Provides Required Functionality
     paths:
@@ -1005,6 +1011,13 @@ reviews:
       - docs/reqstream/ots/tools/sarifmark.yaml
       - docs/design/ots/tools/sarifmark.md
       - docs/verification/ots/tools/sarifmark.md
+  - id: OTS-SharpFuzz
+    title: Review that SharpFuzz Provides Required Functionality
+    paths:
+      - docs/reqstream/ots/tools/sharpfuzz.yaml
+      - docs/design/ots/tools/sharpfuzz.md
+      - docs/verification/ots/tools/sharpfuzz.md
+      - test/ApiMark.Fuzz.Tests/FuzzCorpusReplayTests.cs
   - id: OTS-SonarMark
     title: Review that SonarMark Provides Required Functionality
     paths:
@@ -1053,3 +1066,18 @@ reviews:
       - docs/reqstream/ots/tools/yamllint.yaml
       - docs/design/ots/tools/yamllint.md
       - docs/verification/ots/tools/yamllint.md
+
+  # Fuzz harness (test code outside the solution; see fuzz/README.md)
+  - id: ApiMark-FuzzHarness
+    title: Review that the Fuzz Harness Drives the Real Code Paths and Treats Escapes as Crashes
+    context:
+      - fuzz/README.md
+    paths:
+      - fuzz/**/*.cs
+      - test/ApiMark.Fuzz.Tests/**/*.cs
+      - docs/design/ots/tools/sharpfuzz.md
+      - docs/verification/ots/tools/sharpfuzz.md
+      - '!fuzz/**/obj/**'
+      - '!fuzz/**/bin/**'
+      - '!test/**/obj/**'
+      - '!test/**/bin/**'

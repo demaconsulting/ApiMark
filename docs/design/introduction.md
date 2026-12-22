@@ -22,8 +22,8 @@ it also expands the C++ and VHDL input patterns in ApiMarkCore without following
 finds, reads the VHDL sources of ApiMarkVhdl only inside the folders of the selected files, and holds the
 files ApiMarkCpp creates for clang in a private scratch folder.
 OTS tools (BuildMark,
-CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SonarMark,
-SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and YamlLint) build, test,
+CanvasNet, FileAssert, LibFuzzer, LintMark, Pandoc, ReqStream, ReviewMark, SarifMark, SharpFuzz,
+SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and YamlLint) build, test,
 and document ApiMark but never ship; they form the Toolchain.
 
 ## Purpose
@@ -52,8 +52,9 @@ Shared Packages:
 
 - **DemaConsulting.FileScope**: integration and usage design.
 
-Out of scope: design documents are not produced for test projects or build pipeline CI
-configuration; the internal design of OTS items and Shared Packages is also excluded.
+Out of scope: design documents are not produced for test projects, the fuzz harness under `fuzz/` (test code,
+described in `fuzz/README.md`), or build pipeline CI configuration; the internal design of OTS items and Shared
+Packages is also excluded.
 
 ## Software Structure
 

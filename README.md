@@ -232,6 +232,9 @@ The ApiMark User Guide is available on the [ApiMark releases page](https://githu
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/DemaConsulting/ApiMark/blob/main/CONTRIBUTING.md) for guidelines.
+The clang JSON reader is also fuzz tested; see the
+[fuzz testing guide](https://github.com/DemaConsulting/ApiMark/blob/main/fuzz/README.md) for how to run the fuzzer
+and keep a finding as a regression test.
 
 ## License
 

@@ -244,7 +244,7 @@ public class FuzzCorpusReplayTests
         /// <summary>
         ///     Initializes a new instance of the <see cref="InputFiles"/> class.
         /// </summary>
-        /// <param name="count">The number of files to create, named <c>input-0.seed</c> and onwards.</param>
+        /// <param name="count">The number of files to create, named <c>input-0.seed</c> and onward.</param>
         public InputFiles(int count)
         {
             _folder = Directory.CreateTempSubdirectory("apimark-fuzz-tests-");

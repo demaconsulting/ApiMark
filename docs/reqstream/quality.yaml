@@ -133,3 +133,19 @@ sections:
           - ApiMark-OTS-LintMark-Lint
           - ApiMark-OTS-LintMark-Fix
           - ApiMark-OTS-TextLint-SpellCheck
+
+      - id: Quality-FuzzTesting
+        title: >-
+          Parsers of untrusted input shall be exercised by continuous fuzz testing, and every defect found shall be
+          kept as a regression test.
+        tags: [quality]
+        justification: |
+          ApiMark reads input it does not control: the JSON abstract syntax tree that clang prints for the headers
+          of a user (and, later, VHDL source). Example-based tests cover the inputs their authors thought of;
+          coverage-guided fuzzing explores the rest, and keeping every input that once exposed a defect as a seed
+          that the normal test run replays stops the defect from returning. This grouping requirement links the
+          instrumentation and fuzzing-driver OTS requirements to the quality root so they participate in orphan
+          detection.
+        children:
+          - ApiMark-OTS-SharpFuzz-Instrumentation
+          - ApiMark-OTS-LibFuzzer-CrashDetection

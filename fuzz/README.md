@@ -44,11 +44,11 @@ run must unset it too.
   - Handled by design: a `JsonException` when the input is not one valid JSON value, and an
     `InvalidOperationException` of exactly that type for a location value of the wrong JSON type, a string that
     cannot be decoded, or a temporary file that cannot be used.
-  - Oracles: the input is read first with the reader options of the parser (a JSON error on an input that this
-    precheck accepts is a defect, and so is success on an input that it rejects). The pruned text must be one valid
-    JSON value, no larger than the input; the root keeps every property in order, and every value other than `inner`;
-    a root `inner` array keeps every element; and each top-level node keeps every property other than `inner`, in
-    order and unchanged.
+  - Oracles: the input is read first with the reader options of the parser (a JSON error on an input that this validity
+    check accepts is a defect, and so is success on an input that it rejects). The pruned text must be one valid JSON
+    value, no larger than the input; the root keeps every property in order, and every value other than `inner`; a root
+    `inner` array keeps every element; and each top-level node keeps every property other than `inner`, in order and
+    unchanged.
   - Not checked: idempotence. Pruning the pruned document again can give a different result by design, because clang
     prints a location's file only when it changes, and the location that set the file of a later node can be inside
     a part that the first pass dropped.
@@ -151,6 +151,23 @@ The command must run inside the repository (it finds `test/ApiMark.Cpp.Fixtures`
 `--fixtures` otherwise). Without `--clang` it uses `APIMARK_CLANG_PATH`, then `clang` on the PATH. Seeds named
 `regression-*` (the minimized input of a fixed defect) and `found-*` (an input the fuzz campaign found interesting)
 are added by hand and kept when the generated seeds are regenerated.
+
+## Findings
+
+Every finding below is fixed, and its minimized input is a `regression-*.seed` that the replay tests run.
+
+- ApiMark `ClangAstParser`: a location whose file path holds a NUL character made the ownership check throw
+  `ArgumentException` from `Path.GetFullPath`, an exception the JSON reader does not document. clang never prints such
+  a path, but the reader must not fail on it. Fixed: a path that cannot be resolved is not owned. A named unit test of
+  `ClangAstParser` covers it. Repro: `clang-json/regression-nul-file-path.seed` (53 bytes).
+- Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
+  failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
+  `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).
+
+The first clean campaign of `clang-json` ran for 5 minutes on WSL (Ubuntu on WSL2, .NET 10, a copy of the repository on
+the WSL file system), from the committed seeds: 441,350 executions (about 1,470 per second), coverage features (`ft:`)
+from 2,723 to 3,826, a working corpus from 29 to 334 inputs, and no crash, hang, or out-of-memory input. The `cov:`
+counter of libFuzzer is the counter of the driver itself; the size of the covered feature set is `ft:`.
 
 ## Dictionary
 

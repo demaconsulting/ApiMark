@@ -178,7 +178,7 @@ public class ClangJsonTargetTests
     }
 
     /// <summary>
-    ///     Verifies that the precheck reads only the first JSON value and rejects a value that is not valid.
+    ///     Verifies that the validity check reads only the first JSON value and rejects a value that is not valid.
     /// </summary>
     [Fact]
     public void ClangJsonTarget_TryReadFirstValue_TrailingContentAndInvalidJson_ReadsFirstValueOnly()

@@ -775,8 +775,10 @@ internal static class ClangJsonSeeds
         yield return SeedGenerator.FromText(
             Target,
             "escaped-names",
+            // textlint:disable-next-line
             "{\"\\u0069d\":\"0x1\",\"kind\":\"Translation\\u0055nitDecl\",\"\\u0069nner\":[{\"id\":\"0x2\",\"kind\":\"CXXRecord\\u0044ecl\"," +
             "\"loc\":{\"offset\":1,\"file\":\"\\/apimark-fuzz\\/include\\/other.h\",\"line\":1,\"col\":1,\"tokLen\":1},\"name\":\"A\\u00e9\"," +
+            // textlint:disable-next-line
             "\"\\u0069nner\":[{\"id\":\"0x3\",\"kind\":\"FieldDecl\",\"name\":\"f\"}]}]}");
 
         // Valid nesting close to the depth limit

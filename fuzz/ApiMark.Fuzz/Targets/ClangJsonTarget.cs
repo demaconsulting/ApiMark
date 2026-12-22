@@ -50,8 +50,8 @@ internal static class ClangJsonTarget
     internal const string SelectedHeader = "/apimark-fuzz/include/api.h";
 
     /// <summary>
-    ///     The maximum JSON nesting depth of the precheck and of the oracle's reader. It must equal the depth that
-    ///     the parser accepts from clang (<c>ClangAstParser.MaxJsonDepth</c>); a smaller value would only make the
+    ///     The maximum JSON nesting depth of the validity check and of the oracle's reader. It must equal the depth
+    ///     that the parser accepts from clang (<c>ClangAstParser.MaxJsonDepth</c>); a smaller value would only make the
     ///     oracle check fewer inputs, never report a false defect.
     /// </summary>
     private const int ParserMaxDepth = 2048;
@@ -59,7 +59,7 @@ internal static class ClangJsonTarget
     /// <summary>The name of the property that holds the child nodes of a clang node.</summary>
     private static readonly byte[] InnerName = "inner"u8.ToArray();
 
-    /// <summary>The reader options of the precheck and the oracle: the same depth limit as the parser's reader.</summary>
+    /// <summary>The reader options of the validity check and the oracle: the depth limit of the parser's reader.</summary>
     private static readonly JsonReaderOptions ReaderOptions = new() { MaxDepth = ParserMaxDepth };
 
     /// <summary>The generator options of the fixed layout; only the public include roots are read by pruning.</summary>
@@ -76,7 +76,7 @@ internal static class ClangJsonTarget
     /// <exception cref="FuzzCrashException">Thrown when the pruned document breaks a promise of pruning.</exception>
     internal static void Run(ReadOnlySpan<byte> data)
     {
-        // The parser reads the text as UTF-8 bytes, so the precheck and the size oracle use the same bytes
+        // The parser reads the text as UTF-8 bytes, so the validity check and the size oracle use the same bytes
         var text = TargetSupport.Decode(data);
         var bytes = Encoding.UTF8.GetBytes(text);
         var input = TryReadFirstValue(bytes);
@@ -279,8 +279,8 @@ internal static class ClangJsonTarget
     ///     Reads the first JSON value of the input as the parser's reader does, ignoring anything after it.
     /// </summary>
     /// <remarks>
-    ///     This is the precheck of the target: it accepts exactly the inputs that the streaming reader of the parser
-    ///     accepts, because both use <see cref="Utf8JsonReader"/> with the same options and both stop at the end of
+    ///     This is the validity check of the target: it accepts exactly the inputs that the streaming reader of the
+    ///     parser accepts, because both use <see cref="Utf8JsonReader"/> with the same options and both stop at the end of
     ///     the first value.
     /// </remarks>
     /// <param name="bytes">The UTF-8 bytes of the input.</param>

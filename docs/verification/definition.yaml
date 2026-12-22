@@ -69,11 +69,13 @@ input-files:
   - docs/verification/ots/tools/buildmark.md
   - docs/verification/ots/tools/canvasnet.md
   - docs/verification/ots/tools/fileassert.md
+  - docs/verification/ots/tools/libfuzzer.md
   - docs/verification/ots/tools/lintmark.md
   - docs/verification/ots/tools/pandoc.md
   - docs/verification/ots/tools/reqstream.md
   - docs/verification/ots/tools/reviewmark.md
   - docs/verification/ots/tools/sarifmark.md
+  - docs/verification/ots/tools/sharpfuzz.md
   - docs/verification/ots/tools/sonarmark.md
   - docs/verification/ots/tools/sonarscanner.md
   - docs/verification/ots/tools/sysml2tools.md

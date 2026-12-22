@@ -19,11 +19,13 @@ OTS items fall into two categories:
 | BuildMark | Build documentation | Dotnet tool — generates the build notes from GitHub metadata |
 | CanvasNet | Diagram rendering | Dotnet tool — Pandoc filter for document diagrams; draws the hero image |
 | FileAssert | Document validation | Dotnet tool — checks generated documents and SVG diagrams |
+| LibFuzzer | Fuzz testing | Prebuilt driver binary — downloaded and hash-verified by `fuzz/run-fuzz.ps1` |
 | LintMark | Markdown linting | Dotnet tool — lints (`lint.ps1`) and auto-fixes (`fix.ps1`) Markdown |
 | Pandoc | HTML generation | Dotnet tool wrapper — converts Markdown to HTML for each document |
 | ReqStream | Requirements traceability | Dotnet tool — links requirements to test evidence and enforces coverage |
 | ReviewMark | File review tracking | Dotnet tool — generates review plans and reports from `.reviewmark.yaml` |
 | SarifMark | Code quality reporting | Dotnet tool — converts CodeQL SARIF output to a Markdown report |
+| SharpFuzz | Fuzz testing | Dotnet tool and NuGet package — instruments the libraries under test for fuzzing |
 | SonarMark | Quality gate reporting | Dotnet tool — retrieves SonarCloud results as a Markdown report |
 | SonarScanner | Static analysis | Dotnet tool — submits the analysis and coverage of the build to SonarCloud |
 | SysML2Tools | Architecture model | Dotnet tool — lints the SysML2 model and renders the design views |
@@ -35,8 +37,9 @@ OTS items fall into two categories:
 
 OTS tools are pinned in `.config/dotnet-tools.json` (xUnit in the test projects) and qualified by the
 evidence they produce in CI: their self-validation results (`--validate --results`), FileAssert checks of
-their output (Pandoc, WeasyPrint, SysML2Tools diagrams, and the SonarScanner analysis task), or, for xUnit,
-the test run itself.
+their output (Pandoc, WeasyPrint, SysML2Tools diagrams, and the SonarScanner analysis task), for xUnit,
+the test run itself, or, for SharpFuzz and LibFuzzer, the corpus replay tests. The libFuzzer driver is not a dotnet
+tool: its release tag and SHA-256 hashes are pinned in `fuzz/run-fuzz.ps1`.
 
 ## Licenses of Runtime OTS Items
 
