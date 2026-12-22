@@ -329,9 +329,11 @@ supplies non-null values).
   parameters before a partial one (`CppVariable.IsSpecialization`).
 - **SimplifyTypeName** — writes the spelled-out standard string type
   (`basic_string<char, char_traits<char>, allocator<char>>`, with or without `std::` on its default arguments) as
-  `string`, as a whole name; every other type is kept as declared. **Design decision**: it replaced every
-  `basic_string` by `string`, which gave the invalid `std::string<Char>` and turned `basic_string_view<Char>` into
-  `string_view<Char>`, which then linked to an unrelated `string_view` alias.
+  `string`, as a whole name that is unqualified or qualified by `std::` (`::std::`, and `std::__1::` or
+  `std::__cxx11::`, whose inline namespace is dropped); a `basic_string` of another namespace
+  (`vendor::basic_string<char, ...>`) is a different type, and it and every other type are kept as declared. **Design
+  decision**: it replaced every `basic_string` by `string`, which gave the invalid `std::string<Char>` and turned
+  `basic_string_view<Char>` into `string_view<Char>`, which then linked to an unrelated `string_view` alias.
 
 #### File and page helpers
 

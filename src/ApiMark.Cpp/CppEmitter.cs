@@ -1178,23 +1178,27 @@ internal sealed partial class CppEmitter : IApiEmitter
     ///     other use of <c>basic_string</c> (<c>std::basic_string&lt;Char&gt;</c>,
     ///     <c>std::basic_string&lt;wchar_t&gt;</c>) and names that merely contain it (<c>basic_string_view</c>,
     ///     <c>my_basic_string</c>) are kept as written, because rewriting them gives invalid C++ or names an unrelated
-    ///     type. Pure and thread-safe.
+    ///     type. The template-id must be unqualified or qualified by <c>std::</c> (with an optional leading <c>::</c>,
+    ///     and an optional standard library inline namespace <c>__1</c> or <c>__cxx11</c>, which is dropped): a
+    ///     <c>basic_string</c> of another namespace (<c>vendor::basic_string&lt;char, ...&gt;</c>) is a different type
+    ///     and is kept. Pure and thread-safe.
     /// </remarks>
     /// <param name="typeName">The raw display name from the clang AST <c>type.qualType</c>.</param>
     /// <returns>The type name with each spelled-out standard string written as <c>string</c>.</returns>
     internal static string SimplifyTypeName(string typeName) =>
         typeName.Contains("basic_string<char,", StringComparison.Ordinal)
-            ? SpelledOutStringRegex().Replace(typeName, "string")
+            ? SpelledOutStringRegex().Replace(typeName, "${scope}string")
             : typeName;
 
     /// <summary>
     ///     Matches the spelled-out standard string type, <c>basic_string&lt;char, char_traits&lt;char&gt;,
     ///     allocator&lt;char&gt;&gt;</c>, with or without <c>std::</c> before its default arguments and with any
-    ///     spacing, as a whole name (not the end of a longer identifier).
+    ///     spacing, as a whole name that is unqualified or qualified by <c>std::</c> (<c>::std::</c>,
+    ///     <c>std::__1::</c>, and <c>std::__cxx11::</c> too), never by another scope.
     /// </summary>
-    /// <returns>The regular expression.</returns>
+    /// <returns>The regular expression; group <c>scope</c> is the <c>std::</c> qualifier without an inline namespace.</returns>
     [System.Text.RegularExpressions.GeneratedRegex(
-        @"(?<![\w])basic_string<char,\s*(?:std::)?char_traits<char>,\s*(?:std::)?allocator<char>\s*>")]
+        @"(?<![\w:])(?:(?<scope>(?:::)?std::)(?:__1::|__cxx11::)?)?basic_string<char,\s*(?:std::)?char_traits<char>,\s*(?:std::)?allocator<char>\s*>")]
     private static partial System.Text.RegularExpressions.Regex SpelledOutStringRegex();
 
     /// <summary>

@@ -292,9 +292,12 @@ Regression test for `void (*)(int) get_handler(int id)` (issue #139). Tested by
 **Standard string types written as declared**: Verifies that `auto make(const Char *s) -> std::basic_string<Char>`,
 `std::basic_string<wchar_t> wide()`, and `void use(basic_string_view<Char> v)` keep their types, that the
 parameter-type list of `use` is `basic_string_view<Char>`, and that a function returning the spelled-out
-`std::basic_string<char, std::char_traits<char>, std::allocator<char>>` is written as `std::string name()`.
+`std::basic_string<char, std::char_traits<char>, std::allocator<char>>` is written as `std::string name()`, through
+`std::__cxx11::` as `std::string text()`, and unqualified as `string raw()`, while
+`vendor::basic_string<char, char_traits<char>, allocator<char>>` is kept.
 Regression test for the replacement of every `basic_string` by `string`, which gave `std::string<Char>` and
-linked `basic_string_view<Char>` to an unrelated `string_view` alias. Tested by
+linked `basic_string_view<Char>` to an unrelated `string_view` alias, and for `vendor::basic_string` written as
+`vendor::string`. Tested by
 `CppEmitter_BuildMethodSignature_BasicStringTypes_WrittenAsDeclared`.
 
 **Conversion functions and variadic constructors**: Verifies that a conversion function is written

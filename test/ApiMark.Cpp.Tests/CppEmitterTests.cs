@@ -572,13 +572,14 @@ public class CppEmitterTests
     /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildMethodSignature"/> keeps every use of <c>basic_string</c> and
     ///     <c>basic_string_view</c> as declared, and writes only the spelled-out standard string type
-    ///     (<c>std::basic_string&lt;char, std::char_traits&lt;char&gt;, std::allocator&lt;char&gt;&gt;</c>) as
-    ///     <c>std::string</c>.
+    ///     (<c>std::basic_string&lt;char, std::char_traits&lt;char&gt;, std::allocator&lt;char&gt;&gt;</c>, also through an
+    ///     inline namespace, or unqualified) as <c>std::string</c> or <c>string</c>, keeping a <c>basic_string</c> of
+    ///     another namespace.
     /// </summary>
     /// <remarks>
     ///     Regression test: every <c>basic_string</c> was replaced by <c>string</c>, giving the invalid
     ///     <c>std::string&lt;Char&gt;</c> and turning <c>basic_string_view&lt;Char&gt;</c> into a link to an unrelated
-    ///     <c>string_view</c> alias.
+    ///     <c>string_view</c> alias; then a spelled-out <c>vendor::basic_string</c> was written as <c>vendor::string</c>.
     /// </remarks>
     [Fact]
     public void CppEmitter_BuildMethodSignature_BasicStringTypes_WrittenAsDeclared()
@@ -588,6 +589,9 @@ public class CppEmitterTests
         var wide = MakeFunction("wide", "std::basic_string<wchar_t>");
         var use = MakeFunction("use", "void", new CppParameter("v", "basic_string_view<Char>"));
         var spelledOut = MakeFunction("name", "std::basic_string<char, std::char_traits<char>, std::allocator<char>>");
+        var inlineNamespace = MakeFunction("text", "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char>>");
+        var unqualified = MakeFunction("raw", "basic_string<char, char_traits<char>, allocator<char>>");
+        var vendor = MakeFunction("label", "vendor::basic_string<char, char_traits<char>, allocator<char>>");
 
         // Act / Assert
         Assert.Equal("auto make(const Char *s) -> std::basic_string<Char>", CppEmitter.BuildMethodSignature(make));
@@ -595,6 +599,13 @@ public class CppEmitterTests
         Assert.Equal("void use(basic_string_view<Char> v)", CppEmitter.BuildMethodSignature(use));
         Assert.Equal("basic_string_view<Char>", CppEmitter.BuildParameterTypeList(use));
         Assert.Equal("std::string name()", CppEmitter.BuildMethodSignature(spelledOut));
+        Assert.Equal("std::string text()", CppEmitter.BuildMethodSignature(inlineNamespace));
+        Assert.Equal("string raw()", CppEmitter.BuildMethodSignature(unqualified));
+
+        // Assert: a basic_string of another namespace is another type, so it is kept
+        Assert.Equal(
+            "vendor::basic_string<char, char_traits<char>, allocator<char>> label()",
+            CppEmitter.BuildMethodSignature(vendor));
     }
 
     /// <summary>

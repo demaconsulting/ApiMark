@@ -2692,10 +2692,11 @@ internal sealed partial class ClangAstParser
         // Longer names first, so a name that ends another (ns::detail::box and detail::box) is replaced whole
         var qualifiedNames = new HashSet<string>(StringComparer.Ordinal);
         CollectQualifiedTemplateNames(argument, qualifiedNames);
+        var builder = new StringBuilder(type.Length);
         foreach (var qualified in qualifiedNames.OrderByDescending(name => name.Length))
         {
             var simple = qualified[(qualified.LastIndexOf("::", StringComparison.Ordinal) + 2)..];
-            var builder = new StringBuilder(type.Length);
+            builder.Clear();
             var copied = 0;
             for (var index = type.IndexOf(qualified, StringComparison.Ordinal);
                  index >= 0;
