@@ -13,6 +13,18 @@ updates:
         patterns:
           - "*"
 
+  # Maintain dependencies for the fuzz harness (outside the solution, so the root entry does not see it)
+  - package-ecosystem: "nuget"
+    directory: "/fuzz/ApiMark.Fuzz"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      fuzz-nuget-dependencies:
+        patterns:
+          - "*"
+
   # Maintain dependencies for GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"

@@ -13,6 +13,7 @@
   <Project Path="test/ApiMark.DotNet.Fixtures.Global/ApiMark.DotNet.Fixtures.Global.csproj" />
   <Project Path="test/ApiMark.Core.Tests/ApiMark.Core.Tests.csproj" />
   <Project Path="test/ApiMark.Cpp.Tests/ApiMark.Cpp.Tests.csproj" />
+  <Project Path="test/ApiMark.Fuzz.Tests/ApiMark.Fuzz.Tests.csproj" />
   <Project Path="test/ApiMark.Vhdl.Tests/ApiMark.Vhdl.Tests.csproj" />
   <Project Path="test/ApiMark.DotNet.Tests/ApiMark.DotNet.Tests.csproj" />
   <Project Path="test/ApiMark.Tool.Tests/ApiMark.Tool.Tests.csproj" />

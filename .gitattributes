@@ -5,3 +5,6 @@
 # Windows batch files require CRLF line endings to function correctly.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Fuzz seed corpora are inputs, byte for byte (binary or deliberately odd text); they must never be rewritten.
+fuzz/corpus/** binary

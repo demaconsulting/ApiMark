@@ -319,6 +319,19 @@ if ($run.format) {
 }
 
 # [PROJECT-SPECIFIC] Add additional format verification checks here.
+# The fuzz harness is outside the solution, so the solution-wide dotnet format above never sees it. It is verified
+# here, always as a whole (it is small).
+if ($run.format) {
+    Write-Host "Linting: dotnet format (fuzz harness)..."
+    $fuzzProject = 'fuzz/ApiMark.Fuzz/ApiMark.Fuzz.csproj'
+    dotnet restore $fuzzProject > $null
+    if ($LASTEXITCODE -ne 0) {
+        $lintError = $true
+    } else {
+        dotnet format $fuzzProject --verify-no-changes --no-restore
+        if ($LASTEXITCODE -ne 0) { $lintError = $true }
+    }
+}
 # Example (clang-format check for C/C++):
 #   Get-ChildItem -Recurse -Include "*.cpp","*.hpp","*.h" | ForEach-Object {
 #       $result = clang-format --dry-run --Werror $_.FullName 2>&1

@@ -451,6 +451,12 @@ internal sealed partial class ClangAstParser
     /// <param name="headers">The selected header paths, as given to <see cref="Parse"/>.</param>
     /// <param name="options">The generator options; only <see cref="CppGeneratorOptions.PublicIncludeRoots"/> is used.</param>
     /// <returns>The JSON text of the pruned document.</returns>
+    /// <exception cref="JsonException">Thrown when the output is not valid JSON or is cut short.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when a location's <c>offset</c>, <c>file</c>, or <c>line</c> has a value of the wrong JSON type,
+    ///     when a string the replay reads cannot be decoded (such as an escaped lone surrogate), or when the
+    ///     temporary file or scratch folder cannot be created or read.
+    /// </exception>
     internal static string PruneAstForTests(string json, IReadOnlyList<string> headers, CppGeneratorOptions options)
     {
         var directoryEntryCache = new Dictionary<string, string[]>(PathHelpers.Comparer);

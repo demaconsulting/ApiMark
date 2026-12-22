@@ -1,0 +1,172 @@
+using System.Text.Json;
+
+namespace ApiMark.Fuzz.Targets;
+
+/// <summary>
+///     One JSON value read token by token, keeping the raw bytes of every property name and scalar.
+/// </summary>
+/// <remarks>
+///     The oracles compare an input with what the code under test wrote from it. That code copies tokens with their
+///     original bytes, escapes included, so the oracles compare raw bytes and never decode a string: a decoded
+///     comparison would throw for a string that holds an escaped lone surrogate, which is valid JSON, and would
+///     report a false defect. The tree is built and compared without recursion, so a value nested as deep as the
+///     reader allows cannot exhaust the stack.
+/// </remarks>
+internal sealed class JsonNodeTree
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="JsonNodeTree"/> class.
+    /// </summary>
+    /// <param name="token">The token that starts the value.</param>
+    /// <param name="raw">The raw bytes of a scalar (between the quotes for a string); empty for a container.</param>
+    private JsonNodeTree(JsonTokenType token, byte[] raw)
+    {
+        Token = token;
+        Raw = raw;
+    }
+
+    /// <summary>
+    ///     Gets the token that starts the value: <see cref="JsonTokenType.StartObject"/>,
+    ///     <see cref="JsonTokenType.StartArray"/>, or the scalar token.
+    /// </summary>
+    internal JsonTokenType Token { get; }
+
+    /// <summary>Gets the raw bytes of a scalar (between the quotes for a string); empty for a container.</summary>
+    internal byte[] Raw { get; }
+
+    /// <summary>Gets the properties of an object, in document order; empty for any other value.</summary>
+    internal List<JsonNodeProperty> Properties { get; } = [];
+
+    /// <summary>Gets the elements of an array, in document order; empty for any other value.</summary>
+    internal List<JsonNodeTree> Items { get; } = [];
+
+    /// <summary>
+    ///     Reads one value from a reader positioned on its first token.
+    /// </summary>
+    /// <param name="reader">The reader, on the first token of the value; left on its last token.</param>
+    /// <param name="innerName">
+    ///     The name that marks a property as <see cref="JsonNodeProperty.IsInner"/>, compared after unescaping, as
+    ///     the code under test compares it.
+    /// </param>
+    /// <returns>The value.</returns>
+    /// <exception cref="JsonException">Thrown when the reader finds the JSON invalid or cut short.</exception>
+    internal static JsonNodeTree Read(ref Utf8JsonReader reader, ReadOnlySpan<byte> innerName)
+    {
+        var root = Create(ref reader);
+        if (!IsContainer(root.Token))
+        {
+            return root;
+        }
+
+        // Read the tokens of the containers, keeping the open containers and the name of the pending property
+        var open = new Stack<JsonNodeTree>();
+        open.Push(root);
+        byte[]? pendingName = null;
+        var pendingIsInner = false;
+        while (open.Count > 0)
+        {
+            if (!reader.Read())
+            {
+                throw new JsonException("The JSON value is cut short.");
+            }
+
+            var token = reader.TokenType;
+            if (token is JsonTokenType.EndObject or JsonTokenType.EndArray)
+            {
+                open.Pop();
+                continue;
+            }
+
+            if (token == JsonTokenType.PropertyName)
+            {
+                pendingName = reader.ValueSpan.ToArray();
+                pendingIsInner = reader.ValueTextEquals(innerName);
+                continue;
+            }
+
+            // A value: attach it to the open container, and open it in turn when it is a container
+            var value = Create(ref reader);
+            var parent = open.Peek();
+            if (parent.Token == JsonTokenType.StartObject)
+            {
+                parent.Properties.Add(new JsonNodeProperty(pendingName!, pendingIsInner, value));
+            }
+            else
+            {
+                parent.Items.Add(value);
+            }
+
+            if (IsContainer(value.Token))
+            {
+                open.Push(value);
+            }
+        }
+
+        return root;
+    }
+
+    /// <summary>
+    ///     Compares two values token by token: the same tokens, the same raw bytes of every name and scalar, and the
+    ///     same order of properties and elements.
+    /// </summary>
+    /// <param name="first">The first value.</param>
+    /// <param name="second">The second value.</param>
+    /// <returns>True when the values are the same token by token.</returns>
+    internal static bool ValueEquals(JsonNodeTree first, JsonNodeTree second)
+    {
+        var pending = new Stack<(JsonNodeTree First, JsonNodeTree Second)>();
+        pending.Push((first, second));
+        while (pending.Count > 0)
+        {
+            var (a, b) = pending.Pop();
+            if (a.Token != b.Token ||
+                !a.Raw.AsSpan().SequenceEqual(b.Raw) ||
+                a.Properties.Count != b.Properties.Count ||
+                a.Items.Count != b.Items.Count)
+            {
+                return false;
+            }
+
+            for (var index = 0; index < a.Properties.Count; index++)
+            {
+                if (!a.Properties[index].Name.AsSpan().SequenceEqual(b.Properties[index].Name))
+                {
+                    return false;
+                }
+
+                pending.Push((a.Properties[index].Value, b.Properties[index].Value));
+            }
+
+            for (var index = 0; index < a.Items.Count; index++)
+            {
+                pending.Push((a.Items[index], b.Items[index]));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Creates the node of the value token the reader is on.
+    /// </summary>
+    /// <param name="reader">The reader, on a value token.</param>
+    /// <returns>The node, without children.</returns>
+    private static JsonNodeTree Create(ref Utf8JsonReader reader) =>
+        new(reader.TokenType, IsContainer(reader.TokenType) ? [] : reader.ValueSpan.ToArray());
+
+    /// <summary>
+    ///     Tells whether a token starts a container.
+    /// </summary>
+    /// <param name="token">The token.</param>
+    /// <returns>True for the start of an object or an array.</returns>
+    private static bool IsContainer(JsonTokenType token) =>
+        token is JsonTokenType.StartObject or JsonTokenType.StartArray;
+}
+
+/// <summary>
+///     One property of a <see cref="JsonNodeTree"/> object.
+/// </summary>
+/// <param name="Name">The raw bytes of the property name, between the quotes.</param>
+/// <param name="IsInner">Whether the name, unescaped, is the name of the property that holds child nodes.</param>
+/// <param name="Value">The value of the property.</param>
+internal readonly record struct JsonNodeProperty(byte[] Name, bool IsInner, JsonNodeTree Value);

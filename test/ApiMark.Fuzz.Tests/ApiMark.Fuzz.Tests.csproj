@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>ApiMark.Fuzz.Tests</AssemblyName>
+    <RootNamespace>ApiMark.Fuzz.Tests</RootNamespace>
+    <TestTfmsInParallel>false</TestTfmsInParallel>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.MTP" Version="10.1.1">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile; runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <!-- Microsoft.Testing.Platform extension that writes the TRX report (the report-trx option of dotnet test); coverlet.MTP above is the coverage extension -->
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
+  </ItemGroup>
+  <!-- Fuzz Corpus Replay: the targets of the fuzz harness (fuzz/ApiMark.Fuzz, which is outside the solution) are
+       compiled into this assembly from their source files, so the seed corpora are replayed on every test run through
+       the same code the fuzzer drives, without a dependency on the fuzzing libraries. The seeds are copied next to the
+       tests. -->
+  <ItemGroup>
+    <Compile Include="..\..\fuzz\ApiMark.Fuzz\Targets\**\*.cs" LinkBase="Fuzz\Targets" />
+    <None Include="..\..\fuzz\corpus\**\*.seed" Link="Fuzz\Corpus\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ApiMark.Core\ApiMark.Core.csproj" />
+    <ProjectReference Include="..\..\src\ApiMark.Cpp\ApiMark.Cpp.csproj" />
+  </ItemGroup>
+</Project>

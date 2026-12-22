@@ -1,0 +1,78 @@
+# libFuzzer dictionary for the clang-json target: the tokens of clang's JSON AST output that the reader and the
+# pruner look for, so that mutations produce them whole instead of one byte at a time.
+
+# Structure and literals
+"{"
+"}"
+"["
+"]"
+":"
+","
+"true"
+"false"
+"null"
+"{}"
+"[]"
+"[[[[[[[["
+
+# Property names (with their quotes)
+"\x22id\x22"
+"\x22kind\x22"
+"\x22loc\x22"
+"\x22range\x22"
+"\x22begin\x22"
+"\x22end\x22"
+"\x22offset\x22"
+"\x22file\x22"
+"\x22line\x22"
+"\x22col\x22"
+"\x22tokLen\x22"
+"\x22includedFrom\x22"
+"\x22presumedFile\x22"
+"\x22spellingLoc\x22"
+"\x22expansionLoc\x22"
+"\x22isMacroArgExpansion\x22"
+"\x22inner\x22"
+"\x22name\x22"
+"\x22tagUsed\x22"
+"\x22completeDefinition\x22"
+"\x22previousDecl\x22"
+"\x22isImplicit\x22"
+"\x22type\x22"
+"\x22qualType\x22"
+
+# Node kinds
+"\x22TranslationUnitDecl\x22"
+"\x22NamespaceDecl\x22"
+"\x22LinkageSpecDecl\x22"
+"\x22CXXRecordDecl\x22"
+"\x22ClassTemplateDecl\x22"
+"\x22FunctionTemplateDecl\x22"
+"\x22VarTemplateDecl\x22"
+"\x22FunctionDecl\x22"
+"\x22CXXMethodDecl\x22"
+"\x22ParmVarDecl\x22"
+"\x22FieldDecl\x22"
+"\x22VarDecl\x22"
+"\x22EnumDecl\x22"
+"\x22TypedefDecl\x22"
+"\x22TypeAliasDecl\x22"
+
+# Paths of the fixed layout of the target
+"\x22/apimark-fuzz/include/api.h\x22"
+"\x22/apimark-fuzz/include/other.h\x22"
+"\x22<scratch space>\x22"
+"__detail"
+
+# Escapes that the reader must decode or reject
+"\\u0000"
+"\\ud800"
+"\\u0069nner"
+
+# Numbers
+"2147483648"
+"-1"
+"0"
+
+# Fragments
+"\x22loc\x22:{\x22offset\x22:"

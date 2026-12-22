@@ -1,0 +1,124 @@
+---
+# Scheduled fuzz campaign (SharpFuzz + libFuzzer). It is deliberately NOT part of the pull request or push builds:
+# it runs weekly and on demand, and its logs and crash artifacts are supplementary evidence for the SharpFuzz and
+# LibFuzzer OTS items (see fuzz/README.md and docs/verification/ots/tools/sharpfuzz.md). A job fails when a target
+# crashes, hangs, or runs out of memory; the saved input is uploaded as an artifact and replayed locally with the
+# command that fuzz/run-fuzz.ps1 prints.
+name: Fuzz
+
+on:
+  schedule:
+    - cron: '0 3 * * 0'  # 3AM UTC every Sunday
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Fuzz target to run (all runs every target)'
+        type: choice
+        default: all
+        options:
+          - all
+          - clang-json
+      duration:
+        description: 'Fuzzing time per target, in minutes'
+        type: number
+        default: 10
+
+permissions:
+  contents: read
+
+jobs:
+  # Selects the targets to fuzz and validates the requested duration. A scheduled run has no inputs: every target,
+  # 10 minutes each.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+      minutes: ${{ steps.plan.outputs.minutes }}
+      timeout_minutes: ${{ steps.plan.outputs.timeout_minutes }}
+    steps:
+      - name: Select targets and duration
+        id: plan
+        shell: pwsh
+        env:
+          # Inputs are passed through the environment, never interpolated into the script
+          INPUT_TARGET: ${{ inputs.target || 'all' }}
+          INPUT_DURATION: ${{ inputs.duration || '10' }}
+        run: |
+          $all = @('clang-json')
+          $targets = if ($env:INPUT_TARGET -eq 'all') { $all } else { @($env:INPUT_TARGET) }
+          if ($targets | Where-Object { $_ -notin $all }) { throw "Unknown fuzz target '$($env:INPUT_TARGET)'" }
+
+          if ($env:INPUT_DURATION -notmatch '^\d+$') {
+            throw "The duration must be a whole number of minutes, not '$($env:INPUT_DURATION)'"
+          }
+          $minutes = [int]$env:INPUT_DURATION
+          if ($minutes -lt 1 -or $minutes -gt 300) { throw "The duration must be 1 to 300 minutes, not $minutes" }
+
+          $json = ConvertTo-Json -InputObject @($targets) -Compress
+          "targets=$json" | Add-Content $env:GITHUB_OUTPUT
+          "minutes=$minutes" | Add-Content $env:GITHUB_OUTPUT
+          # Actions expressions have no arithmetic, so the job timeout (fuzzing time plus 20 minutes of overhead)
+          # is computed here
+          "timeout_minutes=$($minutes + 20)" | Add-Content $env:GITHUB_OUTPUT
+          Write-Host "Fuzzing $json for $minutes minutes each"
+
+  # Fuzzes one target per job so that the targets run in parallel and one failing target does not stop the others.
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    needs: plan
+    runs-on: ubuntu-latest
+    # The fuzzing time plus the build, the instrumentation, and the driver download
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout_minutes) }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    steps:
+      # === INSTALL DEPENDENCIES ===
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The harness and the libraries under test target net10.0 only, so the .NET 10 SDK is enough; the fuzz
+      # targets read clang's output from their inputs, so clang is not needed
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.x
+
+      # === FUZZ ===
+      # Builds and instruments the harness, downloads the pinned libFuzzer driver (verified by SHA-256), fuzzes the
+      # target, writes the step summary, and exits 1 when a crash, hang, or out-of-memory artifact was saved.
+
+      - name: Fuzz
+        shell: pwsh
+        env:
+          FUZZ_TARGET: ${{ matrix.target }}
+          FUZZ_MINUTES: ${{ needs.plan.outputs.minutes }}
+        run: >
+          ./fuzz/run-fuzz.ps1
+          -Target $env:FUZZ_TARGET
+          -Duration ([int]$env:FUZZ_MINUTES * 60)
+
+      # === UPLOAD EVIDENCE ===
+      # Both uploads run even when the fuzz step fails; the crash artifacts exist only when it did.
+
+      - name: Upload crash artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: fuzz/work/crashes/${{ matrix.target }}/
+          if-no-files-found: ignore
+
+      - name: Upload fuzz log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-log-${{ matrix.target }}
+          path: fuzz/work/${{ matrix.target }}.log
+          if-no-files-found: ignore
