@@ -408,7 +408,11 @@ to a member function a macro declares together with a hidden helper (for example
   can close the list at the wrong `>`: a template-id written with spaces around its `<` (`Selector<Box < int > >`)
   reads as a less-than and closes the list at its own `>`, and one written without spaces after a name
   (`Selector<Box<N<2>>`) reads like nested template-ids and does not close. So the closing `>` is accepted only when
-  the text after it, past whitespace and comments, continues the declaration (`ContinuesSpecializationDeclaration`): a
+  the text after it, past whitespace, comments, and preprocessor directive lines, continues the declaration
+  (`ContinuesSpecializationDeclaration`, skipping with `SkipWhitespaceCommentsAndDirectives`: a `#` first on its line,
+  after indentation, starts a directive that `SkipPreprocessorDirective` skips through its line break, following line
+  continuations and stepping over block comments and literals that close on the line; directives are not evaluated,
+  so Boost's `empty_value<T, N, true>` with its base clause chosen by `#if`/`#else` keeps all its arguments): a
   class head goes on only with `final`, a base clause (`:` but not `::`), `{`, or `;` (attributes go before the name),
   a variable with `=`, `{`, `(`, `[`, `;`, `__attribute__`, or `alignas`, and a function (an explicit specialization of
   a function template, `GetSpecializationKind`) only with its parameter list `(`. A list closed too early is followed by
@@ -421,7 +425,14 @@ to a member function a macro declares together with a hidden helper (for example
   closing `>` of the name; whitespace runs are then collapsed outside literals only
   (`CppSpellingScanner.CollapseWhitespaceOutsideLiterals`, so `TextBox<"a  b">` keeps its string), and the whitespace
   just inside the outer brackets is removed: `Box<'y' // isn't a digit` with `>` on the next line is named
-  `Box<'y'>`. When the text cannot be read,
+  `Box<'y'>`. An explicit specialization that no template encloses has concrete arguments, which clang 18 and 22
+  report fully qualified, so `ResolveMacroQualifiedArguments` (through `ReadSpecializationArguments`, which all three
+  specialization readers share) splits the written list at its top-level commas (`CppSpellingScanner.FindTopLevel`)
+  and replaces each argument with a qualifier (an identifier before `::`, read with literals masked) that clang's
+  spelling of the same position lacks, a macro (`SPDLOG_NAMESPACE::stopwatch`) or an alias, by clang's spelling;
+  an argument without a qualifier, an expression or template argument (no `qualType`), a list longer than clang's or
+  of a variadic template, and a partial specialization stay as written, and an unchanged list keeps its spacing.
+  When the text cannot be read,
   `BuildTemplateArgumentFallback` joins the `TemplateArgument` `qualType`s, naming each canonical `type-parameter-D-I`
   after the Ith parameter of the template at depth D (`RenameCanonicalTemplateParameters` over the enclosing class
   templates' parameters, which `BuildClass` keeps in `_enclosingTemplateParams` while it walks a template's body, then
@@ -598,16 +609,22 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   fixed underlying type.
 - **ApplyDeclarationAsWritten** — applied to every function `ParseMethod` and `ParseFreeFunction` build: `IsInline`
   from the JSON `inline` property (`isInlineSpecified()`, true only for a written `inline`, also one a macro produces);
-  `IsConstexpr` and `IsConsteval` from the declaration head (`ReadDeclarationHead`), because clang's `constexpr`
-  (`isConstexpr()`) is also true for a defaulted member that is only implicitly constexpr (`Widget() = default`,
-  defaulted `operator<=>`) and its `immediate` also marks a `constexpr` function that escalates to an immediate one;
+  `IsConstexpr` and `IsConsteval` (`ReadFunctionConstexprKind`): none without clang's `constexpr` flag (also set for
+  `consteval`), so a keyword in an inactive `#if` branch of the head does not count; else the keyword written in the
+  declaration head (`ReadDeclarationHead`), because clang's `constexpr` (`isConstexpr()`) is also true for a defaulted
+  member that is only implicitly constexpr (`Widget() = default`, defaulted `operator<=>`) and its `immediate` also
+  marks a `constexpr` function that escalates to an immediate one; else none for an `explicitlyDefaulted` function;
+  else (a macro such as `FMT_CONSTEXPR` produced it, or the head cannot be read) `consteval` when `immediate`, else
+  `constexpr`;
   `Attributes` and `DeprecationMessage` (`ReadAttributes`, `ReadDeprecationMessage`); `IsDefaulted` when
   `explicitlyDefaulted` is present (`"default"`, or `"deleted"` for a written `= default` that is
   implicitly deleted) and `explicitlyDeleted` is not; `TrailingRequiresClause` (`ReadTrailingRequiresClause`); and the
   placeholder return type of the head in place of clang's deduced type (`int ()` for `auto deduced()`), except for a
-  constructor, a conversion function, or a trailing-return declaration. **Design decision**: a specifier is shown only
-  where it is written, so a header that cannot be read, or a specifier a macro produces, shows none (as for
-  `explicit`), rather than one clang implies.
+  constructor, a conversion function, or a trailing-return declaration. **Design decision**: a specifier is shown where
+  it is declared, also by a macro, rather than where clang implies it; a macro that produces `constexpr` on a
+  defaulted function cannot be told from the implicit one and shows none, and only an instantiated function (a member
+  a using-declaration brings in from a class template base) can escalate, so only a macro-produced `constexpr` on such
+  a member that escalates would read as `consteval`.
 - **ApplyExplicitSpecialization** — a namespace-scope `FunctionDecl` with `TemplateArgument` children is an explicit
   specialization of a function template (its `range.begin` is the `template` of `template <>`; clang 22 also lists it,
   without a range, inside the primary `FunctionTemplateDecl`, whose first `FunctionDecl` alone is parsed): it is marked
@@ -640,11 +657,12 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   an inherited one), empty without one, `null` without the attribute. **Design decision**: only these attributes are
   shown, because they change how callers use the declaration; `constinit` is a `ConstInitAttr` but a specifier, read
   by `ReadVariableSpecifiers`.
-- **ReadVariableSpecifiers** — the specifiers of a `VarDecl` or `FieldDecl`: `constexpr` and `inline` from the
-  declaration head (`ReadDeclarationHead`), because clang's `inline` of a `VarDecl` is `isInline()`, also true for a
-  `static constexpr` data member that is only implicitly inline; when the head cannot be read, the JSON `constexpr`
-  and the caller's `inline` fallback (clang's `inline` at namespace scope; for a data member only when it is not
-  `constexpr`). `constinit` is a `ConstInitAttr` child and `thread_local` the `tls` property. The head's placeholder
+- **ReadVariableSpecifiers** — the specifiers of a `VarDecl` or `FieldDecl`: `inline` from the declaration head
+  (`ReadDeclarationHead`), because clang's `inline` of a `VarDecl` is `isInline()`, also true for a `static constexpr`
+  data member that is only implicitly inline; when the head cannot be read, the caller's `inline` fallback (clang's
+  `inline` at namespace scope; for a data member only when it is not `constexpr`). `constexpr` is the JSON `constexpr`,
+  true exactly where it is declared, also by a macro the head shows only by name; a variable is never implicitly
+  `constexpr`. `constinit` is a `ConstInitAttr` child and `thread_local` the `tls` property. The head's placeholder
   type (`auto`) replaces clang's deduced type (`const int`, or `const auto` in a template).
 - **ReadDeclaredValue** — the value after `=`: for a declaration with a placeholder type, the whole initializer as
   written (`ReadDefaultArgumentText`, else the literal, else `/* ... */`, which also replaces a longer text), because
@@ -688,14 +706,23 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   class templates (`WalkClassTemplate`, `HandleClassTemplate`), function templates (`ParseFreeFunctionTemplate`, which
   passes them to `ParseFreeFunction`), member function templates (`ParseMemberFunctionTemplate`), alias and variable
   templates, partial specializations, and concepts. `tagUsed` reports `class` for a constrained parameter and the JSON
-  does not name its concept, so the declaration is the source text of the parameter's `range` (`ReadRangeSourceText`:
-  begin through the end token, whitespace runs collapsed), which covers the parameter exactly as written, default
-  included (`typename... Ts`, `unsigned long N = 4`, `Integral I = int`, `template <typename> class C = Box`). When an
-  endpoint is in a macro or another file, a declaration is rebuilt without the default (`tagUsed` or the type, `...` for
-  a pack, the name). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name. A parameter marked
-  `isImplicit` is skipped: clang invents one (`x:auto`) for each `auto` parameter of an abbreviated function template
-  (`void f(Numeric auto x)`), which has no template header, so it would otherwise show `template <auto x>` and a
-  Template Parameters row `x:auto` (the same in clang 18 and 22).
+  does not name its concept, so the declaration is the source text of the parameter's `range` (`ReadRangeSourceText`
+  with `requireJoinable`: begin through the end token, whitespace runs collapsed, rejected when its lines cannot be
+  joined, see `CanJoinDefaultArgumentLines`), which covers the parameter exactly as written, default included
+  (`typename... Ts`, `unsigned long N = 4`, `Integral I = int`, `template <typename> class C = Box`); a default that
+  closes on a `>` split from `>>` is covered too, because `TryGetEndpoint` reports that split token as the one byte it
+  stands for. When the text cannot be read (an endpoint in a macro or another file, or an `#if` line, a line comment, or
+  a line continuation inside it), the declaration is rebuilt (`RebuildTemplateParamDeclaration`: `tagUsed` or the type,
+  a template template parameter's own parameters read the same way, `...` for a pack, the name) and followed by the
+  default clang reports (`ReadReportedTemplateParamDefault`: a type's `qualType`, an expression as written or its value,
+  a template's range text, else `/* ... */`), so `FMT_ENABLE_IF`'s `= 0` is kept. A default an earlier declaration gives
+  (`defaultArg` `inherited from` that parameter) is appended to the parameter: the default recorded for that parameter
+  in `_templateParamDefaults` (as written after its name, `ReadWrittenTemplateParamDefault`, else as clang reports it),
+  else as clang reports it, so a definition shows the defaults of its forward declaration (the JSON library's
+  `basic_json`, Eigen's `Matrix`). `isParameterPack` sets `IsPack`; unnamed parameters are kept with an empty name. A
+  parameter marked `isImplicit` is skipped: clang invents one (`x:auto`) for each `auto` parameter of an abbreviated
+  function template (`void f(Numeric auto x)`), which has no template header, so it would otherwise show
+  `template <auto x>` and a Template Parameters row `x:auto` (the same in clang 18 and 22).
 - **ParseConcept** — builds namespace-level `CppConcept` records for C++20
   `ConceptDecl` nodes (concepts may only be declared at namespace scope): template
   parameter names from `TemplateTypeParmDecl`, `NonTypeTemplateParmDecl`, and
@@ -716,7 +743,9 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   `range.end.offset + range.end.tokLen`, trimmed, after skipping any leading
   `[[...]]` attribute groups and the `=` sign, with CRLF normalized to LF.
   `TryGetEndpoint` prefers an endpoint's `expansionLoc` (where a macro is written)
-  and rejects an endpoint that names a file other than the current header. When the
+  and rejects an endpoint that names a file other than the current header; an expansion location at a `>` is the
+  `>` clang split from a `>>` token (its spelling is in `<scratch space>`, never a macro use), so it is reported as
+  one byte written in the header. When the
   end is inside a macro expansion, clang reports only the macro name, so
   `ExtendThroughMacroArguments` extends the slice through a following balanced
   `(...)` argument list, skipping string literals (raw strings included), character

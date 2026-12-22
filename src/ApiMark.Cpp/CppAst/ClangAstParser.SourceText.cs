@@ -156,6 +156,95 @@ internal sealed partial class ClangAstParser
     }
 
     // =========================================================================
+    // Template parameter defaults
+    // =========================================================================
+
+    /// <summary>
+    ///     Reads the default of a template parameter as written in the header: the text after the <c>=</c> that
+    ///     follows its name, through the end of its <c>range</c>, on one line (<c>tmpl&lt;int&gt;</c> for
+    ///     <c>typename A = tmpl&lt;int&gt;</c>).
+    /// </summary>
+    /// <remarks>
+    ///     clang reports no source location for the default of a type parameter, so the default is found from the
+    ///     parameter's name (<c>loc</c>; for an unnamed parameter clang puts <c>loc</c> on the <c>=</c> itself): only
+    ///     whitespace and comments may come before the <c>=</c> (see <see cref="SkipWhitespaceAndComments"/>), so a
+    ///     comment such as <c>int /* = 9 */ N = 4</c> is not taken for it, and the default then runs to the end of the
+    ///     parameter, which clang reports exactly, also when it closes on a <c>&gt;</c> split from <c>&gt;&gt;</c> (see
+    ///     <see cref="TryGetEndpoint"/>). A default written over several lines is joined unless that would change its
+    ///     meaning (see <see cref="ReadJoinedSourceText"/>), so a line comment, a line continuation, or an
+    ///     <c>#if</c> line inside it gives <see langword="null"/>. Never throws.
+    /// </remarks>
+    /// <param name="node">The template parameter JSON node, whose range is written in the current header.</param>
+    /// <returns>The default as written, or <see langword="null"/> when it cannot be read this way.</returns>
+    private string? ReadWrittenTemplateParamDefault(JsonElement node)
+    {
+        if (!node.TryGetProperty("loc", out var loc) ||
+            !node.TryGetProperty("range", out var range) ||
+            !range.TryGetProperty("end", out var end) ||
+            !TryGetEndpoint(loc, out var nameOffset, out var nameLength, out var nameFromMacro) ||
+            !TryGetEndpoint(end, out var endOffset, out var endLength, out var endFromMacro) ||
+            nameFromMacro ||
+            endFromMacro ||
+            ReadSourceBytes(_currentFile) is not { } source ||
+            endOffset + endLength > source.Length)
+        {
+            return null;
+        }
+
+        // The '=' comes right after the name, past whitespace and comments; an unnamed parameter's loc is the '='
+        var endExclusive = endOffset + endLength;
+        var nameEnd = string.IsNullOrEmpty(GetName(node)) ? nameOffset : nameOffset + nameLength;
+        var assignment = SkipWhitespaceAndComments(source, nameEnd, endExclusive);
+        if (assignment >= endExclusive - 1 || source[assignment] != (byte)'=' || source[assignment + 1] == (byte)'=')
+        {
+            return null;
+        }
+
+        return ReadJoinedSourceText(source, assignment + 1, endExclusive);
+    }
+
+    /// <summary>
+    ///     Returns the default of a template parameter as clang reports it, for a parameter whose text cannot be read
+    ///     from the header: one a macro writes, or one inherited from a declaration that was not read.
+    /// </summary>
+    /// <remarks>
+    ///     A type parameter's default is the type clang spells (<c>bool</c>; a macro is expanded). A non-type
+    ///     parameter's default is its expression as written when the expression's own range can be read (see
+    ///     <see cref="ReadDefaultArgumentText"/>), else the computed value or a simple literal (<c>0</c>); a template
+    ///     template parameter's default is the text of its template-argument range. A default that cannot be
+    ///     represented, or an expression longer than <see cref="MaxDefaultArgumentLength"/> characters, is
+    ///     <see cref="ElidedDefaultArgument"/>, so the parameter does not look required. Never throws.
+    /// </remarks>
+    /// <param name="node">The template parameter JSON node, which has a <c>defaultArg</c>.</param>
+    /// <param name="kind">The node kind.</param>
+    /// <returns>The default.</returns>
+    private string ReadReportedTemplateParamDefault(JsonElement node, string kind)
+    {
+        // The default is the TemplateArgument child; a type parameter's type is on its defaultArg too
+        var argument = node.TryGetProperty(InnerProperty, out var inner)
+            ? inner.EnumerateArray().FirstOrDefault(child => GetKind(child) == "TemplateArgument")
+            : default;
+        switch (kind)
+        {
+            case "TemplateTypeParmDecl":
+                var type = node.TryGetProperty("defaultArg", out var defaultArg) ? GetQualType(defaultArg) : string.Empty;
+                return type.Length > 0 ? type : ElidedDefaultArgument;
+
+            case "NonTypeTemplateParmDecl":
+                var expression = argument.ValueKind == JsonValueKind.Object
+                    ? GetExpressionChildren(argument).FirstOrDefault()
+                    : default;
+                var text = expression.ValueKind != JsonValueKind.Object
+                    ? null
+                    : ReadDefaultArgumentText(expression) ?? ReadConstantExpressionValue(expression) ?? ExtractDefaultValue(expression);
+                return text == null || text.Length > MaxDefaultArgumentLength ? ElidedDefaultArgument : text;
+
+            default:
+                return (argument.ValueKind == JsonValueKind.Object ? ReadRangeSourceText(argument, requireJoinable: true) : null) ?? ElidedDefaultArgument;
+        }
+    }
+
+    // =========================================================================
     // Function declarations as written
     // =========================================================================
 
@@ -201,11 +290,12 @@ internal sealed partial class ClangAstParser
     ///     <see cref="ReadAttributes"/>).
     /// </summary>
     /// <remarks>
-    ///     clang's <c>constexpr</c> property is <c>isConstexpr()</c>, which is true for a defaulted special member or
-    ///     comparison that is only implicitly <c>constexpr</c> (<c>Widget() = default;</c>), and its <c>immediate</c>
-    ///     property also marks a <c>constexpr</c> function that escalates to an immediate one, so both specifiers are
-    ///     read from the header (see <see cref="ReadDeclarationHead"/>); a specifier a macro produces, or one in a header
-    ///     that cannot be read, is not shown. The <c>inline</c> property is <c>isInlineSpecified()</c>, true only for a
+    ///     clang's <c>constexpr</c> property is <c>isConstexpr()</c>, which is true for a <c>consteval</c> function and
+    ///     for a defaulted special member or comparison that is only implicitly <c>constexpr</c>
+    ///     (<c>Widget() = default;</c>), and its <c>immediate</c> property also marks a <c>constexpr</c> function that
+    ///     escalates to an immediate one, so the specifiers are chosen with the declaration head (see
+    ///     <see cref="ReadFunctionConstexprKind"/>), and a specifier a macro produces (<c>FMT_CONSTEXPR</c>) is still
+    ///     shown. The <c>inline</c> property is <c>isInlineSpecified()</c>, true only for a
     ///     written <c>inline</c>, so it is taken from the JSON. <c>explicitlyDefaulted</c> is present for a written
     ///     <c>= default</c> (with the value <c>"deleted"</c> when the defaulted function is implicitly deleted, which is
     ///     still written <c>= default</c>), and <c>explicitlyDeleted</c> for a written <c>= delete</c>. clang reports
@@ -220,17 +310,63 @@ internal sealed partial class ClangAstParser
     {
         var head = ReadDeclarationHead(node);
         var placeholder = fn.IsConstructor || fn.IsConversion || fn.HasTrailingReturn ? null : head?.PlaceholderType;
+        var constexprKind = ReadFunctionConstexprKind(node, head);
         return fn with
         {
             ReturnTypeName = placeholder ?? fn.ReturnTypeName,
             IsInline = GetBoolProperty(node, "inline"),
-            IsConstexpr = head?.Specifiers.Contains("constexpr") == true,
-            IsConsteval = head?.Specifiers.Contains("consteval") == true,
+            IsConstexpr = constexprKind == "constexpr",
+            IsConsteval = constexprKind == "consteval",
             IsDefaulted = node.TryGetProperty("explicitlyDefaulted", out _) && !GetBoolProperty(node, "explicitlyDeleted"),
             TrailingRequiresClause = ReadTrailingRequiresClause(node),
             Attributes = ReadAttributes(node),
             DeprecationMessage = ReadDeprecationMessage(node),
         };
+    }
+
+    /// <summary>
+    ///     Returns which of <c>constexpr</c> and <c>consteval</c> a function is declared with, from clang's flags and
+    ///     the declaration head.
+    /// </summary>
+    /// <remarks>
+    ///     clang's <c>constexpr</c> flag is set for every function declared <c>constexpr</c> or <c>consteval</c>, written
+    ///     or produced by a macro, and also for a defaulted function that is only implicitly <c>constexpr</c>; without it
+    ///     the function is neither, whatever the head holds (a keyword in an inactive <c>#if</c> branch). With it, a
+    ///     keyword written in the head decides, so a written <c>constexpr</c> that escalates to an immediate function
+    ///     stays <c>constexpr</c>. When the head writes neither, the keyword is implicit for a function declared
+    ///     <c>= default</c>, so none is shown; otherwise it comes from a macro (<c>FMT_CONSTEXPR</c>,
+    ///     <c>FMT_CONSTEVAL</c>) or a head that cannot be read, and clang's <c>immediate</c> flag tells them apart. Only
+    ///     an instantiated function (such as a member a using-declaration brings in from a class template base) can
+    ///     escalate, so only a macro-produced <c>constexpr</c> on such a member that escalates would read as
+    ///     <c>consteval</c>; and a macro that produces <c>constexpr</c> on a defaulted function is not shown. Pure and
+    ///     never throws.
+    /// </remarks>
+    /// <param name="node">The function declaration node.</param>
+    /// <param name="head">The declaration head, or <see langword="null"/> when it cannot be read.</param>
+    /// <returns><c>constexpr</c>, <c>consteval</c>, or <see langword="null"/> for neither.</returns>
+    private static string? ReadFunctionConstexprKind(JsonElement node, DeclarationHead? head)
+    {
+        if (!GetBoolProperty(node, "constexpr"))
+        {
+            return null;
+        }
+
+        if (head?.Specifiers.Contains("consteval") == true)
+        {
+            return "consteval";
+        }
+
+        if (head?.Specifiers.Contains("constexpr") == true)
+        {
+            return "constexpr";
+        }
+
+        if (node.TryGetProperty("explicitlyDefaulted", out _))
+        {
+            return null;
+        }
+
+        return GetBoolProperty(node, "immediate") ? "consteval" : "constexpr";
     }
 
     /// <summary>
@@ -256,7 +392,7 @@ internal sealed partial class ClangAstParser
 
         var arguments = FindTemplateArgumentOpen(node, out _) < 0
             ? null
-            : ReadTemplateArgumentText(node) ?? BuildTemplateArgumentFallback(node, []);
+            : ReadSpecializationArguments(node, []);
         return fn with { IsSpecialization = true, TemplateArguments = arguments };
     }
 
@@ -761,7 +897,7 @@ internal sealed partial class ClangAstParser
     // =========================================================================
 
     /// <summary>The decl-specifiers and declared type of a variable or data member, as written.</summary>
-    /// <param name="IsConstexpr">Whether <c>constexpr</c> is written.</param>
+    /// <param name="IsConstexpr">Whether the variable is declared <c>constexpr</c>.</param>
     /// <param name="IsInline">Whether <c>inline</c> is written.</param>
     /// <param name="IsConstinit">Whether <c>constinit</c> is written.</param>
     /// <param name="IsThreadLocal">Whether the variable has thread storage duration (<c>thread_local</c>).</param>
@@ -779,10 +915,12 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     clang's <c>inline</c> property of a <c>VarDecl</c> is <c>isInline()</c>, which is also true for a
-    ///     <c>static constexpr</c> data member that is only implicitly inline, so <c>constexpr</c> and <c>inline</c> are
-    ///     read from the head of the declaration (see <see cref="ReadDeclarationHead"/>). When the head cannot be read
-    ///     (the name comes from a macro, or the header cannot be read), the JSON decides: <c>constexpr</c> as declared,
-    ///     and <c>inline</c> only where it cannot be implicit (<paramref name="inlineFallback"/>). <c>constinit</c> is a
+    ///     <c>static constexpr</c> data member that is only implicitly inline, so <c>inline</c> is read from the head of
+    ///     the declaration (see <see cref="ReadDeclarationHead"/>); when the head cannot be read (the name comes from a
+    ///     macro, or the header cannot be read), it is taken from the JSON only where it cannot be implicit
+    ///     (<paramref name="inlineFallback"/>). clang's <c>constexpr</c> property of a variable is true exactly where
+    ///     <c>constexpr</c> is declared, also by a macro the head shows only by its name (<c>FMT_CONSTEXPR</c>), and a
+    ///     variable is never implicitly <c>constexpr</c>, so it is taken from the JSON. <c>constinit</c> is a
     ///     <c>ConstInitAttr</c> child and thread storage the <c>tls</c> property, in clang 18 and 22 alike. clang
     ///     reports the deduced type of a variable declared <c>auto</c> (<c>const int</c>), or <c>const auto</c> in a
     ///     template, so a placeholder written before the name replaces it.
@@ -797,7 +935,7 @@ internal sealed partial class ClangAstParser
             inner.ValueKind == JsonValueKind.Array &&
             inner.EnumerateArray().Any(child => GetKind(child) == "ConstInitAttr");
         return new VariableSpecifiers(
-            head?.Specifiers.Contains("constexpr") ?? GetBoolProperty(node, "constexpr"),
+            GetBoolProperty(node, "constexpr"),
             head?.Specifiers.Contains("inline") ?? inlineFallback,
             isConstinit,
             node.TryGetProperty("tls", out _),

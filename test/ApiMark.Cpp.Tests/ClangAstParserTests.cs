@@ -3666,6 +3666,70 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a <c>constexpr</c> or <c>consteval</c> a macro produces is returned on a function and a
+    ///     variable, while a macro expanding to nothing, a keyword in an inactive <c>#if</c> branch, and the implicit
+    ///     <c>constexpr</c> of a defaulted constructor give none.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: every <c>FMT_CONSTEXPR</c> function was shown without <c>constexpr</c>, and a keyword in an
+    ///     inactive branch of the head was shown as declared.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MacroProducedSpecifiers_ReturnedAsDeclared()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            #define SPEC_CONSTEXPR constexpr
+            #define SPEC_CONSTEVAL consteval
+            #define SPEC_NOTHING
+            #define SPEC_INLINE inline
+            /// @brief Twice.
+            SPEC_CONSTEXPR auto twice(int x) -> int { return 2 * x; }
+            /// @brief Thrice.
+            SPEC_INLINE SPEC_CONSTEXPR int thrice(int x) { return 3 * x; }
+            /// @brief Answer.
+            SPEC_CONSTEVAL int answer() { return 42; }
+            /// @brief Plain.
+            SPEC_NOTHING int plain() { return 1; }
+            /// @brief Branch.
+            inline
+            #if defined(SPEC_NEVER)
+            constexpr
+            #endif
+            int branch() { return 4; }
+            /// @brief Widget.
+            struct widget {
+                /// @brief Creates.
+                widget() = default;
+            };
+            /// @brief Limit.
+            SPEC_CONSTEXPR int limit = 3;
+            """;
+
+        // Act
+        var result = ParseInlineHeader(header, "c++20");
+        var functions = result.Namespaces.SelectMany(ns => ns.FreeFunctions).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var constructor = result.Namespaces.SelectMany(ns => ns.Classes).Single(c => c.Name == "widget").Members.Single(m => m.IsConstructor);
+        var limit = result.Namespaces.SelectMany(ns => ns.Variables).Single(v => v.Name == "limit");
+
+        // Assert: (constexpr, consteval, inline)
+        Assert.Equal((true, false, false), (functions["twice"].IsConstexpr, functions["twice"].IsConsteval, functions["twice"].IsInline));
+        Assert.Equal((true, false, true), (functions["thrice"].IsConstexpr, functions["thrice"].IsConsteval, functions["thrice"].IsInline));
+        Assert.Equal((false, true, false), (functions["answer"].IsConstexpr, functions["answer"].IsConsteval, functions["answer"].IsInline));
+        Assert.Equal((false, false, false), (functions["plain"].IsConstexpr, functions["plain"].IsConsteval, functions["plain"].IsInline));
+        Assert.Equal((false, false, true), (functions["branch"].IsConstexpr, functions["branch"].IsConsteval, functions["branch"].IsInline));
+        Assert.False(constructor.IsConstexpr);
+        Assert.True(limit.IsConstexpr);
+    }
+
+    /// <summary>
     ///     Validates that the specifiers of data members and namespace-scope variables are the ones written: a
     ///     <c>static constexpr</c> member is not marked <c>inline</c> though clang reports it so, <c>mutable</c>,
     ///     <c>thread_local</c>, and <c>constinit</c> are kept, a bit-field keeps its width as written, a placeholder
@@ -4325,6 +4389,176 @@ public partial class ClangAstParserTests
         // Assert
         Assert.Equal(["typename", "int = 0"], tag.TemplateParams.Select(p => p.Declaration));
         Assert.All(tag.TemplateParams, p => Assert.Empty(p.Name));
+    }
+
+    /// <summary>
+    ///     Validates that a template parameter whose default ends in a <c>&gt;</c> that clang splits from a
+    ///     <c>&gt;&gt;</c> token keeps its default as written, nested or not, also with a real <c>&gt;&gt;</c>, a
+    ///     comparison, or a literal holding <c>&gt;</c> inside it, and with a comment before the name.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: clang records the split <c>&gt;</c> in its scratch space like a macro expansion, so the
+    ///     declaration was rebuilt without its default (<c>typename A</c> for <c>typename A = box&lt;int&gt;</c>).
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_TemplateParameterDefaultsEndingInSplitAngles_RecordedAsWritten()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: each default closes on the first '>' of a '>>' token
+        const string header = """
+            #pragma once
+            namespace split {
+            template <typename T> struct box {};
+            /// @brief One.
+            template <typename A = box<int>> struct one {};
+            /// @brief Nested.
+            template <typename A = box<box<box<int>>>> struct nested {};
+            /// @brief Tight.
+            template <typename T, typename A = box<T>>struct tight {};
+            /// @brief Shifted.
+            template <typename A = box<decltype(1 >> 2)>> struct shifted {};
+            /// @brief Compared.
+            template <int /* = 9 */ N = (1 > 2), typename S = box<char>> struct compared {};
+            /// @brief Literal.
+            template <char C = '>', typename A = box<decltype(">>")>> struct literal {};
+            }
+            """;
+
+        // Act
+        var classes = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "split").Classes
+            .ToDictionary(c => c.Name, c => c.TemplateParams.Select(p => p.Declaration).ToList(), StringComparer.Ordinal);
+
+        // Assert
+        Assert.Equal(["typename A = box<int>"], classes["one"]);
+        Assert.Equal(["typename A = box<box<box<int>>>"], classes["nested"]);
+        Assert.Equal(["typename T", "typename A = box<T>"], classes["tight"]);
+        Assert.Equal(["typename A = box<decltype(1 >> 2)>"], classes["shifted"]);
+        Assert.Equal(["int /* = 9 */ N = (1 > 2)", "typename S = box<char>"], classes["compared"]);
+        Assert.Equal(["char C = '>'", "typename A = box<decltype(\">>\")>"], classes["literal"]);
+    }
+
+    /// <summary>
+    ///     Validates that a class template defined without the defaults that an earlier declaration gives its
+    ///     parameters shows those defaults as written there, and that a default a macro writes or an <c>#if</c>
+    ///     chooses is shown as clang reports it.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the definition showed its parameters without the defaults its uses rely on
+    ///     (<c>using default_table = table&lt;&gt;;</c>), as for the JSON library's <c>basic_json</c> and Eigen's
+    ///     <c>Matrix</c>, and a default with an <c>#if</c> line inside it was shown with the directives on one line.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_TemplateParameterDefaultsOnEarlierDeclaration_ShownOnDefinition()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: defaults on forward declarations, written as text, by a macro, and with an #if inside
+        const string header = """
+            #pragma once
+            #define FWD_DEFAULT_TYPE long
+            namespace fwd {
+            template <typename K, typename V> struct pair_map {};
+            template <typename T> struct alloc {};
+            template <template <typename K, typename V> class Map = pair_map, class Flag = bool,
+                      int N = 3 /* three */, typename A = alloc<Flag>> class table;
+            /// @brief The table.
+            template <template <typename K, typename V> class Map, class Flag, int N, typename A> class table {};
+            using default_table = table<>;
+            template <typename T = FWD_DEFAULT_TYPE, int M =
+            #if defined(FWD_NEVER)
+                1
+            #else
+                2
+            #endif
+                > struct chosen;
+            /// @brief Chosen.
+            template <typename T, int M> struct chosen {};
+            /// @brief Branchy.
+            template <int M =
+            #if defined(FWD_NEVER)
+                1
+            #else
+                2
+            #endif
+                > struct branchy {};
+            /// @brief Continued.
+            template <int M = 1 + \
+                2, typename T = int // the type
+                > struct continued {};
+            }
+            """;
+
+        // Act
+        var classes = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "fwd").Classes
+            .ToDictionary(c => c.Name, c => c.TemplateParams.Select(p => p.Declaration).ToList(), StringComparer.Ordinal);
+
+        // Assert: a default that cannot be put on one line is shown as clang reports it, or elided
+        Assert.Equal(
+            ["template <typename K, typename V> class Map = pair_map", "class Flag = bool", "int N = 3", "typename A = alloc<Flag>"],
+            classes["table"]);
+        Assert.Equal(["typename T = long", "int M = 2"], classes["chosen"]);
+        Assert.Equal(["int M = 2"], classes["branchy"]);
+        Assert.Equal(["int M = /* ... */", "typename T = int"], classes["continued"]);
+    }
+
+    /// <summary>
+    ///     Validates that template parameters a macro writes keep their default (the <c>= 0</c> of an
+    ///     <c>FMT_ENABLE_IF</c>-style macro, a default type a macro names) and a template template parameter keeps its
+    ///     parameter list, and that a macro expanding to nothing after a default does not lose it.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: such a parameter was rebuilt without its default, and a template template parameter as
+    ///     <c>template &lt;...&gt; class Pair</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MacroWrittenTemplateParameters_KeepDefaultsAndParameterLists()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            #define MAC_ENABLE_IF(...) enable_if_t<(__VA_ARGS__), int> = 0
+            #define MAC_TPL_DECL template <template <typename U, typename V> class Pair, typename X>
+            #define MAC_DEFAULT_TYPE long
+            #define MAC_EMPTY
+            namespace mac {
+            template <bool B, typename T = void> struct enable_if {};
+            template <typename T> struct enable_if<true, T> { using type = T; };
+            template <bool B, typename T = void> using enable_if_t = typename enable_if<B, T>::type;
+            /// @brief Converts.
+            template <typename To, typename From, MAC_ENABLE_IF(sizeof(To) >= sizeof(From))>
+            To convert(From value) { return To(value); }
+            /// @brief Via macro.
+            MAC_TPL_DECL class via_macro {};
+            /// @brief Defaults from macros.
+            template <typename T = MAC_DEFAULT_TYPE, typename U = int MAC_EMPTY> struct defaulted {};
+            }
+            """;
+
+        // Act
+        var ns = ParseInlineHeader(header).Namespaces.Single(n => n.QualifiedName == "mac");
+        var convert = ns.FreeFunctions.Single(f => f.Name == "convert").TemplateParams.Select(p => p.Declaration).ToList();
+        var classes = ns.Classes.ToDictionary(c => c.Name, c => c.TemplateParams.Select(p => p.Declaration).ToList(), StringComparer.Ordinal);
+
+        // Assert
+        Assert.Equal(["typename To", "typename From"], convert.Take(2));
+        Assert.EndsWith("enable_if_t<(sizeof(To) >= sizeof(From)), int> = 0", convert[2], StringComparison.Ordinal);
+        Assert.Equal(["template <typename U, typename V> class Pair", "typename X"], classes["via_macro"]);
+        Assert.Equal(["typename T = long", "typename U = int"], classes["defaulted"]);
     }
 
     /// <summary>
@@ -5526,6 +5760,139 @@ public partial class ClangAstParserTests
             names,
             name => name is "ComparisonSelector<fixtures::ComparisonTypeBox<T *>>" or "ComparisonSelector<ComparisonTypeBox<T *>>");
         Assert.Equal(6, names.Count);
+    }
+
+    /// <summary>
+    ///     Validates that a class template specialization whose head goes on after preprocessor lines (a base clause
+    ///     or <c>final</c> chosen by <c>#if</c>/<c>#else</c>, with a line continuation, a comment, and a multi-line
+    ///     comment around them) is named with all its template arguments as written.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the <c>#if</c> after the closing <c>&gt;</c> was not taken to continue the declaration, so
+    ///     the name fell back to clang's arguments, which lose the non-type ones (Boost's
+    ///     <c>empty_value&lt;T, N, true&gt;</c> was named <c>empty_value&lt;T&gt;</c>).
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_PreprocessorSplitSpecializationHeads_NamedWithAllArguments()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace pp {
+            /// @brief Primary.
+            template <class T, unsigned N, bool E> class holder {};
+            /// @brief Partial.
+            template <class T, unsigned N>
+            class holder<T, N, true> // a quote ' and a bracket >
+            #if defined(PP_NEVER) && \
+                defined(PP_ALSO_NEVER)
+                : public T {
+            #else
+                : T {
+            #endif
+            };
+            /// @brief Explicit.
+            template <>
+            class holder<int, 2, false>
+              /* block */
+              #ifdef PP_NEVER /* a comment over
+                                 two lines */
+              final
+              #endif
+            {
+            };
+            }
+            """;
+
+        // Act
+        var classes = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "pp").Classes;
+        var names = classes.Where(c => c.IsSpecialization).Select(c => c.Name).ToList();
+
+        // Assert
+        Assert.Equal(["holder<T, N, true>", "holder<int, 2, false>"], names);
+    }
+
+    /// <summary>
+    ///     Validates that an explicit specialization argument qualified by a macro is named as clang resolves it, for
+    ///     a class, a variable, and a function, while an argument qualified as declared, an expression argument, and a
+    ///     literal argument stay as written.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: the macro stayed in the name and page path
+    ///     (<c>formatter&lt;SPDLOG_NAMESPACE::stopwatch&gt;</c>, <c>formatter{SPDLOG_NAMESPACE__stopwatch}.md</c>).
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MacroQualifiedSpecializationArguments_NamedAsClangResolves()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            #define SPEC_NS spec
+            namespace spec {
+            struct stopwatch {};
+            namespace inner { struct lap {}; }
+            namespace alias = inner;
+            template <typename T> struct formatter {};
+            template <typename A, typename B> struct pair_of {};
+            template <typename T, typename U = int> struct with_default {};
+            template <bool B> struct flag {};
+            template <char C> struct letter {};
+            /// @brief Macro-qualified.
+            template <> struct formatter<SPEC_NS::stopwatch> {};
+            /// @brief Qualified as declared.
+            template <> struct formatter<inner::lap> {};
+            /// @brief Second argument.
+            template <> struct pair_of<int, SPEC_NS::inner::lap> {};
+            /// @brief Default omitted, comment kept out.
+            template <> struct with_default<SPEC_NS::stopwatch /* ::x */> {};
+            /// @brief Namespace alias.
+            template <> struct with_default<alias::lap> {};
+            /// @brief Expression.
+            template <> struct flag<(sizeof(inner::lap) > 0)> {};
+            /// @brief Literal.
+            template <> struct letter<':'> {};
+            /// @brief Nested.
+            template <> struct formatter<pair_of<SPEC_NS::stopwatch, int>> {};
+            template <typename T> constexpr int size_v = 0;
+            /// @brief Size.
+            template <> constexpr int size_v<SPEC_NS::stopwatch> = 1;
+            template <typename T> int id() { return 0; }
+            /// @brief Id.
+            template <> inline int id<SPEC_NS::stopwatch>() { return 1; }
+            }
+            """;
+
+        // Act
+        var ns = ParseInlineHeader(header).Namespaces.Single(n => n.QualifiedName == "spec");
+        var names = ns.Classes.Where(c => c.IsSpecialization).Select(c => c.Name).ToList();
+
+        // Assert
+        Assert.Equal(
+            [
+                "formatter<spec::stopwatch>",
+                "formatter<inner::lap>",
+                "pair_of<int, spec::inner::lap>",
+                "with_default<spec::stopwatch>",
+                "with_default<spec::inner::lap>",
+                "flag<(sizeof(inner::lap) > 0)>",
+                "letter<':'>",
+                "formatter<spec::pair_of<spec::stopwatch, int>>",
+            ],
+            names);
+        Assert.Contains(ns.Variables, v => v.Name == "size_v<spec::stopwatch>");
+        Assert.Equal("<spec::stopwatch>", ns.FreeFunctions.Single(f => f.Name == "id" && f.IsSpecialization).TemplateArguments);
     }
 
     /// <summary>
