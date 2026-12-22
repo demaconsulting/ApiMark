@@ -11,6 +11,8 @@ sections:
               Separate files per declaration enable gradual disclosure navigation.
             children:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitSubprogramDetailPage
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitProtectedTypeMethodPages
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-LabelOverloads
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
@@ -38,6 +40,35 @@ sections:
               - VhdlEmitterGradualDisclosure_Emit_PackageWithSubprograms_SubprogramDetailFileHasSignatureHeading
               - VhdlEmitterGradualDisclosure_Emit_PackageWithSubprograms_EmitsSubprogramsSection
               - VhdlEmitterGradualDisclosure_Emit_PackageWithSubprograms_PackagePageLinkUsesSubfolderPath
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitProtectedTypeMethodPages
+            title: >-
+              VhdlEmitterGradualDisclosure shall list each method of a protected type declared in a package in the
+              type's entry on the package page, after a bold Methods label, as a link with its label, kind, and
+              summary, and shall write one detail page per method, attributed to the type and package, in a folder
+              named after the type inside the package folder ({packageName}/{typeName}/{methodName}.md).
+            justification: |
+              The methods of a protected type are its callable interface, like the subprograms of a package, so
+              they get the same gradual disclosure: a one-line entry on the package page and a detail page each.
+              A folder per type keeps a method from colliding with a package subprogram of the same name.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_ProtectedType_ListsLinkedMethods
+              - VhdlEmitterGradualDisclosure_Emit_ProtectedTypeMethod_DetailPageAttributedToType
+              - VhdlNames_ProtectedTypeMethods_GetPagesInTypeFolder
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-LabelOverloads
+            title: >-
+              VhdlEmitterGradualDisclosure shall show the overload label of each overloaded subprogram and method in
+              its link text and as the heading of its detail page, and shall keep naming the detail pages of
+              overloads by number in declaration order ({name}.md, {name}-2.md).
+            justification: |
+              Readers and AI agents choose an overload from the package page; the label lets them pick the right
+              numbered page without opening each one. The page names stay short and keep the existing file naming
+              rules, since a parameter type profile can be long and contain characters that are not legal in file
+              names.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_OverloadedSubprograms_LabeledWithTypeProfile
+              - VhdlEmitterGradualDisclosure_Emit_ProtectedType_ListsLinkedMethods
+              - VhdlNames_OverloadedAndCaseTwinSubprograms_GetDistinctPages
+              - VhdlNames_CaseTwinOverloadsLowerCaseFirst_NumberedInDeclarationOrder
           - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
             title: VhdlEmitterGradualDisclosure shall move an entity or package page whose name equals the reserved api index page aside so it never overwrites api.md, and link to the moved page.
             justification: |

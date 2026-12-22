@@ -69,3 +69,44 @@ sections:
           - ApiMarkVhdl-VhdlEmitterSingleFile-DescribeOwnParameters
         tests:
           - VhdlGenerator_Generate_ExtendedIdentifiers_RenderLiterally
+      - id: ApiMarkVhdl-DocumentProtectedTypeMethods
+        title: >-
+          ApiMarkVhdl shall document each method of a protected type declared in a package with its signature,
+          parameters, return type, and --! documentation, in the same form as a package subprogram in every output
+          format; shall list each documented method of a documented protected type declared in an architecture as a
+          one-line entry with its label, kind, and summary only, like the other architecture internals; and shall
+          not document protected type bodies.
+        tags: [system]
+        justification: |
+          A protected type is the object-oriented interface of a VHDL verification library (its scoreboards,
+          random generators, and coverage models): its methods are what users call. Shown as one code span, a type with
+          a hundred methods becomes an unreadable line and the method documentation is lost. A protected type in an
+          architecture is an implementation detail, so it gets the compact summary entries of the other architecture
+          internals. The body is the implementation and stays out of the documentation, like every other body.
+        children:
+          - ApiMarkVhdl-VhdlAstParser-ParseProtectedTypeMethods
+          - ApiMarkVhdl-VhdlEmitter-RenderPackageMembers
+          - ApiMarkVhdl-VhdlEmitter-RenderArchitectureProtectedTypes
+          - ApiMarkVhdl-VhdlEmitterSingleFile-RenderProtectedTypeMethods
+          - ApiMarkVhdl-VhdlEmitterGradualDisclosure-EmitProtectedTypeMethodPages
+          - ApiMarkVhdl-DocumentationCoverageChecker-ScanPublicInterfaceOnly
+        tests:
+          - VhdlGenerator_Generate_ProtectedTypeAndOverloads_MethodsDocumentedAndLabelsDistinct
+      - id: ApiMarkVhdl-DistinguishOverloads
+        title: >-
+          ApiMarkVhdl shall label each overloaded subprogram, and each overloaded method of a protected type, with
+          its parameter types and, for a function, its return type in every heading, link text, and list entry of
+          every output format.
+        tags: [system]
+        justification: |
+          VHDL verification libraries overload heavily (dozens of check procedures of one name). Identical labels force readers and
+          AI agents to open each numbered page to find the overload they need; the parameter types are what VHDL
+          itself uses to tell overloads apart, so they identify each overload at a glance, as in the C++ output.
+        children:
+          - ApiMarkVhdl-VhdlAstParser-ParseSubprogramParameterTypes
+          - ApiMarkVhdl-VhdlEmitter-LabelOverloads
+          - ApiMarkVhdl-VhdlEmitterSingleFile-LabelOverloads
+          - ApiMarkVhdl-VhdlEmitterGradualDisclosure-LabelOverloads
+          - ApiMarkVhdl-DocumentationCoverageChecker-NameOverloadsDistinctly
+        tests:
+          - VhdlGenerator_Generate_ProtectedTypeAndOverloads_MethodsDocumentedAndLabelsDistinct

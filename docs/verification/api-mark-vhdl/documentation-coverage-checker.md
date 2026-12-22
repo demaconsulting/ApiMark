@@ -38,6 +38,11 @@ dependency on clang).
   generic and port of a component are each reported (`Generic`, `Field`,
   `Port`) with their dotted display names, while an undocumented package
   signal is neither flagged nor counted.
+- An undocumented generic and method of a protected type in a package are reported (`Generic`, `Method`)
+  with their dotted display names, while the protected types of an architecture are neither flagged nor
+  counted.
+- Undocumented overloads of a protected type method or a package subprogram are reported under their overload
+  labels (`pkg.counter_t.set(string)`, `pkg.log(string)`), and a name that is not overloaded under its plain name.
 - An undocumented architecture-internal signal is **never** flagged — no
   violation's `Kind` or `DisplayName` references it — proving the
   public-interface-only scope boundary is honored, not merely coincidentally
@@ -80,6 +85,18 @@ on an in-memory model, that the undocumented generic `pkg.N`, field
 `pkg.comp.i` are reported in that order, that the undocumented package
 signal is not, and that seven declarations are checked. This scenario is
 tested by `Check_PackageGenericsFieldsAndComponentInterface_ReportsViolations`.
+
+**Protected type generics and methods**: Verifies, on an in-memory model, that the undocumented generic
+`pkg.counter_t.depth` and method `pkg.counter_t.reset` of a protected type in a package are reported, that the
+undocumented protected type of an architecture is not, and that six declarations are checked. This scenario is
+tested by `Check_ProtectedTypeGenericsAndMethods_ReportsViolations`.
+
+**Undocumented overloads are reported under their labels**: Verifies, on an in-memory model, that the
+undocumented overloads `set(string)` and `set(natural)` of a protected type method and `log(string)` of a package
+procedure are reported under those labels, that the function `get` and the procedure `run`, which are not
+overloaded, keep their plain names, that the documented overload `log(string, natural)` is not reported, and that
+eight declarations are checked. This scenario is tested by
+`Check_UndocumentedOverloads_ReportedWithTypeProfiles`.
 
 **Architecture-internal signal is never flagged (scope boundary, not a
 bug)**: Verifies that `undocumented.vhd`'s intentionally undocumented

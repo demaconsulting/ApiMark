@@ -39,6 +39,7 @@ sections:
               - ApiMarkVhdl-VhdlBodySkipper-KeepDeclarations
               - ApiMarkVhdl-VhdlAstParser-ParsePackageTypes
               - ApiMarkVhdl-VhdlAstParser-ParseRecordFields
+              - ApiMarkVhdl-VhdlAstParser-ParseProtectedTypeMethods
               - ApiMarkVhdl-VhdlAstParser-ParsePackageConstants
               - ApiMarkVhdl-VhdlAstParser-ParsePackageComponents
               - ApiMarkVhdl-VhdlAstParser-ParsePackageGenerics
@@ -68,6 +69,35 @@ sections:
               comments embedded in it.
             tests:
               - VhdlAstParser_Parse_RecordType_FieldsReportedWithInlineDocs
+          - id: ApiMarkVhdl-VhdlAstParser-ParseProtectedTypeMethods
+            title: >-
+              VhdlAstParser shall report a protected type declaration in a package or an architecture as protected,
+              with the constant generics of its generic clause and, in source order, each subprogram it declares
+              as a method parsed like a package subprogram and documented only by the --! block directly above it,
+              and shall not report its subprogram instantiations or its protected type body.
+            justification: |
+              The methods of a protected type are its interface. Reporting them as structured subprograms lets
+              the emitters document them like package subprograms. A --! block can only document the declaration
+              on the line below it, so a method sharing a line with the type header or another method must not
+              take a block that documents something else. The body is the implementation.
+            tests:
+              - VhdlAstParser_Parse_ProtectedTypeMethods_ParsedWithDocs
+              - VhdlAstParser_Parse_ProtectedTypeWithoutMethods_HasNoMethods
+              - VhdlAstParser_Parse_ProtectedTypeMethodDocs_OnlyOwnPrecedingBlock
+              - VhdlAstParser_Parse_ProtectedTypeGenericsAndGenericMethods_Reported
+              - VhdlAstParser_Parse_ArchitectureProtectedType_MethodsReported
+          - id: ApiMarkVhdl-VhdlAstParser-ParseSubprogramParameterTypes
+            title: >-
+              VhdlAstParser shall report the subtype of every formal parameter of a subprogram declaration as
+              written, one per parameter name and in declaration order, including file parameters.
+            justification: |
+              VHDL tells overloads apart by their parameter and result type profile, so the emitters need every
+              parameter type, including those of the file parameters that the parameters table leaves out, to
+              label overloads distinctly.
+            tests:
+              - VhdlAstParser_Parse_OverloadedSubprograms_ParameterTypesReported
+              - VhdlAstParser_Parse_ProtectedTypeMethods_ParsedWithDocs
+              - VhdlAstParser_Parse_ProtectedTypeGenericsAndGenericMethods_Reported
           - id: ApiMarkVhdl-VhdlAstParser-ParsePackageGenerics
             title: VhdlAstParser shall parse the constant generics of a generic package, with their types, default values, and inline doc comments, as for an entity.
             justification: |
@@ -135,6 +165,7 @@ sections:
               distinguishing functions from procedures enables accurate API documentation.
             children:
               - ApiMarkVhdl-VhdlAstParser-ParseSubprogramParameters
+              - ApiMarkVhdl-VhdlAstParser-ParseSubprogramParameterTypes
               - ApiMarkVhdl-VhdlAstParser-ParseSubprogramReturnType
               - ApiMarkVhdl-VhdlAstParser-ParseSubprogramDocComments
             tests:

@@ -326,6 +326,96 @@ public class VhdlGeneratorTests
         }
     }
 
+    /// <summary>
+    ///     Validates end to end, on the issue example, that the methods of a protected type are documented with
+    ///     their signatures and <c>--!</c> documentation in both output formats, that its protected type body
+    ///     is not, and that overloaded methods and package subprograms get distinct labels.
+    /// </summary>
+    [Fact]
+    public void VhdlGenerator_Generate_ProtectedTypeAndOverloads_MethodsDocumentedAndLabelsDistinct()
+    {
+        // Arrange: a protected type whose comment and default value hold "end protected", and its body
+        var tempDir = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllText(
+                Path.Join(tempDir, "counter_pkg.vhd"),
+                """
+                --! Counter utilities.
+                package counter_pkg is
+                  --! A shared counter.
+                  type counter_t is protected
+                    --! Increments the counter.
+                    --! @param n Amount to add.
+                    procedure increment(n : natural := 1);
+                    -- end protected counter_t; is only a comment
+                    --! Returns the count.
+                    impure function get return natural;
+                    --! Sets the count from text.
+                    procedure set(s : string := "end protected;");
+                    --! Sets the count.
+                    procedure set(v : natural);
+                  end protected counter_t;
+
+                  --! Logs a message.
+                  procedure log(msg : string);
+                  --! Logs a message at a level.
+                  procedure log(msg : string; level : natural);
+                end package counter_pkg;
+
+                package body counter_pkg is
+                  type counter_t is protected body
+                    variable count : natural := 0;
+                    procedure increment(n : natural := 1) is begin count := count + n; end procedure;
+                    impure function get return natural is begin return count; end function;
+                    procedure set(s : string := "end protected;") is begin end procedure;
+                    procedure set(v : natural) is begin count := v; end procedure;
+                  end protected body counter_t;
+                  procedure log(msg : string) is begin report msg; end procedure;
+                  procedure log(msg : string; level : natural) is begin report msg; end procedure;
+                end package body counter_pkg;
+                """);
+            var options = new VhdlGeneratorOptions { LibraryName = "TestLib", WorkingDirectory = tempDir, Sources = ["*.vhd"] };
+            var context = new InMemoryContext();
+            var parsed = new VhdlGenerator(options).Parse(context);
+            var gradual = new InMemoryMarkdownWriterFactory();
+            var single = new InMemoryMarkdownWriterFactory();
+
+            // Act
+            parsed.Emit(gradual, new EmitConfig(), context);
+            parsed.Emit(single, new EmitConfig { Format = OutputFormat.SingleFile }, context);
+
+            // Assert: single file lists each method with its signature and documentation, overloads labeled
+            Assert.Empty(context.Errors);
+            var operations = single.GetWriter("", "api").Operations;
+            var paragraphs = operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+            Assert.Contains("**counter_t** — `protected`", paragraphs);
+            Assert.Contains("**increment** — *Procedure*", paragraphs);
+            Assert.Contains("Increments the counter.", paragraphs);
+            Assert.Contains("**get** — *Function*", paragraphs);
+            Assert.Contains("**set(string)** — *Procedure*", paragraphs);
+            Assert.Contains("**set(natural)** — *Procedure*", paragraphs);
+            Assert.Contains(new SignatureOperation("vhdl", "procedure set(s : string := \"end protected;\")"), operations);
+            Assert.Contains(new HeadingOperation(4, "log(string)"), operations);
+            Assert.Contains(new HeadingOperation(4, "log(string, natural)"), operations);
+            Assert.DoesNotContain(operations.OfType<SignatureOperation>(), s => s.Code.Contains(" is begin", StringComparison.Ordinal));
+
+            // Assert: gradual disclosure links each method to its page in the type folder, overloads labeled
+            var packagePage = gradual.GetWriter("", "counter_pkg").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+            Assert.Contains("**[set(string)](counter_pkg/counter_t/set.md)** — *Procedure*", packagePage);
+            Assert.Contains("**[set(natural)](counter_pkg/counter_t/set-2.md)** — *Procedure*", packagePage);
+            Assert.Contains("**[log(string, natural)](counter_pkg/log-2.md)** — *Procedure*", packagePage);
+            Assert.Equal(
+                new HeadingOperation(1, "increment"),
+                gradual.GetWriter("counter_pkg/counter_t", "increment").Operations[0]);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     // =========================================================================
     // Source reading through the source folders
     // =========================================================================

@@ -107,6 +107,54 @@ internal sealed class VhdlEmitter : IApiEmitter
         return string.IsNullOrEmpty(direction) ? param.TypeName : $"{direction} {param.TypeName}";
     }
 
+    /// <summary>Gets the kind label of a subprogram as shown next to its name: <c>Function</c> or <c>Procedure</c>.</summary>
+    /// <param name="kind">The subprogram kind.</param>
+    /// <returns>The kind label.</returns>
+    internal static string GetKindText(VhdlSubprogramKind kind) =>
+        kind == VhdlSubprogramKind.Function ? "Function" : "Procedure";
+
+    /// <summary>
+    ///     Builds the label that tells an overloaded subprogram apart from the other subprograms of the same name:
+    ///     the name, the parameter types in parentheses, and for a function the return type, such as
+    ///     <c>log(string, natural)</c> or <c>to_slv(integer) return std_logic_vector</c>.
+    /// </summary>
+    /// <remarks>
+    ///     VHDL tells overloads apart by their parameter and result type profile (IEEE 1076-2008 section 4.5.1), so
+    ///     the label lists exactly those types, as written, in the order of the parameters: file parameters are
+    ///     included and modes and object classes are not, and a function's return type is included because
+    ///     functions may be overloaded on it alone. This is the form the C++ emitter uses for its overload labels,
+    ///     with the VHDL <c>return</c> clause added. Whitespace runs in the types are collapsed to one space. A
+    ///     hand-built model without <see cref="VhdlSubprogramDecl.ParameterTypes"/> falls back to the types of
+    ///     <see cref="VhdlSubprogramDecl.Parameters"/>. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="subprogram">The subprogram to label.</param>
+    /// <returns>The unescaped label.</returns>
+    internal static string BuildOverloadLabel(VhdlSubprogramDecl subprogram)
+    {
+        var types = subprogram.ParameterTypes.Count > 0
+            ? subprogram.ParameterTypes
+            : subprogram.Parameters.Select(p => p.TypeName).ToList();
+        var label = $"{subprogram.Name}({string.Join(", ", types.Select(CollapseWhitespace))})";
+        return subprogram.ReturnType is { } returnType ? $"{label} return {CollapseWhitespace(returnType)}" : label;
+    }
+
+    /// <summary>
+    ///     Builds the label shown for each subprogram of one list (the subprograms of a package or the methods of
+    ///     a protected type) in headings, link texts, and list items: the plain name, or the overload label (see
+    ///     <see cref="BuildOverloadLabel"/>) when another subprogram of the list has the same name.
+    /// </summary>
+    /// <remarks>
+    ///     Names are compared by the VHDL identifier rules (<see cref="IdentifiersEqual"/>), so <c>Add</c> and
+    ///     <c>add</c> are overloads of each other. A subprogram that is not overloaded keeps its plain name, so
+    ///     its headings and anchors are unchanged. Stateless and thread-safe.
+    /// </remarks>
+    /// <param name="subprograms">The subprograms of one declarative region, in source order.</param>
+    /// <returns>The unescaped labels, one per subprogram, in the same order.</returns>
+    internal static IReadOnlyList<string> BuildSubprogramLabels(IReadOnlyList<VhdlSubprogramDecl> subprograms) =>
+        subprograms
+            .Select(s => subprograms.Count(other => IdentifiersEqual(other.Name, s.Name)) > 1 ? BuildOverloadLabel(s) : s.Name)
+            .ToList();
+
     /// <summary>
     ///     Writes the Tests section of an entity, package, or subprogram: a <c>Tests</c> heading followed by
     ///     a bulleted list with one item per <c>@test</c> description, in source order.
@@ -189,16 +237,28 @@ internal sealed class VhdlEmitter : IApiEmitter
     ///     whitespace in the code texts are collapsed to single spaces so each item stays on one line. The
     ///     names are Markdown-escaped (<see cref="MarkdownEscaper.Escape"/>) and the code texts are code spans
     ///     (<see cref="MarkdownEscaper.CodeSpan"/>), so extended identifiers such as <c>\my*name\</c> and
-    ///     definitions containing backticks render literally.
+    ///     definitions containing backticks render literally. A protected type shows <c>protected</c> as its
+    ///     definition and is followed by a nested item <c>  - **name** (procedure): summary</c> or
+    ///     <c>  - **name** (function): summary</c> for each documented method, the name being the overload
+    ///     label when the method is overloaded (see <see cref="BuildSubprogramLabels"/>).
     /// </remarks>
     /// <param name="arch">The architecture declaration.</param>
     /// <returns>The Markdown list, or null when the architecture has no documented internals.</returns>
     internal static string? FormatArchitectureInternals(VhdlArchitectureDecl arch)
     {
         var lines = new List<string>();
-        lines.AddRange(arch.Types
-            .Where(t => GetSummary(t.Doc) != null)
-            .Select(t => $"- **{MarkdownEscaper.Escape(t.Name)}** (type {MarkdownEscaper.CodeSpan(CollapseWhitespace(t.Definition))}): {t.Doc!.Summary}"));
+        foreach (var t in arch.Types.Where(t => GetSummary(t.Doc) != null))
+        {
+            // A protected type names its kind, like a record in a package, and lists its documented methods below
+            var definition = t.IsProtected ? "protected" : CollapseWhitespace(t.Definition);
+            lines.Add($"- **{MarkdownEscaper.Escape(t.Name)}** (type {MarkdownEscaper.CodeSpan(definition)}): {t.Doc!.Summary}");
+            var labels = BuildSubprogramLabels(t.Methods);
+            lines.AddRange(t.Methods
+                .Select((m, i) => (Method: m, Label: labels[i]))
+                .Where(x => GetSummary(x.Method.Doc) != null)
+                .Select(x => $"  - **{MarkdownEscaper.Escape(x.Label)}** ({GetKindText(x.Method.Kind).ToLowerInvariant()}): {x.Method.Doc!.Summary}"));
+        }
+
         lines.AddRange(arch.Constants
             .Where(c => GetSummary(c.Doc) != null)
             .Select(c => $"- **{MarkdownEscaper.Escape(c.Name)}** (constant {FormatTypeAndValue(c.TypeName, c.Value)}): {c.Doc!.Summary}"));
@@ -325,7 +385,16 @@ internal sealed class VhdlEmitter : IApiEmitter
     /// <param name="writer">Markdown writer to emit into.</param>
     /// <param name="pkg">The package declaration whose members are emitted.</param>
     /// <param name="level">Heading level of the section headings.</param>
-    internal static void WritePackageMembers(IMarkdownWriter writer, VhdlPackageDecl pkg, int level)
+    /// <param name="writeMethods">
+    ///     Writes the methods of a protected type, after the bold <c>**Methods:**</c> label that this method
+    ///     writes; each output format lays them out its own way. When null, the methods and their label are left
+    ///     out.
+    /// </param>
+    internal static void WritePackageMembers(
+        IMarkdownWriter writer,
+        VhdlPackageDecl pkg,
+        int level,
+        Action<VhdlTypeDecl>? writeMethods = null)
     {
         if (pkg.Instantiation is { } instantiation)
         {
@@ -342,7 +411,7 @@ internal sealed class VhdlEmitter : IApiEmitter
             WriteGenericsTable(writer, pkg.Generics);
         }
 
-        WritePackageTypes(writer, pkg, level);
+        WritePackageTypes(writer, pkg, level, writeMethods);
         WritePackageConstants(writer, pkg, level);
 
         // Only the documented signals, shared variables, aliases, and attributes are listed
@@ -393,16 +462,21 @@ internal sealed class VhdlEmitter : IApiEmitter
 
     /// <summary>
     ///     Writes the types section of a package in paragraph-per-type format: bold name, em-dash, definition,
-    ///     then summary and details, and for a record type a table of its fields.
+    ///     then summary and details, for a record type a table of its fields, and for a protected type its
+    ///     generics and methods.
     /// </summary>
     /// <remarks>
     ///     A record type shows <c>record</c> as its definition: its fields are listed in a table (name, type,
-    ///     and the <c>--!</c> description at the end of the field's line) instead of as source text.
+    ///     and the <c>--!</c> description at the end of the field's line) instead of as source text. A protected
+    ///     type shows <c>protected</c> as its definition: the generics of a VHDL-2019 generic clause follow a bold
+    ///     <c>**Generics:**</c> label as a generics table (as for a component), and its methods follow a bold
+    ///     <c>**Methods:**</c> label, written by <paramref name="writeMethods"/>.
     /// </remarks>
     /// <param name="writer">Markdown writer to emit into.</param>
     /// <param name="pkg">The package declaration whose types are emitted.</param>
     /// <param name="level">Heading level of the Types heading.</param>
-    private static void WritePackageTypes(IMarkdownWriter writer, VhdlPackageDecl pkg, int level)
+    /// <param name="writeMethods">Writes the methods of a protected type, or null to leave them and their label out.</param>
+    private static void WritePackageTypes(IMarkdownWriter writer, VhdlPackageDecl pkg, int level, Action<VhdlTypeDecl>? writeMethods)
     {
         if (pkg.Types.Count == 0)
         {
@@ -412,8 +486,17 @@ internal sealed class VhdlEmitter : IApiEmitter
         writer.WriteHeading(level, "Types");
         foreach (var t in pkg.Types)
         {
-            // First paragraph: bold name, em-dash, backtick-wrapped definition
-            var definition = t.Fields.Count > 0 ? "record" : t.Definition;
+            // First paragraph: bold name, em-dash, backtick-wrapped definition; composite types name their kind
+            var definition = t.Definition;
+            if (t.IsProtected)
+            {
+                definition = "protected";
+            }
+            else if (t.Fields.Count > 0)
+            {
+                definition = "record";
+            }
+
             writer.WriteParagraph($"**{MarkdownEscaper.Escape(t.Name)}** — {MarkdownEscaper.CodeSpan(definition)}");
 
             // Second paragraph: summary or placeholder
@@ -436,6 +519,19 @@ internal sealed class VhdlEmitter : IApiEmitter
                     GetSummary(f.Doc) ?? NoDescriptionPlaceholder,
                 });
                 writer.WriteTable(headers, rows);
+            }
+
+            // The generics and methods of a protected type, each after a bold label as for a component
+            if (t.Generics.Count > 0)
+            {
+                writer.WriteParagraph("**Generics:**");
+                WriteGenericsTable(writer, t.Generics);
+            }
+
+            if (t.Methods.Count > 0 && writeMethods != null)
+            {
+                writer.WriteParagraph("**Methods:**");
+                writeMethods(t);
             }
         }
     }

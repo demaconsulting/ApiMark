@@ -36,9 +36,9 @@ internal static class DocumentationCoverageChecker
 {
     /// <summary>
     ///     Scans <paramref name="fileModels"/> for entities (and their generics/ports),
-    ///     architectures, and packages (and their generics, types with their record fields, constants,
-    ///     components with their generics/ports, and subprograms) that lack a non-empty documentation
-    ///     summary.
+    ///     architectures, and packages (and their generics, types with their record fields and the generics and
+    ///     methods of protected types, constants, components with their generics/ports, and subprograms) that lack
+    ///     a non-empty documentation summary.
     /// </summary>
     /// <param name="fileModels">
     ///     The file models collected by <see cref="VhdlGenerator.Parse"/>. May contain fewer
@@ -133,8 +133,9 @@ internal static class DocumentationCoverageChecker
     }
 
     /// <summary>
-    ///     Checks a single package, and each of its generics, types (with the fields of a record type),
-    ///     constants, components (with their generics and ports), and subprograms, for a missing summary.
+    ///     Checks a single package, and each of its generics, types (with the fields of a record type and the
+    ///     generics and methods of a protected type), constants, components (with their generics and ports), and
+    ///     subprograms, for a missing summary.
     /// </summary>
     /// <remarks>
     ///     The signals, shared variables, aliases, and attributes of a package are listed in the output only
@@ -169,6 +170,10 @@ internal static class DocumentationCoverageChecker
                     undocumented.Add(new UndocumentedApiItem("Field", $"{package.Name}.{type.Name}.{field.Name}"));
                 }
             }
+
+            // A protected type's generics and methods are part of the package interface, like record fields
+            CheckGenericsAndPorts($"{package.Name}.{type.Name}", type.Generics, [], undocumented, ref checkedCount);
+            CheckSubprograms("Method", $"{package.Name}.{type.Name}", type.Methods, undocumented, ref checkedCount);
         }
 
         foreach (var constant in package.Constants)
@@ -196,12 +201,38 @@ internal static class DocumentationCoverageChecker
                 ref checkedCount);
         }
 
-        foreach (var subprogram in package.Subprograms)
+        CheckSubprograms("Subprogram", package.Name, package.Subprograms, undocumented, ref checkedCount);
+    }
+
+    /// <summary>
+    ///     Checks each subprogram of one declarative region (the subprograms of a package or the methods of a
+    ///     protected type) for a missing summary, naming each violation <c>{owner}.{label}</c>.
+    /// </summary>
+    /// <remarks>
+    ///     The label is the one the emitters show (<see cref="VhdlEmitter.BuildSubprogramLabels"/>): the plain
+    ///     name, or, when the name is overloaded in the region, the name with its parameter types and the return
+    ///     type of a function, such as <c>pkg.log(string, natural)</c>. Undocumented overloads are therefore
+    ///     reported under distinct names that match the headings of the generated documentation.
+    /// </remarks>
+    /// <param name="kind">The violation kind: <c>Subprogram</c> or <c>Method</c>.</param>
+    /// <param name="owner">The dotted name of the package or protected type that declares the subprograms.</param>
+    /// <param name="subprograms">The subprograms of the region, in source order.</param>
+    /// <param name="undocumented">The accumulator list to append violations to.</param>
+    /// <param name="checkedCount">Running count of declarations checked, incremented by reference.</param>
+    private static void CheckSubprograms(
+        string kind,
+        string owner,
+        IReadOnlyList<VhdlSubprogramDecl> subprograms,
+        List<UndocumentedApiItem> undocumented,
+        ref int checkedCount)
+    {
+        var labels = VhdlEmitter.BuildSubprogramLabels(subprograms);
+        for (var i = 0; i < subprograms.Count; i++)
         {
             checkedCount++;
-            if (string.IsNullOrWhiteSpace(subprogram.Doc?.Summary))
+            if (string.IsNullOrWhiteSpace(subprograms[i].Doc?.Summary))
             {
-                undocumented.Add(new UndocumentedApiItem("Subprogram", $"{package.Name}.{subprogram.Name}"));
+                undocumented.Add(new UndocumentedApiItem(kind, $"{owner}.{labels[i]}"));
             }
         }
     }

@@ -910,6 +910,35 @@ public class VhdlAstParserTests
         Assert.Null(parameters[0].DefaultValue);
     }
 
+    /// <summary>
+    ///     Validates that the parameter type profile of a package subprogram lists the subtype of every parameter
+    ///     as written, one per name of an identifier list, including a file parameter, without modes, classes,
+    ///     or default values, and is empty for a subprogram without parameters.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_OverloadedSubprograms_ParameterTypesReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  procedure check(signal a, b : in std_logic_vector(7 downto 0); file f : text; m : string := \"x\");",
+            "  procedure check(v : boolean);",
+            "  impure function check return boolean;",
+            "end;",
+        ];
+
+        // Act
+        var subprograms = Assert.Single(ParseText(source).Packages).Subprograms;
+
+        // Assert
+        Assert.Equal(
+            ["std_logic_vector(7 downto 0)", "std_logic_vector(7 downto 0)", "text", "string"],
+            subprograms[0].ParameterTypes);
+        Assert.Equal(["boolean"], subprograms[1].ParameterTypes);
+        Assert.Empty(subprograms[2].ParameterTypes);
+    }
+
     /// <summary>Validates that an operator function keeps the quotes of its designator.</summary>
     [Fact]
     public void VhdlAstParser_Parse_OperatorDesignator_NameKeepsQuotes()
@@ -1773,6 +1802,196 @@ public class VhdlAstParserTests
         Assert.StartsWith("protected\n    generic (n : integer);", type.Definition, StringComparison.Ordinal);
         Assert.EndsWith("alias w is v;\n  end protected t", type.Definition, StringComparison.Ordinal);
         Assert.Empty(package.Subprograms);
+    }
+
+    /// <summary>
+    ///     Validates that the methods of a protected type are parsed like package subprograms, with their kind,
+    ///     signature, parameters, return type, parameter type profile, and preceding <c>--!</c> block, while the
+    ///     type keeps its verbatim definition; comments and strings that hold <c>end protected</c> do not end it.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ProtectedTypeMethods_ParsedWithDocs()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package counter_pkg is",
+            "  --! A shared counter.",
+            "  type counter_t is protected",
+            "    --! Adds n to the count.",
+            "    --! @param n Amount to add.",
+            "    procedure increment(n : natural := 1);",
+            "    -- end protected counter_t; is only a comment",
+            "    --! Returns the count.",
+            "    --! @return The current count.",
+            "    impure function get return natural;",
+            "    --! Doubles a value.",
+            "    pure function twice(x : integer) return integer;",
+            "    --! Sets the count from text.",
+            "    procedure set(s : string := \"end protected;\");",
+            "    procedure set(v : natural);",
+            "  end protected counter_t;",
+            "  --! Logs a message.",
+            "  procedure log(msg : string);",
+            "end package counter_pkg;",
+        ];
+
+        // Act
+        var model = ParseText(source);
+
+        // Assert: the type keeps its doc and verbatim definition and lists every method in source order
+        var package = Assert.Single(model.Packages);
+        var type = Assert.Single(package.Types);
+        Assert.True(type.IsProtected);
+        Assert.Equal("A shared counter.", type.Doc?.Summary);
+        Assert.StartsWith("protected\n", type.Definition, StringComparison.Ordinal);
+        Assert.EndsWith("end protected counter_t", type.Definition, StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                ("increment", VhdlSubprogramKind.Procedure, "procedure increment(n : natural := 1)", "Adds n to the count."),
+                ("get", VhdlSubprogramKind.Function, "impure function get return natural", "Returns the count."),
+                ("twice", VhdlSubprogramKind.Function, "pure function twice(x : integer) return integer", "Doubles a value."),
+                ("set", VhdlSubprogramKind.Procedure, "procedure set(s : string := \"end protected;\")", "Sets the count from text."),
+                ("set", VhdlSubprogramKind.Procedure, "procedure set(v : natural)", null),
+            ],
+            type.Methods.Select(m => (m.Name, m.Kind, m.Signature, m.Doc?.Summary)));
+
+        // The parameters, return type, and @param and @return tags are parsed as for a package subprogram
+        var increment = type.Methods[0];
+        var parameter = Assert.Single(increment.Parameters);
+        Assert.Equal(("n", "natural", "1"), (parameter.Name, parameter.TypeName, parameter.DefaultValue));
+        Assert.Equal("Amount to add.", Assert.Single(increment.Doc!.Params).Description);
+        Assert.Equal(["natural"], increment.ParameterTypes);
+        Assert.Equal("natural", type.Methods[1].ReturnType);
+        Assert.Equal("The current count.", type.Methods[1].Doc?.Returns);
+        Assert.Empty(type.Methods[1].ParameterTypes);
+
+        // The package subprogram after the type is still a package subprogram
+        Assert.Equal("log", Assert.Single(package.Subprograms).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a protected type without methods, closed with or without its name, is reported as a
+    ///     protected type with no methods and no generics.
+    /// </summary>
+    /// <param name="endClause">The end clause of the protected type.</param>
+    [Theory]
+    [InlineData("end protected;")]
+    [InlineData("end protected empty_t;")]
+    public void VhdlAstParser_Parse_ProtectedTypeWithoutMethods_HasNoMethods(string endClause)
+    {
+        // Act
+        var model = ParseText("package p is", "  type empty_t is protected", $"  {endClause}", "end package;");
+
+        // Assert
+        var type = Assert.Single(Assert.Single(model.Packages).Types);
+        Assert.True(type.IsProtected);
+        Assert.Empty(type.Methods);
+        Assert.Empty(type.Generics);
+    }
+
+    /// <summary>
+    ///     Validates that a method is documented only by the <c>--!</c> block directly above it: a trailing
+    ///     <c>--!</c> comment does not document the next method, and a method that starts on the line of the type
+    ///     header or of the previous item does not take the block above that line.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ProtectedTypeMethodDocs_OnlyOwnPrecedingBlock()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  --! The first type.",
+            "  type one_t is protected procedure a; end protected;",
+            "  type two_t is protected",
+            "    --! Documents b.",
+            "    procedure b; procedure c;",
+            "    procedure d; --! Trailing comment on d.",
+            "    procedure e;",
+            "  end protected two_t;",
+            "end package;",
+        ];
+
+        // Act
+        var types = Assert.Single(ParseText(source).Packages).Types;
+
+        // Assert
+        Assert.Equal("The first type.", types[0].Doc?.Summary);
+        Assert.Null(Assert.Single(types[0].Methods).Doc);
+        Assert.Equal(
+            [("b", "Documents b."), ("c", null), ("d", null), ("e", null)],
+            types[1].Methods.Select(m => (m.Name, m.Doc?.Summary)));
+    }
+
+    /// <summary>
+    ///     Validates that the constant generics of a VHDL-2019 protected type are reported, that a generic method
+    ///     and a method with a file parameter are reported (the file parameter only in the parameter type
+    ///     profile), and that a subprogram instantiation inside the protected type is not reported.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ProtectedTypeGenericsAndGenericMethods_Reported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "package p is",
+            "  type t is protected",
+            "    generic (depth : natural := 4);  --! Queue depth",
+            "    generic map (depth => 8);",
+            "    procedure push generic (type e) parameter (x : e);",
+            "    procedure dump(file f : text; prefix : string);",
+            "    function g is new work.h [integer return bit] generic map (w => 2);",
+            "  end protected t;",
+            "end package;",
+        ];
+
+        // Act
+        var type = Assert.Single(Assert.Single(ParseText(source).Packages).Types);
+
+        // Assert
+        var generic = Assert.Single(type.Generics);
+        Assert.Equal(("depth", "natural", "4", "Queue depth"), (generic.Name, generic.TypeName, generic.DefaultValue, generic.Doc?.Summary));
+        Assert.Equal(["push", "dump"], type.Methods.Select(m => m.Name));
+        Assert.Equal(["e"], type.Methods[0].ParameterTypes);
+        Assert.Equal(["prefix"], type.Methods[1].Parameters.Select(x => x.Name));
+        Assert.Equal(["text", "string"], type.Methods[1].ParameterTypes);
+    }
+
+    /// <summary>
+    ///     Validates that a protected type declared in an architecture's declarative part is reported with its
+    ///     methods and their docs, while its protected type body is left out.
+    /// </summary>
+    [Fact]
+    public void VhdlAstParser_Parse_ArchitectureProtectedType_MethodsReported()
+    {
+        // Arrange
+        string[] source =
+        [
+            "entity e is end entity;",
+            "architecture rtl of e is",
+            "  --! A local counter.",
+            "  type counter_t is protected",
+            "    --! Adds one.",
+            "    procedure inc;",
+            "  end protected;",
+            "  type counter_t is protected body",
+            "    variable count : natural := 0;",
+            "    procedure inc is begin count := count + 1; end procedure;",
+            "  end protected body;",
+            "begin",
+            "end architecture;",
+        ];
+
+        // Act
+        var architecture = Assert.Single(ParseText(source).Architectures);
+
+        // Assert
+        var type = Assert.Single(architecture.Types);
+        Assert.True(type.IsProtected);
+        Assert.Equal("A local counter.", type.Doc?.Summary);
+        var method = Assert.Single(type.Methods);
+        Assert.Equal(("inc", "Adds one."), (method.Name, method.Doc?.Summary));
     }
 
     /// <summary>

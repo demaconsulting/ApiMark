@@ -42,6 +42,11 @@ configuration are required.
   one line; undocumented internals are not written.
 - The file-level description is written as ``File `name`: summary`` plus its details after the
   description of every entity and package declared in the file, before the first sub-heading.
+- The methods of a protected type are written in its Types entry after a `**Methods:**` label, each as a bold
+  `**label** — *Kind*` paragraph followed by the subprogram layout (signature, summary, parameters table, and
+  Returns paragraph), with no method heading.
+- Overloaded subprograms get headings (and compact anchors) labeled with their type profiles, so their anchors
+  differ; a subprogram that is not overloaded keeps its plain name.
 
 ### Test Scenarios
 
@@ -208,6 +213,15 @@ holding the documented items in the order types, constants, signals, processes (
 definition on one line, a signal value only when declared), and that the undocumented type, signal,
 and process (one with an empty summary) do not appear. This scenario is tested by
 `VhdlEmitterSingleFile_Emit_ArchitectureWithInternals_ListsDocumentedOnly`.
+
+**Protected type methods in the type entry**: Verifies that the protected type entry is followed by its summary,
+a `**Methods:**` label, and for each method a bold label with its kind followed by its signature, summary,
+parameters table, and Returns paragraph, that the overloads are labeled `set(string)` and `set(natural)`, and
+that no method gets a heading. Tested by `VhdlEmitterSingleFile_Emit_ProtectedType_WritesMethodsInTypeEntry`.
+
+**Overloaded subprograms get distinct anchors**: Verifies, with compact members, that the overloads
+`log(string)` and `log(string, natural)` are anchored entries whose anchors are the distinct slugs of their
+labels. Tested by `VhdlEmitterSingleFile_Emit_OverloadedSubprograms_HeadingsAndAnchorsDistinct`.
 
 **File description with entity and package**: Verifies that the file description paragraph and its
 details follow the entity details and come right before the entity's Tests heading, and that they

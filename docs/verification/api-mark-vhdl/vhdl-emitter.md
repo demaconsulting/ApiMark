@@ -30,6 +30,12 @@ configuration are required.
   instantiation is shown as `Instantiates` with its package and generic map on one line; a generic
   package gets a Generics section; and only documented signals, shared variables, aliases, and
   attributes are listed, under Other Declarations, with escaped names.
+- A protected type is shown as `protected`, followed by its generics table after a `**Generics:**` label and
+  the methods written by the caller after a `**Methods:**` label; a protected type without methods gets no
+  Methods label. Among architecture internals, a documented protected type is followed by a nested item for
+  each documented method.
+- A subprogram whose name is shared by another of its list is labeled with its name, parameter types (file
+  parameters included), and, for a function, its return type; every other subprogram keeps its plain name.
 
 ### Test Scenarios
 
@@ -94,3 +100,22 @@ kinds and that the undocumented signal is left out. Tested by
 **No Other Declarations section without documented declarations**: Verifies that a package whose only
 signal is undocumented gets no Other Declarations section and no other output. Tested by
 `VhdlEmitter_WritePackageMembers_UndocumentedOtherDeclarations_NoSection`.
+
+**Protected type generics and methods**: Verifies that a protected type is written as its bold name with the code
+span `protected`, its summary, a `**Generics:**` label with its generics table, and a `**Methods:**` label after
+which the caller's method writer runs for that type only, and that a protected type without methods gets neither
+label. Tested by `VhdlEmitter_WritePackageMembers_ProtectedType_WritesGenericsAndMethods`.
+
+**Protected type among architecture internals**: Verifies that a documented protected type is listed as
+`protected` followed by nested items for its documented methods only, with the overloads `inc()` and
+`inc(natural)` labeled and the function `get` keeping its plain name. Tested by
+`VhdlEmitter_FormatArchitectureInternals_ProtectedType_ListsDocumentedMethods`.
+
+**Overload label lists the type profile**: Verifies that the label lists the parameter types including a file
+parameter, collapses whitespace in a multi-line return type, writes `get() return natural` for a parameterless
+function, and falls back to the parameter types of a model without a type profile. Tested by
+`VhdlEmitter_BuildOverloadLabel_ProcedureAndFunction_ListsTypeProfile`.
+
+**Only overloaded names are labeled**: Verifies that `log` and `Log` (the same basic identifier) are labeled with
+their type profiles while `run` and the extended identifier `\Run\` (different names) keep their plain names.
+Tested by `VhdlEmitter_BuildSubprogramLabels_OverloadedNames_LabeledWithTypeProfile`.

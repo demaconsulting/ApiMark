@@ -135,6 +135,14 @@ The tree walk reproduces the following rules for each model field:
 - **Type**: `typeDecl` with `IS typeDefinition`; the definition is source text; incomplete types are
   ignored. Each `recordElement` gives one `VhdlRecordFieldDoc` per identifier, with the subtype as
   source text and the inline doc from the line of the element's `;`.
+- **Protected type** (in a package or an architecture): `IsProtected` is set when the definition holds
+  `protected`; the constant generics of its `packageHeader` are parsed as for an entity; each
+  `protectedItem` holding a `subprogramDecl` gives one method, parsed as a package subprogram (name,
+  kind, signature, parameters, parameter types, return type) with the `--!` block directly above the
+  item's first line as its doc. A method that starts on the line where the type header or the previous
+  item ends has no line of its own above it, so it gets no doc (the block above that line documents the
+  type or the previous item). Subprogram instantiations and the other protected items are not collected.
+  A protected type body is never parsed: VhdlBodySkipper collapses it.
 - **Signal, shared variable**: one `VhdlOtherDecl` per identifier, with type and default value as
   source text and the preceding doc comment. **Alias**: the designator text, the subtype (or null), and
   the aliased name with its signature as source text. **Attribute**: the name and the type mark.
@@ -144,7 +152,8 @@ The tree walk reproduces the following rules for each model field:
 - **Component**: name and doc, and its generics and ports exactly as for an entity.
 - **Subprogram**: the name is the identifier, or the operator symbol with its quotes; the signature is
   the source text of `subprogramSpec` (including `pure`/`impure`); the return type is the source text of
-  `returnText`.
+  `returnText`. The parameter types are the source text of the `subtypeText` of every `interfaceObject`
+  of the parameter list, once per identifier, file parameters included.
 - **Parameter mode**: the class keyword (`SIGNAL`, `VARIABLE`, `CONSTANT`, as written) and the direction
   (`IN`, `OUT`, `INOUT`, `BUFFER`, as written; `linkage` gives none) joined with a space; `file`
   parameters are dropped. The default value is source text, or null when there is none.
@@ -243,7 +252,7 @@ described under Extraction Semantics. Each item is parsed once over its own toke
 the work stays linear in the size of the file.
 
 **VhdlVisitor.ParseGenerics** (private): Converts the `GenericClauseContext` of an entity,
-component, or generic package (or null) into `List<VhdlGenericDoc>`; skips elements that
+component, generic package, or protected type (or null) into `List<VhdlGenericDoc>`; skips elements that
 `IsConstantGeneric` rejects and expands identifier lists.
 
 **VhdlVisitor.ParsePorts / ParsePortInterfaceDeclaration** (private): Convert the
@@ -251,13 +260,29 @@ component, or generic package (or null) into `List<VhdlGenericDoc>`; skips eleme
 `InterfaceElementContext` yields zero or more records with the direction from
 `ExtractPortDirection` (`IN`, `OUT`, `INOUT`, `BUFFER`, or `LINKAGE`) and the default value.
 
+**VhdlVisitor.AddTypeDeclaration** (private): Appends a full type declaration of a package or an
+architecture item to the type list: its definition, record fields, and, for a protected type,
+`IsProtected`, the generics of its `packageHeader`, and the methods from `ParseProtectedTypeMethods`.
+An incomplete type declaration (no `is`) is left out.
+
+**VhdlVisitor.ParseProtectedTypeMethods** (private): Converts the `subprogramDecl` items of a protected
+type definition into `VhdlSubprogramDecl` methods with `ParseSubprogramDecl`, in source order, tracking
+the last line of the type header and of each item; a method whose first line is not below that line gets
+no doc comment, because the `--!` block above its line documents something else. Any other definition
+yields no methods.
+
 **VhdlVisitor.ParseSubprogramDecl** (private): Converts a `SubprogramSpecContext`
 into a `VhdlSubprogramDecl` (name, kind, signature, parameters from
-`ExtractFormalParameters`, return type for functions, and the preceding doc comment).
+`ExtractFormalParameters`, parameter types from `ExtractParameterTypes`, return type for functions, and
+the preceding doc comment of the owning package item, architecture item, or protected type item).
 
 **VhdlVisitor.ExtractFormalParameters** (private): Converts a `ParameterPartContext`
 (or null) into `List<VhdlParamDecl>`; `ExtractClassText` and `ExtractModeText` give
 the two parts of the mode string.
+
+**VhdlVisitor.ExtractParameterTypes** (private): Converts a `ParameterPartContext` (or null) into the
+list of the source text of every parameter's subtype indication, one per identifier, file parameters
+included, so overloads can be told apart by their type profile.
 
 **VhdlVisitor.GetSourceRange** (private): Returns the text of the original file from
 `ctx.Start.StartIndex` to `ctx.Stop.StopIndex` for a `ParserRuleContext`, without the

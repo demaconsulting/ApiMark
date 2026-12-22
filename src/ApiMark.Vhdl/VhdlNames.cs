@@ -12,7 +12,9 @@ namespace ApiMark.Vhdl;
 ///     reserved <c>api</c> index page; an entity wins the plain name over a package of the same name (VHDL
 ///     identifiers are case-insensitive, so <c>Api</c> and <c>API</c> are the same name), and the package
 ///     receives a numeric suffix (<c>-2</c>). Subprogram pages live in the folder of their package;
-///     overloads each get their own page in declaration order (<c>name</c>, <c>name-2</c>, ...).
+///     overloads each get their own page in declaration order (<c>name</c>, <c>name-2</c>, ...). The methods of a
+///     protected type with at least one method get pages in a folder named after the type inside the package
+///     folder (<c>pkg/type/method</c>), numbered the same way; the type itself has no page.
 ///     The rules are documented in <c>docs/design/api-mark-core/file-naming-rules.md</c>.
 /// </remarks>
 internal sealed class VhdlNames
@@ -53,10 +55,24 @@ internal sealed class VhdlNames
         foreach (var pkg in fileModels.SelectMany(f => f.Packages))
         {
             var pkgKey = names.RegisterUnique(registry, pkg, "T2:" + pkg.Name, null, pkg.Name, SymbolKind.Type);
+            // The declaration index leads the key, so overloads (case twins included) claim their page names in
+            // declaration order: the first keeps the plain name and the later ones get -2, -3, ...
             for (var i = 0; i < pkg.Subprograms.Count; i++)
             {
                 var s = pkg.Subprograms[i];
-                names.RegisterUnique(registry, s, $"{pkgKey}/M:{s.Name}/{i:D6}", pkgKey, s.Name, SymbolKind.Member);
+                names.RegisterUnique(registry, s, $"{pkgKey}/M:{i:D6}:{s.Name}", pkgKey, s.Name, SymbolKind.Member);
+            }
+
+            // A protected type has no page of its own, only a folder for its method pages. It is registered as a
+            // member with a key that sorts after the subprogram keys, so it never displaces a subprogram page
+            foreach (var type in pkg.Types.Where(t => t.Methods.Count > 0))
+            {
+                var typeKey = names.RegisterUnique(registry, type, $"{pkgKey}/P:{type.Name}", pkgKey, type.Name, SymbolKind.Member);
+                for (var i = 0; i < type.Methods.Count; i++)
+                {
+                    var m = type.Methods[i];
+                    names.RegisterUnique(registry, m, $"{typeKey}/M:{i:D6}:{m.Name}", typeKey, m.Name, SymbolKind.Member);
+                }
             }
         }
 

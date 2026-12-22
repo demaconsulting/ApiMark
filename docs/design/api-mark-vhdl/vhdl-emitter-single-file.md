@@ -52,13 +52,18 @@ order, and with compact members an entry is numbered past every heading id of th
   - For a package instantiation, a paragraph naming the instantiated package and its generic map.
   - H{depth+3} Generics — the generics table of a generic package.
   - H{depth+3} Types — one paragraph per type declaration; a record type is followed by its
-    fields table.
+    fields table, and a protected type by its generics table and, after a `**Methods:**` paragraph, each of
+    its methods as a `**{label}** — *{Kind}*` paragraph followed by the same signature block, description,
+    tests, parameters table, and Returns paragraph as a subprogram (no heading: the type entry is already
+    below the deepest heading level).
   - H{depth+3} Constants — one paragraph per constant declaration.
   - H{depth+3} Other Declarations — the list of documented signals, shared variables, aliases,
     and attributes.
   - H{depth+3} Components — one paragraph per component declaration, followed by its generics
     and ports tables after bold labels.
-  - H{depth+3} per subprogram, laid out like a C++ or .NET member: the signature as a
+  - H{depth+3} per subprogram, headed by its label from `VhdlEmitter.BuildSubprogramLabels` (the name, or
+    the overload label such as `log(string, natural)` when the name is overloaded in the package, so
+    overloads get distinct headings and anchors), laid out like a C++ or .NET member: the signature as a
     fenced `vhdl` code block, the summary and details, an optional `**Tests:**` paragraph
     followed by a bulleted list (omitted when the subprogram doc has no `@test`
     descriptions), a parameters table, and a `**Returns:** {text}` paragraph for
@@ -119,13 +124,30 @@ per-package block within the single-file output.
 
 - H{depth+2} package name, ``*Package declared in `{fileName}`*`` attribution paragraph, summary, details, optional file
   description, optional Tests list (H{depth+3}), the members written by `VhdlEmitter.WritePackageMembers` at
-  H{depth+3} (instantiated package, Generics, Types, Constants, Other Declarations, and Components), then calls
-  `EmitSubprogramSection` for each subprogram.
+  H{depth+3} (instantiated package, Generics, Types, Constants, Other Declarations, and Components), with
+  `EmitProtectedTypeMethods` as the writer of protected type methods, then calls `EmitSubprogramSection` for each
+  subprogram with its label from `VhdlEmitter.BuildSubprogramLabels`.
+
+**VhdlEmitterSingleFile.EmitProtectedTypeMethods** (private static): Writes the methods of a protected type in
+its Types entry, after the `**Methods:**` paragraph that `VhdlEmitter.WritePackageMembers` writes.
+
+- *Parameters*: `IMarkdownWriter writer`, `VhdlTypeDecl type` — a protected type with at least one method.
+- *Algorithm*: for each method, in source order, the paragraph `**{label}** — *{Kind}*` (label from
+  `VhdlEmitter.BuildSubprogramLabels` over the methods of the type, kind from `VhdlEmitter.GetKindText`), then
+  `WriteSubprogramBody`. The type entry is a paragraph inside the H{depth+3} Types section, whose level is
+  already the deepest heading level, so a method is a bold entry like a component, not a heading.
+
+**VhdlEmitterSingleFile.WriteSubprogramBody** (private static): Writes everything of a subprogram or method
+below its heading or bold entry: the signature as a fenced `vhdl` code block, summary, details, the optional
+`**Tests:**` paragraph and list, the optional parameters table, and the `**Returns:** {text}` paragraph for
+functions. Shared by `EmitSubprogramSection` and `EmitProtectedTypeMethods`, so a method reads exactly like a
+package subprogram.
 
 **VhdlEmitterSingleFile.EmitSubprogramSection** (private static): Writes the
 per-subprogram block within the single-file output.
 
-- H{depth+3} subprogram name, then the signature as a fenced `vhdl` code block, summary,
+- H{depth+3} subprogram label (the name, or the overload label when the name is overloaded), then
+  `WriteSubprogramBody`: the signature as a fenced `vhdl` code block, summary,
   details, the optional `**Tests:**` paragraph and bulleted list (no heading), the optional
   parameters table (no heading, written by `VhdlEmitter.WriteParametersTable`), and the `**Returns:** {text}`
   paragraph for functions (no heading; the placeholder when no return text is documented).
@@ -153,17 +175,17 @@ published and an earlier `api.md` is kept; the exception propagates.
 ### Dependencies
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
-  shared helpers (`GetSummary`, `WriteTests`, `WriteTestsParagraph`, `WriteFileDescription`,
-  `FormatArchitectureInternals`, `IdentifiersEqual`, `DescriptionColumnHeader`,
-  `NoDescriptionPlaceholder`).
+  shared helpers (`GetSummary`, `GetKindText`, `BuildSubprogramLabels`, `WriteTests`, `WriteTestsParagraph`,
+  `WriteFileDescription`, `WritePackageMembers`, `FormatArchitectureInternals`, `IdentifiersEqual`,
+  `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create the single Markdown writer.
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
   `EmitConfig.CompactMembers` is set.
 - **MarkdownEscaper** (ApiMarkCore) — escapes VHDL names and builds code spans; the unit tests
   use the real escaper.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
-  `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlSubprogramDecl`, and
-  `VhdlParamDecl` record types.
+  `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl` (with the methods of a protected type),
+  `VhdlSubprogramDecl`, and `VhdlParamDecl` record types.
 
 ### Callers
 

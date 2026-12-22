@@ -33,6 +33,12 @@ configuration are required.
   `VhdlAstParser_Parse_PackageInstantiation_ReportedAsPackage`,
   `VhdlAstParser_Parse_ComponentWithGenericsAndPorts_GenericsAndPortsReported`, and the emitter tests
   that build the records without them.
+- The init-only properties of a protected type (`IsProtected`, `Generics`, `Methods`) and the parameter type
+  profile of a subprogram (`ParameterTypes`) hold the parsed values and default to false or empty when not set,
+  as demonstrated by `VhdlAstParser_Parse_ProtectedTypeMethods_ParsedWithDocs`,
+  `VhdlAstParser_Parse_ProtectedTypeGenericsAndGenericMethods_Reported`,
+  `VhdlAstParser_Parse_OverloadedSubprograms_ParameterTypesReported`, and the emitter tests that build the
+  records without them.
 
 ### Test Scenarios
 

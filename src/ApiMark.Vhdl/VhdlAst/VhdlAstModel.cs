@@ -94,6 +94,25 @@ public record VhdlTypeDecl(string Name, string Definition, VhdlDocComment? Doc)
     ///     a subtype.
     /// </summary>
     public IReadOnlyList<VhdlRecordFieldDoc> Fields { get; init; } = [];
+
+    /// <summary>
+    ///     Gets a value indicating whether this is a protected type declaration (<c>type t is protected ... end
+    ///     protected</c>); its <see cref="Definition"/> then holds the whole declaration text, and its methods are in
+    ///     <see cref="Methods"/>.
+    /// </summary>
+    public bool IsProtected { get; init; }
+
+    /// <summary>
+    ///     Gets the constant generics of a protected type's VHDL-2019 generic clause, one per name, in source order;
+    ///     empty for every other type and for a protected type without one.
+    /// </summary>
+    public IReadOnlyList<VhdlGenericDoc> Generics { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the subprogram declarations (methods) of a protected type, in source order; empty for every other
+    ///     type. Subprogram instantiations and the other items of the declaration are not collected.
+    /// </summary>
+    public IReadOnlyList<VhdlSubprogramDecl> Methods { get; init; } = [];
 }
 
 /// <summary>Represents a constant declaration in a VHDL package.</summary>
@@ -180,7 +199,15 @@ public record VhdlParamDecl(string Name, string Mode, string TypeName)
 /// <param name="Parameters">List of formal parameters.</param>
 /// <param name="ReturnType">Return type for functions, or null for procedures.</param>
 /// <param name="Doc">Documentation from preceding --! block comment, or null.</param>
-public record VhdlSubprogramDecl(string Name, VhdlSubprogramKind Kind, string Signature, IReadOnlyList<VhdlParamDecl> Parameters, string? ReturnType, VhdlDocComment? Doc);
+public record VhdlSubprogramDecl(string Name, VhdlSubprogramKind Kind, string Signature, IReadOnlyList<VhdlParamDecl> Parameters, string? ReturnType, VhdlDocComment? Doc)
+{
+    /// <summary>
+    ///     Gets the subtype indication of every formal parameter as declared in source, one per name, in order,
+    ///     including the file parameters that <see cref="Parameters"/> leaves out. Together with
+    ///     <see cref="ReturnType"/> it is the parameter and result type profile that tells overloads apart.
+    /// </summary>
+    public IReadOnlyList<string> ParameterTypes { get; init; } = [];
+}
 
 /// <summary>Represents a VHDL package declaration or package instantiation.</summary>
 /// <remarks>

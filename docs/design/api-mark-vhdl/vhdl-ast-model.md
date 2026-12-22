@@ -69,7 +69,12 @@ aliased name of an alias.
 **VhdlTypeDecl**: `(string Name, string Definition, VhdlDocComment? Doc)` — a type
 declaration within a package or architecture; `Definition` is the source text without
 comments. The init-only property `Fields` (`IReadOnlyList<VhdlRecordFieldDoc>`, empty by
-default) holds the elements of a record type, one per name, in source order.
+default) holds the elements of a record type, one per name, in source order. The init-only
+properties `IsProtected` (`bool`, false by default), `Generics` (`IReadOnlyList<VhdlGenericDoc>`,
+empty by default), and `Methods` (`IReadOnlyList<VhdlSubprogramDecl>`, empty by default) describe a
+protected type declaration: whether the type is one, the constant generics of its VHDL-2019 generic
+clause, and its subprogram declarations (methods) in source order. They are empty for every other type
+and for a protected type without generics or methods.
 
 **VhdlRecordFieldDoc**: `(string Name, string TypeName, VhdlDocComment? Doc)` — an element
 of a record type, documented by the `--!` comment at the end of its line.
@@ -91,7 +96,11 @@ of the direction keywords (`IN`, `OUT`, `INOUT`, `BUFFER`), one of the object-cl
 
 **VhdlSubprogramDecl**: `(string Name, VhdlSubprogramKind Kind, string Signature,
 IReadOnlyList<VhdlParamDecl> Parameters, string? ReturnType, VhdlDocComment? Doc)` —
-a subprogram (procedure or function) declaration within a package.
+a subprogram (procedure or function) declaration within a package, or a method of a protected
+type. The init-only property `ParameterTypes` (`IReadOnlyList<string>`, empty by default) holds
+the subtype indication of every formal parameter as written, one per name and in order, including
+the file parameters that `Parameters` leaves out; with `ReturnType` it is the parameter and result
+type profile that tells overloads apart.
 
 **VhdlFileModel**: `(string FilePath, IReadOnlyList<VhdlEntityDecl> Entities,
 IReadOnlyList<VhdlArchitectureDecl> Architectures,
@@ -104,8 +113,9 @@ Design invariants:
 
 - All records use C# positional record syntax for conciseness; properties added later
   (`Tests`, the architecture internals, `FileDoc`, default values, record fields, component and
-  package generics and ports, other declarations, `Instantiation`) are init-only properties with a
-  default, so existing positional constructions stay valid.
+  package generics and ports, other declarations, `Instantiation`, the protected type properties, and
+  `ParameterTypes`) are init-only properties with a default, so existing positional constructions stay
+  valid.
 - `IReadOnlyList<T>` is used for all collections to prevent mutation after construction.
 - All text fields are pre-normalized by `VhdlAstParser` before being stored in the records.
 - `null` means "no documentation found" for all optional doc fields.

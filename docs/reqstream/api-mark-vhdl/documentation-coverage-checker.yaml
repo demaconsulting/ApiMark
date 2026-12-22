@@ -6,7 +6,7 @@ sections:
       - title: DocumentationCoverageChecker Requirements
         requirements:
           - id: ApiMarkVhdl-DocumentationCoverageChecker-ScanPublicInterfaceOnly
-            title: DocumentationCoverageChecker shall scan entities (and their generics and ports), architectures (their own summary only), and packages (and their generics, exported types with the fields of record types, constants, components with their generics and ports, and subprogram declarations) for a missing documentation summary, and shall not check package signals, shared variables, aliases, and attributes, which are listed only when documented.
+            title: DocumentationCoverageChecker shall scan entities (and their generics and ports), architectures (their own summary only), and packages (and their generics, exported types with the fields of record types and the generics and methods of protected types, constants, components with their generics and ports, and subprogram declarations) for a missing documentation summary, and shall not check package signals, shared variables, aliases, and attributes, which are listed only when documented.
             justification: |
               VHDL has no accessibility/visibility concept, so enforcement is
               scoped to the public-interface-shaped declarations that are
@@ -17,6 +17,19 @@ sections:
               - Check_UndocumentedEntity_ReportsEntityGenericAndPortViolations
               - Check_UndocumentedPackage_ReportsPackageAndMemberViolations
               - Check_PackageGenericsFieldsAndComponentInterface_ReportsViolations
+              - Check_ProtectedTypeGenericsAndMethods_ReportsViolations
+          - id: ApiMarkVhdl-DocumentationCoverageChecker-NameOverloadsDistinctly
+            title: >-
+              DocumentationCoverageChecker shall report an undocumented package subprogram or method of a protected
+              type declared in a package, whose name is overloaded in its package or protected type, under its overload
+              label (the name with its parameter types and, for a function, its return type), and every other one
+              under its plain name.
+            justification: |
+              Overloads share a name, so a report naming only package.type.method cannot tell the author which
+              overload needs documentation. The label is the one shown in the generated documentation, so the
+              report points at the heading to fix.
+            tests:
+              - Check_UndocumentedOverloads_ReportedWithTypeProfiles
           - id: ApiMarkVhdl-DocumentationCoverageChecker-ExcludeArchitectureInternals
             title: DocumentationCoverageChecker shall not check the declarations and processes inside architecture bodies at any enforcement tier.
             justification: |

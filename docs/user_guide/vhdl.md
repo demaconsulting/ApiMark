@@ -162,15 +162,30 @@ is shown after the entity's own description, before the first sub-heading.
 The internals of an architecture are an implementation detail, so only the **documented**
 ones are listed, as a bulleted list right after the architecture's line. An internal is
 documented when a `--!` block comment with a summary is placed directly before it; an
-internal without one is left out.
+internal without one is left out. The list is deliberately compact: each internal is one line
+with its name, kind, declared type or definition, and summary only. Its details and its
+`@param`, `@return`, and `@test` text are not shown.
 
 The internals are the items written directly in the architecture:
 
-- `type` declarations (including enumeration and record types) and `subtype` declarations
+- `type` declarations (including enumeration, record, and protected types) and `subtype` declarations
 - `constant` declarations
 - `signal` declarations
 - **labeled** `process` statements (`label : process ...`); an unlabeled process has no name
   and is never listed
+
+Other declarations of an architecture, such as subprogram declarations and bodies, are not listed.
+
+A documented protected type is listed as `protected`, followed by a nested item for each of its
+documented methods, overloads labeled with their parameter types as described under *Overloaded
+Subprograms*. Like every internal, a method shows only its label, kind, and summary; its signature,
+parameters, and return value are shown in full only for a protected type declared in a package:
+
+```markdown
+- **cnt_t** (type `protected`): Local counter.
+  - **inc()** (procedure): Adds one.
+  - **inc(natural)** (procedure): Adds n.
+```
 
 Items nested in a subprogram body, a protected type body, a block, a generate statement, or a
 process are not listed. An internal declaration that ApiMark cannot read (for example a
@@ -208,7 +223,8 @@ Each package gets its own page. The following member kinds are documented:
 - The generics of a generic package (`package p is generic (...)`), in a generics table
   like an entity's
 - Type declarations. A record type is shown as `record`, followed by a table of its fields
-  (name, type, and the `--!` comment at the end of the field's line)
+  (name, type, and the `--!` comment at the end of the field's line). A protected type is
+  shown as `protected`, followed by its methods (see *Protected Types* below)
 - Constant declarations
 - Signal, shared variable, alias, and attribute declarations, listed under **Other
   Declarations** only when they have a `--!` comment (like architecture internals); an
@@ -247,6 +263,76 @@ A bus transfer.
 ```
 
 The file description of the package's file is shown after its description, as for entities.
+
+### Protected Types
+
+A protected type declaration (`type t is protected ... end protected;`) is documented like
+the package: each of its methods (the procedures and functions it declares, `pure` and
+`impure` alike) is listed after a bold **Methods:** label with its signature, the `--!` block
+directly above it, its parameters, and its return value, exactly as a package subprogram. The
+generics of a VHDL-2019 generic clause are shown in a generics table after a bold
+**Generics:** label. A method is documented only by the `--!` block on the lines directly
+above it; a method written on the same line as the type header or the previous method has
+none. The protected type body (`type t is protected body`) is never documented.
+
+```vhdl
+package counter_pkg is
+  --! A shared counter.
+  type counter_t is protected
+    --! Increments the counter.
+    --! @param n Amount to add.
+    procedure increment(n : natural := 1);
+    --! Returns the count.
+    impure function get return natural;
+  end protected counter_t;
+end package counter_pkg;
+```
+
+In single-file output the protected type above is listed as:
+
+````markdown
+**counter_t** — `protected`
+
+A shared counter.
+
+**Methods:**
+
+**increment** — *Procedure*
+
+```vhdl
+procedure increment(n : natural := 1)
+```
+
+Increments the counter.
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| n | natural | 1 | Amount to add. |
+
+**get** — *Function*
+
+```vhdl
+impure function get return natural
+```
+
+Returns the count.
+
+**Returns:** *No description provided.*
+````
+
+In gradual-disclosure output the methods are listed in the same place as links with their
+summaries, and each method gets its own detail page in a folder named after the type
+(`counter_pkg/counter_t/increment.md`); the type itself has no page.
+
+### Overloaded Subprograms
+
+When several subprograms of a package, or several methods of a protected type, share a name,
+each is labeled with its parameter types, and a function also with its return type, in its
+heading, link text, and list item, so the overloads can be told apart without opening them:
+`log(string)` and `log(string, natural)`, or `to_slv(integer) return std_logic_vector`. The
+types are shown as written, including file parameters, without parameter names, modes, or
+default values. A subprogram whose name is not overloaded keeps its plain name. In single-file
+output each overload therefore gets its own heading anchor, made from its label.
 
 ## Doc Comments
 
@@ -398,6 +484,7 @@ A hierarchy of Markdown files designed for incremental context loading.
 | `{entity-name}.md` | Entity page — tests, generics and ports tables, and inline architecture list |
 | `{package-name}.md` | Package page — tests, generics, types, constants, other declarations, components, subprograms |
 | `{package-name}/{subprogram-name}.md` | Subprogram detail page — tests, parameters table, returns, and signature |
+| `{package-name}/{type-name}/{method-name}.md` | Protected type method detail page, laid out like a subprogram page |
 
 Tests, generics, ports, and parameters appear only when present, and returns only for functions.
 
@@ -411,7 +498,10 @@ File and folder names are legal on both Windows and Linux and unique without reg
 names are decided up front by one registry. VHDL identifiers are case-insensitive, so an entity
 and a package with the same name (or names differing only in case, such as `Api` and `API`) would
 share a file name: the entity keeps the plain name and the other gets `-2` (`counter.md`, `counter-2.md`).
-Each overload of a subprogram gets its own page (`Add.md`, `Add-2.md`). Reserved Windows device names
+Each overload of a subprogram gets its own page, numbered in declaration order (`Add.md`, `Add-2.md`); the
+overloads are told apart by their labels (see *Overloaded Subprograms*), not by their page names. The methods of
+a protected type get pages in a folder named after the type (`counter_pkg/counter_t/get.md`), numbered the same
+way. Reserved Windows device names
 (for example an entity named `aux`) get a trailing `_` (`aux_.md`), any other illegal character becomes
 `_`, and an entity named `api` is displaced from the reserved index page. See
 `docs/design/api-mark-core/file-naming-rules.md`.
@@ -481,6 +571,9 @@ behave identically for VHDL** — VHDL has no accessibility/visibility concept
 analogous to C#/C++ access modifiers, so the three-value vocabulary exists
 purely for CLI consistency with the `dotnet` and `cpp` subcommands.
 
+An undocumented overloaded subprogram or protected type method is reported under the label shown in the
+output (see *Overloaded Subprograms*), such as `counter_pkg.log(string, natural)`, so each overload can be found.
+
 By default, undocumented items are reported to the console but do not fail
 the build (`--enforce-docs-severity Warning`, the default). Pass
 `--enforce-docs-severity Error` to fail the build (non-zero exit code) when
@@ -495,8 +588,8 @@ apimark vhdl --source "src/**/*" --output docs/api \
 
 - **Public-interface-only scope.** The check covers entities (and their
   generics/ports), architectures (their own summary only), and packages (and
-  their generics, exported types with the fields of record types, constants,
-  components with their generics and ports, and subprogram declarations). A
+  their generics, exported types with the fields of record types and the generics and methods of
+  protected types, constants, components with their generics and ports, and subprogram declarations). A
   package's signals, shared variables, aliases, and attributes are listed only
   when documented, so they are never checked.
 - **Architecture internals are never checked.** The types, constants,

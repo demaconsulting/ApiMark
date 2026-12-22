@@ -20,6 +20,8 @@ sections:
               - ApiMarkVhdl-VhdlEmitter-RenderNamesLiterally
               - ApiMarkVhdl-VhdlEmitter-MatchIdentifiersAsVhdl
               - ApiMarkVhdl-VhdlEmitter-RenderPackageMembers
+              - ApiMarkVhdl-VhdlEmitter-RenderArchitectureProtectedTypes
+              - ApiMarkVhdl-VhdlEmitter-LabelOverloads
               - ApiMarkVhdl-VhdlEmitter-RenderDefaultColumns
             tests:
               - VhdlEmitter_Emit_GradualDisclosureFormat_ProducesMultipleOutputFiles
@@ -72,20 +74,46 @@ sections:
             title: >-
               VhdlEmitter shall write, for both output formats, the members of a package: the instantiated package and
               its generic map for a package instantiation, a generics table for a generic package, each type (a record
-              type as record followed by a table of its fields with name, type, and description), each constant, a list
-              of the documented signals, shared variables, aliases, and attributes, and each component with its
-              generics and ports tables.
+              type as record followed by a table of its fields with name, type, and description, and a protected type
+              as protected followed by its generics table and its methods in the layout of the output format), each
+              constant, a list of the documented signals, shared variables, aliases, and attributes, and each
+              component with its generics and ports tables.
             justification: |
               Both output formats lay out a package the same way, so the layout is written once. Record fields,
-              component generics and ports, and package generics are part of the package interface and are shown in
-              tables like an entity's; signals, shared variables, aliases, and attributes are listed only when
-              documented, like architecture internals.
+              protected type generics and methods, component generics and ports, and package generics are part of
+              the package interface and are shown in tables or entries like an entity's; signals, shared variables,
+              aliases, and attributes are listed only when documented, like architecture internals.
             tests:
               - VhdlEmitter_WritePackageMembers_RecordType_WritesFieldsTable
+              - VhdlEmitter_WritePackageMembers_ProtectedType_WritesGenericsAndMethods
               - VhdlEmitter_WritePackageMembers_ComponentWithGenericsAndPorts_WritesLabeledTables
               - VhdlEmitter_WritePackageMembers_InstantiationAndGenerics_Written
               - VhdlEmitter_FormatOtherDeclarations_DocumentedOnly_ListedWithKinds
               - VhdlEmitter_WritePackageMembers_UndocumentedOtherDeclarations_NoSection
+          - id: ApiMarkVhdl-VhdlEmitter-RenderArchitectureProtectedTypes
+            title: >-
+              VhdlEmitter shall list a documented protected type among the architecture internals as protected,
+              followed by a one-line nested item with only the label, kind, and summary of each of its documented
+              methods, without signature, parameters, or return value.
+            justification: |
+              The whole declaration of a protected type would put every method on one line; its documented methods
+              explain what the architecture's shared object offers, and the undocumented ones are implementation
+              detail like any other undocumented internal.
+            tests:
+              - VhdlEmitter_FormatArchitectureInternals_ProtectedType_ListsDocumentedMethods
+          - id: ApiMarkVhdl-VhdlEmitter-LabelOverloads
+            title: >-
+              VhdlEmitter shall label a subprogram whose name, compared as a VHDL identifier, is shared by another
+              subprogram of the same package or protected type with its name, its parameter types as written in
+              parentheses (file parameters included), and for a function its return type, and shall label every
+              other subprogram with its plain name.
+            justification: |
+              Both output formats need the same labels so an overload is named the same way everywhere. The
+              parameter and result type profile is what tells VHDL overloads apart; subprograms that are not
+              overloaded keep their plain names so their headings and anchors do not change.
+            tests:
+              - VhdlEmitter_BuildOverloadLabel_ProcedureAndFunction_ListsTypeProfile
+              - VhdlEmitter_BuildSubprogramLabels_OverloadedNames_LabeledWithTypeProfile
           - id: ApiMarkVhdl-VhdlEmitter-RenderDefaultColumns
             title: >-
               VhdlEmitter shall write a Default column in a ports or parameters table when at least one port or

@@ -6,9 +6,9 @@
 ### Purpose
 
 `DocumentationCoverageChecker` scans the file models parsed by `VhdlGenerator` for entities, ports, generics, packages,
-and package-level exported declarations (generics, types with their record fields, constants, components with their
-generics and ports, subprograms) that lack a documentation summary. It powers the opt-in `--enforce-docs` CLI flag for
-the `vhdl` language.
+and package-level exported declarations (generics, types with their record fields and the generics and methods of
+protected types, constants, components with their generics and ports, subprograms) that lack a documentation summary.
+It powers the opt-in `--enforce-docs` CLI flag for the `vhdl` language.
 
 **Known v1 simplifications (deliberate, not bugs)**:
 
@@ -42,9 +42,13 @@ Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and
 `ApiMark.Core.UndocumentedApiItem` types (see the IDocumentationCoverageCapable
 design document under the ApiMarkCore subsystem).
 `Kind` values produced by this checker: `Entity`, `Generic`, `Port`,
-`Architecture`, `Package`, `Type`, `Field`, `Constant`, `Component`, `Subprogram`.
+`Architecture`, `Package`, `Type`, `Field`, `Method`, `Constant`, `Component`, `Subprogram`.
 Display names are dotted paths: `entity.port`, `package.generic`, `package.type.field`,
-and `package.component.port` (and `.generic`).
+`package.type.method`, `package.type.generic` (a protected type generic),
+and `package.component.port` (and `.generic`). A subprogram or method is named by the label the emitters show
+(`VhdlEmitter.BuildSubprogramLabels`): its plain name, or, when the name is overloaded in its package or protected
+type, the name with its parameter types and the return type of a function (`pkg.log(string, natural)`), so each
+undocumented overload is reported under its own name.
 
 **"Documented" bar (v1)**: A declaration is considered documented when its
 `VhdlDocComment.Summary` is a non-null, non-whitespace string, mirroring the
@@ -54,8 +58,8 @@ and `package.component.port` (and `.generic`).
 
 **Check** (internal static): Scans `fileModels` for entities (and their
 generics/ports), architectures (own summary only), and packages (and their
-generics, types with their record fields, constants, components with their generics and ports,
-and subprograms) that lack a non-empty documentation summary.
+generics, types with their record fields and the generics and methods of protected types, constants, components
+with their generics and ports, and subprograms) that lack a non-empty documentation summary.
 
 - *Parameters*: `IReadOnlyList<VhdlFileModel> fileModels` — the file models
   collected by `VhdlGenerator.Parse`. May contain fewer entries than the
@@ -74,11 +78,16 @@ and subprograms) that lack a non-empty documentation summary.
 checks each of its generics and ports via `CheckGenericsAndPorts`.
 
 **CheckGenericsAndPorts** (private): Checks each generic and port of an entity,
-component, or generic package, naming each `{owner}.{name}`.
+component, generic package, or protected type, naming each `{owner}.{name}`.
 
 **CheckPackage** (private): Checks a single package for a missing summary,
-then its generics, each type and the fields of a record type, constants, each
-component with its generics and ports, and subprograms.
+then its generics, each type with the fields of a record type and the generics and methods of a protected
+type, constants, each component with its generics and ports, and subprograms. The methods of each protected
+type and the subprograms of the package are checked by `CheckSubprograms`.
+
+**CheckSubprograms** (private): Checks each subprogram of one declarative region (the subprograms of a package or
+the methods of a protected type) for a missing summary, with the kind `Subprogram` or `Method`, naming each
+`{owner}.{label}` with the labels of `VhdlEmitter.BuildSubprogramLabels` over the region.
 
 ### Error Handling
 
@@ -94,6 +103,8 @@ undocumented.
   `VhdlConstantDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`,
   `VhdlDocComment`.
 - **ApiMark.Core** — `DocumentationCoverageResult`, `UndocumentedApiItem`.
+- **VhdlEmitter** — `BuildSubprogramLabels`, so violation names match the subprogram labels of the output; the unit
+  tests use the real emitter helper.
 
 ### Callers
 

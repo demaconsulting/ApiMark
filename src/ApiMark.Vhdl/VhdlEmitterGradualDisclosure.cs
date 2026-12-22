@@ -186,8 +186,13 @@ internal sealed class VhdlEmitterGradualDisclosure
 
     /// <summary>
     ///     Emits the package detail page for a single VHDL package and spawns a per-subprogram
-    ///     detail file for each subprogram declared in the package.
+    ///     detail file for each subprogram declared in the package and each method of its protected types.
     /// </summary>
+    /// <remarks>
+    ///     The methods of a protected type are listed inside its entry in the Types section, in the same linked
+    ///     form as the Subprograms section, and their detail pages live in a folder named after the type inside
+    ///     the package folder.
+    /// </remarks>
     /// <param name="factory">Factory for creating Markdown writers for the package page and subprogram pages.</param>
     /// <param name="pkg">The package declaration to emit.</param>
     /// <param name="fileName">Base filename of the source file containing this package declaration.</param>
@@ -195,19 +200,36 @@ internal sealed class VhdlEmitterGradualDisclosure
     private void EmitPackagePage(IMarkdownWriterFactory factory, VhdlPackageDecl pkg, string fileName, VhdlDocComment? fileDoc)
     {
         var names = _emitter.Names;
-        using var writer = factory.CreateMarkdown(names.Directory(pkg), names.Name(pkg));
+        var pageDirectory = names.Directory(pkg);
+        using var writer = factory.CreateMarkdown(pageDirectory, names.Name(pkg));
         writer.WriteHeading(1, MarkdownEscaper.Escape(pkg.Name));
 
         EmitPackageSummary(writer, pkg, fileName);
         VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
         VhdlEmitter.WriteTests(writer, pkg.Doc, 2);
-        VhdlEmitter.WritePackageMembers(writer, pkg, 2);
-        EmitPackageSubprogramList(writer, pkg);
+        VhdlEmitter.WritePackageMembers(writer, pkg, 2, type => WriteSubprogramLinks(writer, pageDirectory, type.Methods));
+        if (pkg.Subprograms.Count > 0)
+        {
+            writer.WriteHeading(2, "Subprograms");
+            WriteSubprogramLinks(writer, pageDirectory, pkg.Subprograms);
+        }
 
         // Emit one detail file per subprogram with full documentation, in the folder of the package page
-        foreach (var s in pkg.Subprograms)
+        var labels = VhdlEmitter.BuildSubprogramLabels(pkg.Subprograms);
+        for (var i = 0; i < pkg.Subprograms.Count; i++)
         {
-            EmitSubprogramDetailPage(factory, pkg, s);
+            EmitSubprogramDetailPage(factory, pkg.Subprograms[i], labels[i], $"in {MarkdownEscaper.CodeSpan(pkg.Name)}");
+        }
+
+        // Emit one detail file per protected type method, in the folder of the type inside the package folder
+        foreach (var type in pkg.Types)
+        {
+            var owner = $"of protected type {MarkdownEscaper.CodeSpan(type.Name)} in {MarkdownEscaper.CodeSpan(pkg.Name)}";
+            var methodLabels = VhdlEmitter.BuildSubprogramLabels(type.Methods);
+            for (var i = 0; i < type.Methods.Count; i++)
+            {
+                EmitSubprogramDetailPage(factory, type.Methods[i], methodLabels[i], owner);
+            }
         }
 
         writer.Complete();
@@ -234,24 +256,28 @@ internal sealed class VhdlEmitterGradualDisclosure
         }
     }
 
-    /// <summary>Emits the subprograms section as linked paragraphs pointing to per-subprogram detail files.</summary>
+    /// <summary>
+    ///     Writes the linked entries of a list of subprograms that have detail pages: the subprograms of a
+    ///     package, or the methods of a protected type.
+    /// </summary>
+    /// <remarks>
+    ///     Each entry is a paragraph with the bold, linked label and the kind, followed by a summary paragraph.
+    ///     The label is the plain name, or the overload label when the name is overloaded in the list (see
+    ///     <see cref="VhdlEmitter.BuildSubprogramLabels"/>), so overloads that link to numbered pages can be told
+    ///     apart without opening them.
+    /// </remarks>
     /// <param name="writer">Markdown writer to emit into.</param>
-    /// <param name="pkg">The package declaration whose subprograms are emitted.</param>
-    private void EmitPackageSubprogramList(IMarkdownWriter writer, VhdlPackageDecl pkg)
+    /// <param name="pageDirectory">The directory of the page that holds the links.</param>
+    /// <param name="subprograms">The subprograms to list, in source order.</param>
+    private void WriteSubprogramLinks(IMarkdownWriter writer, string pageDirectory, IReadOnlyList<VhdlSubprogramDecl> subprograms)
     {
-        if (pkg.Subprograms.Count == 0)
+        var labels = VhdlEmitter.BuildSubprogramLabels(subprograms);
+        for (var i = 0; i < subprograms.Count; i++)
         {
-            return;
-        }
-
-        var pageDirectory = _emitter.Names.Directory(pkg);
-        writer.WriteHeading(2, "Subprograms");
-        foreach (var s in pkg.Subprograms)
-        {
-            // Paragraph: linked name and kind label — subfolder path so the reader can navigate
+            // Paragraph: linked label and kind label — subfolder path so the reader can navigate
+            var s = subprograms[i];
             var detailFile = _emitter.Names.Link(pageDirectory, s);
-            var kindText = s.Kind == VhdlSubprogramKind.Function ? "Function" : "Procedure";
-            writer.WriteParagraph($"**[{MarkdownEscaper.Escape(s.Name)}]({detailFile})** — *{kindText}*");
+            writer.WriteParagraph($"**[{MarkdownEscaper.Escape(labels[i])}]({detailFile})** — *{VhdlEmitter.GetKindText(s.Kind)}*");
 
             // Summary paragraph
             var subSummary = VhdlEmitter.GetSummary(s.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;
@@ -260,23 +286,27 @@ internal sealed class VhdlEmitterGradualDisclosure
     }
 
     /// <summary>
-    ///     Emits the per-subprogram detail file for a single VHDL subprogram within a package,
-    ///     including attribution, summary, tests, parameters, return type, and signature.
+    ///     Emits the per-subprogram detail file for a single VHDL subprogram of a package or method of a
+    ///     protected type, including attribution, summary, tests, parameters, return type, and signature.
     /// </summary>
     /// <param name="factory">Factory for creating the per-subprogram Markdown writer.</param>
-    /// <param name="pkg">The owning package declaration, used for attribution.</param>
     /// <param name="s">The subprogram declaration to emit.</param>
+    /// <param name="label">The unescaped heading label: the name, or the overload label when the name is overloaded.</param>
+    /// <param name="owner">
+    ///     The Markdown attribution of the owner, shown after the kind: <c>in `pkg`</c> for a package
+    ///     subprogram, or <c>of protected type `type` in `pkg`</c> for a method.
+    /// </param>
     private void EmitSubprogramDetailPage(
         IMarkdownWriterFactory factory,
-        VhdlPackageDecl pkg,
-        VhdlSubprogramDecl s)
+        VhdlSubprogramDecl s,
+        string label,
+        string owner)
     {
         using var subWriter = factory.CreateMarkdown(_emitter.Names.Directory(s), _emitter.Names.Name(s));
-        subWriter.WriteHeading(1, MarkdownEscaper.Escape(s.Name));
+        subWriter.WriteHeading(1, MarkdownEscaper.Escape(label));
 
-        // Attribution: kind and owning package name
-        var kindText = s.Kind == VhdlSubprogramKind.Function ? "Function" : "Procedure";
-        subWriter.WriteParagraph($"*{kindText} in {MarkdownEscaper.CodeSpan(pkg.Name)}*");
+        // Attribution: kind and owning package (and protected type) name
+        subWriter.WriteParagraph($"*{VhdlEmitter.GetKindText(s.Kind)} {owner}*");
 
         // Summary paragraph
         var subSummary = VhdlEmitter.GetSummary(s.Doc) ?? VhdlEmitter.NoDescriptionPlaceholder;

@@ -202,6 +202,59 @@ public partial class VhdlFileNamingTests
         Assert.True(AssertUniqueLegalAndLinked(factory) >= 3);
     }
 
+    /// <summary>
+    ///     The methods of a protected type get pages in a folder named after the type inside the package folder,
+    ///     overloads numbered in declaration order; a protected type named like a package subprogram (case twin)
+    ///     never displaces the subprogram page, and a protected type without methods gets no folder.
+    /// </summary>
+    [Fact]
+    public void VhdlNames_ProtectedTypeMethods_GetPagesInTypeFolder()
+    {
+        // Arrange
+        var counter = new VhdlTypeDecl("Counter", "protected end protected", null)
+        {
+            IsProtected = true,
+            Methods = [Func("Get"), Func("get"), Func("Reset")],
+        };
+        var empty = new VhdlTypeDecl("Empty", "protected end protected", null) { IsProtected = true };
+        var package = new VhdlPackageDecl("P", null, [counter, empty], [], [], [Func("counter")]);
+
+        // Act
+        var factory = Emit(new VhdlFileModel("a.vhd", [], [], [package]));
+
+        // Assert
+        Assert.Equal(
+            ["P", "P/Counter-2/Get", "P/Counter-2/Reset", "P/Counter-2/get-2", "P/counter", "api"],
+            factory.Requests.OrderBy(r => r, StringComparer.Ordinal).ToList());
+        Assert.True(AssertUniqueLegalAndLinked(factory) >= 4);
+    }
+
+    /// <summary>
+    ///     Case-twin overloads declared lower case first (<c>get</c>, then <c>Get</c>) are numbered in declaration
+    ///     order, as package subprograms and as protected type methods: the first keeps the plain name and the
+    ///     second gets <c>-2</c>, although <c>Get</c> sorts before <c>get</c>.
+    /// </summary>
+    [Fact]
+    public void VhdlNames_CaseTwinOverloadsLowerCaseFirst_NumberedInDeclarationOrder()
+    {
+        // Arrange
+        var counter = new VhdlTypeDecl("counter_t", "protected end protected", null)
+        {
+            IsProtected = true,
+            Methods = [Func("get"), Func("Get")],
+        };
+        var package = new VhdlPackageDecl("P", null, [counter], [], [], [Func("add"), Func("Add")]);
+
+        // Act
+        var factory = Emit(new VhdlFileModel("a.vhd", [], [], [package]));
+
+        // Assert
+        Assert.Equal(
+            ["P", "P/Add-2", "P/add", "P/counter_t/Get-2", "P/counter_t/get", "api"],
+            factory.Requests.OrderBy(r => r, StringComparer.Ordinal).ToList());
+        Assert.True(AssertUniqueLegalAndLinked(factory) >= 4);
+    }
+
     /// <summary>Names with illegal characters are escaped exactly once.</summary>
     [Fact]
     public void VhdlNames_IllegalAndDeviceNames_AreEscaped()

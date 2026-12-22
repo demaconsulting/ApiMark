@@ -1108,4 +1108,113 @@ public class VhdlEmitterSingleFileTests
         var fileModels = new List<VhdlFileModel> { new("ext.vhd", [entity], [arch], [pkg]) };
         return (new VhdlEmitter(options, fileModels), fileModels);
     }
+
+    /// <summary>
+    ///     Builds a package <c>counter_pkg</c> with a documented protected type <c>counter_t</c> whose methods are
+    ///     <c>increment(natural)</c>, the function <c>get</c>, and the overloads <c>set(string)</c> and
+    ///     <c>set(natural)</c>, and with the overloaded package procedures <c>log(string)</c> and
+    ///     <c>log(string, natural)</c>.
+    /// </summary>
+    /// <returns>The emitter and the file models.</returns>
+    internal static (VhdlEmitter Emitter, IReadOnlyList<VhdlFileModel> FileModels) BuildProtectedTypeData()
+    {
+        var options = new VhdlGeneratorOptions { LibraryName = "TestLib" };
+        static VhdlSubprogramDecl Procedure(string name, string summary, params (string Name, string Type)[] parameters) =>
+            new(
+                name,
+                VhdlSubprogramKind.Procedure,
+                $"procedure {name}({string.Join("; ", parameters.Select(p => $"{p.Name} : {p.Type}"))})",
+                parameters.Select(p => new VhdlParamDecl(p.Name, string.Empty, p.Type)).ToList(),
+                null,
+                new VhdlDocComment(summary, null, []))
+            {
+                ParameterTypes = parameters.Select(p => p.Type).ToList(),
+            };
+        var get = new VhdlSubprogramDecl(
+            "get",
+            VhdlSubprogramKind.Function,
+            "impure function get return natural",
+            [],
+            "natural",
+            new VhdlDocComment("Returns the count.", null, [], "The current count."));
+        var counter = new VhdlTypeDecl("counter_t", "protected\nend protected counter_t", new VhdlDocComment("A shared counter.", null, []))
+        {
+            IsProtected = true,
+            Methods =
+            [
+                Procedure("increment", "Adds n.", ("n", "natural")),
+                get,
+                Procedure("set", "Sets from text.", ("s", "string")),
+                Procedure("set", "Sets the count.", ("v", "natural")),
+            ],
+        };
+        var pkg = new VhdlPackageDecl(
+            "counter_pkg",
+            new VhdlDocComment("Counters.", null, []),
+            [counter],
+            [],
+            [],
+            [Procedure("log", "Logs.", ("msg", "string")), Procedure("log", "Logs at a level.", ("msg", "string"), ("level", "natural"))]);
+        var fileModels = new List<VhdlFileModel> { new("counter_pkg.vhd", [], [], [pkg]) };
+        return (new VhdlEmitter(options, fileModels), fileModels);
+    }
+
+    /// <summary>
+    ///     Validates that the methods of a protected type are written in its Types entry after a Methods label,
+    ///     each as a bold label and kind followed by the subprogram layout (signature, summary, parameters table,
+    ///     and Returns paragraph), with overloaded methods labeled by their type profile.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_ProtectedType_WritesMethodsInTypeEntry()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildProtectedTypeData();
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: the type entry names its kind and lists its methods below the Methods label
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var typeIndex = operations.IndexOf(new ParagraphOperation("**counter_t** — `protected`"));
+        Assert.True(typeIndex >= 0, "Expected the protected type entry");
+        Assert.Equal(new ParagraphOperation("A shared counter."), operations[typeIndex + 1]);
+        Assert.Equal(new ParagraphOperation("**Methods:**"), operations[typeIndex + 2]);
+        Assert.Equal(new ParagraphOperation("**increment** — *Procedure*"), operations[typeIndex + 3]);
+        Assert.Equal(new SignatureOperation("vhdl", "procedure increment(n : natural)"), operations[typeIndex + 4]);
+        Assert.Equal(new ParagraphOperation("Adds n."), operations[typeIndex + 5]);
+        Assert.Equal(["n", "natural", VhdlEmitter.NoDescriptionPlaceholder], Assert.IsType<TableOperation>(operations[typeIndex + 6]).Rows[0]);
+        Assert.Equal(new ParagraphOperation("**get** — *Function*"), operations[typeIndex + 7]);
+        Assert.Equal(new SignatureOperation("vhdl", "impure function get return natural"), operations[typeIndex + 8]);
+        Assert.Equal(new ParagraphOperation("Returns the count."), operations[typeIndex + 9]);
+        Assert.Equal(new ParagraphOperation("**Returns:** The current count."), operations[typeIndex + 10]);
+        Assert.Equal(new ParagraphOperation("**set(string)** — *Procedure*"), operations[typeIndex + 11]);
+        Assert.Contains(new ParagraphOperation("**set(natural)** — *Procedure*"), operations);
+
+        // No method gets a heading: the subprogram headings are the deepest headings
+        Assert.Equal(["log(string)", "log(string, natural)"], operations.OfType<HeadingOperation>().Where(h => h.Level == 4 && h.Text.StartsWith("log", StringComparison.Ordinal)).Select(h => h.Text));
+        Assert.DoesNotContain(operations.OfType<HeadingOperation>(), h => h.Text.StartsWith("set", StringComparison.Ordinal) || h.Text == "get");
+    }
+
+    /// <summary>
+    ///     Validates that overloaded package subprograms get distinct headings and anchors labeled with their
+    ///     type profile, while a subprogram that is not overloaded keeps its plain name.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_OverloadedSubprograms_HeadingsAndAnchorsDistinct()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildProtectedTypeData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: each overload is an entry with its own anchor, the slug of its label
+        var paragraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains($@"<a id=""{PageAnchorAllocator.Slug("log(string)")}""></a>**log(string)**", paragraphs);
+        Assert.Contains($@"<a id=""{PageAnchorAllocator.Slug("log(string, natural)")}""></a>**log(string, natural)**", paragraphs);
+        Assert.NotEqual(PageAnchorAllocator.Slug("log(string)"), PageAnchorAllocator.Slug("log(string, natural)"));
+    }
 }
