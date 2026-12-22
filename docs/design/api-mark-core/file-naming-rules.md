@@ -126,7 +126,11 @@ a `-`, so a namespace named `global` keeps `global`.
 
 Entities and packages sit at the root. An entity beats a package with the same name; case twins (VHDL
 identifiers are case-insensitive) get NR-15 suffixes; `api` is reserved. Each subprogram overload has its own
-page (`Add.md`, `Add-2.md`).
+page (`Add.md`, `Add-2.md`), numbered in declaration order; the overloads are told apart by their headings and
+link texts, which show the parameter types, not by their page names. The methods of a protected type get pages in
+a folder named after the type inside the package folder (`pkg/counter_t/get.md`), overloads numbered the same way;
+the protected type has no page of its own, and when its folder name is taken by a package subprogram page (a case
+twin) the folder gets the NR-15 suffix.
 
 #### NR-19 Links
 

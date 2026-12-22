@@ -36,9 +36,9 @@ internal static class DocumentationCoverageChecker
 {
     /// <summary>
     ///     Scans <paramref name="fileModels"/> for entities (and their generics/ports),
-    ///     architectures, and packages (and their generics, types with their record fields, constants,
-    ///     components with their generics/ports, and subprograms) that lack a non-empty documentation
-    ///     summary.
+    ///     architectures, and packages (and their generics, types with their record fields and the generics and
+    ///     methods of protected types, constants, components with their generics/ports, and subprograms) that lack
+    ///     a non-empty documentation summary.
     /// </summary>
     /// <param name="fileModels">
     ///     The file models collected by <see cref="VhdlGenerator.Parse"/>. May contain fewer
@@ -133,8 +133,9 @@ internal static class DocumentationCoverageChecker
     }
 
     /// <summary>
-    ///     Checks a single package, and each of its generics, types (with the fields of a record type),
-    ///     constants, components (with their generics and ports), and subprograms, for a missing summary.
+    ///     Checks a single package, and each of its generics, types (with the fields of a record type and the
+    ///     generics and methods of a protected type), constants, components (with their generics and ports), and
+    ///     subprograms, for a missing summary.
     /// </summary>
     /// <remarks>
     ///     The signals, shared variables, aliases, and attributes of a package are listed in the output only
@@ -167,6 +168,17 @@ internal static class DocumentationCoverageChecker
                 if (string.IsNullOrWhiteSpace(field.Doc?.Summary))
                 {
                     undocumented.Add(new UndocumentedApiItem("Field", $"{package.Name}.{type.Name}.{field.Name}"));
+                }
+            }
+
+            // A protected type's generics and methods are part of the package interface, like record fields
+            CheckGenericsAndPorts($"{package.Name}.{type.Name}", type.Generics, [], undocumented, ref checkedCount);
+            foreach (var method in type.Methods)
+            {
+                checkedCount++;
+                if (string.IsNullOrWhiteSpace(method.Doc?.Summary))
+                {
+                    undocumented.Add(new UndocumentedApiItem("Method", $"{package.Name}.{type.Name}.{method.Name}"));
                 }
             }
         }

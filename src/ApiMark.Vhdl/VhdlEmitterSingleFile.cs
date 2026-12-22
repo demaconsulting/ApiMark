@@ -206,12 +206,13 @@ internal sealed class VhdlEmitterSingleFile
         EmitPackageSummary(writer, pkg, fileName);
         VhdlEmitter.WriteFileDescription(writer, fileDoc, fileName);
         VhdlEmitter.WriteTests(writer, pkg.Doc, depth + 3);
-        VhdlEmitter.WritePackageMembers(writer, pkg, depth + 3);
+        VhdlEmitter.WritePackageMembers(writer, pkg, depth + 3, type => EmitProtectedTypeMethods(writer, type));
 
-        // Emit subprograms as individual sub-sections at depth+3 — each subprogram replaces the old table row
-        foreach (var s in pkg.Subprograms)
+        // Emit subprograms as individual sub-sections at depth+3; overloads are labeled with their type profile
+        var labels = VhdlEmitter.BuildSubprogramLabels(pkg.Subprograms);
+        for (var i = 0; i < pkg.Subprograms.Count; i++)
         {
-            EmitSubprogramSection(writer, s, depth);
+            EmitSubprogramSection(writer, pkg.Subprograms[i], labels[i], depth);
         }
     }
 
@@ -245,14 +246,49 @@ internal sealed class VhdlEmitterSingleFile
     ///     members, so a <c>--depth</c> that is valid for one front end is valid for all three and a
     ///     table-of-contents depth cut-off hides the same kind of content in each. The parts below the
     ///     heading are therefore a code block, paragraphs, a list, and a table instead of sub-headings.
+    ///     The heading is the subprogram's label (see <see cref="VhdlEmitter.BuildSubprogramLabels"/>), so
+    ///     overloads get distinct headings and anchors.
     /// </remarks>
     /// <param name="writer">Markdown writer to emit into.</param>
     /// <param name="s">The subprogram declaration to emit.</param>
+    /// <param name="label">The unescaped label of the subprogram: its name, or its overload label.</param>
     /// <param name="depth">Base heading depth for the library root; subprogram heading uses depth+3.</param>
-    private static void EmitSubprogramSection(IMarkdownWriter writer, VhdlSubprogramDecl s, int depth)
+    private static void EmitSubprogramSection(IMarkdownWriter writer, VhdlSubprogramDecl s, string label, int depth)
     {
-        writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(s.Name));
+        writer.WriteHeading(depth + 3, MarkdownEscaper.Escape(label));
+        WriteSubprogramBody(writer, s);
+    }
 
+    /// <summary>
+    ///     Emits the methods of a protected type inside its entry in the Types section: for each method a
+    ///     paragraph with its bold label and kind, followed by the same body as a package subprogram.
+    /// </summary>
+    /// <remarks>
+    ///     The type entry sits below the Types heading at the subprogram heading level, which is already the
+    ///     deepest heading, so a method is introduced by a bold <c>**label** — *Kind*</c> paragraph instead of a
+    ///     heading, like a component in the Components section.
+    /// </remarks>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="type">The protected type whose methods are emitted.</param>
+    private static void EmitProtectedTypeMethods(IMarkdownWriter writer, VhdlTypeDecl type)
+    {
+        var labels = VhdlEmitter.BuildSubprogramLabels(type.Methods);
+        for (var i = 0; i < type.Methods.Count; i++)
+        {
+            var method = type.Methods[i];
+            writer.WriteParagraph($"**{MarkdownEscaper.Escape(labels[i])}** — *{VhdlEmitter.GetKindText(method.Kind)}*");
+            WriteSubprogramBody(writer, method);
+        }
+    }
+
+    /// <summary>
+    ///     Writes everything of a subprogram below its heading or label: signature, summary, optional details,
+    ///     tests, parameters table, and return value.
+    /// </summary>
+    /// <param name="writer">Markdown writer to emit into.</param>
+    /// <param name="s">The subprogram declaration to emit.</param>
+    private static void WriteSubprogramBody(IMarkdownWriter writer, VhdlSubprogramDecl s)
+    {
         // Signature first, as a fenced vhdl code block, matching the C++ and .NET member layout
         writer.WriteSignature("vhdl", s.Signature);
 

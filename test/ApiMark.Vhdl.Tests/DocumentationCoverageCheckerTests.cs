@@ -248,4 +248,37 @@ public class DocumentationCoverageCheckerTests
             result.UndocumentedItems.Select(i => (i.Kind, i.DisplayName)));
         Assert.Equal(7, result.CheckedCount);
     }
+
+    /// <summary>
+    ///     Validates that the generics and methods of a protected type are checked like record fields, while the
+    ///     protected types and methods of an architecture (internals) are not.
+    /// </summary>
+    [Fact]
+    public void Check_ProtectedTypeGenericsAndMethods_ReportsViolations()
+    {
+        // Arrange
+        var doc = new VhdlDocComment("Documented.", null, []);
+        VhdlSubprogramDecl Method(string name, VhdlDocComment? methodDoc) =>
+            new(name, VhdlSubprogramKind.Procedure, $"procedure {name}", [], null, methodDoc);
+        var counter = new VhdlTypeDecl("counter_t", "protected end protected", doc)
+        {
+            IsProtected = true,
+            Generics = [new VhdlGenericDoc("depth", "natural", "4", null)],
+            Methods = [Method("inc", doc), Method("reset", null)],
+        };
+        var package = new VhdlPackageDecl("pkg", doc, [counter], [], [], []);
+        var architecture = new VhdlArchitectureDecl("rtl", "e", doc)
+        {
+            Types = [counter with { Doc = null }],
+        };
+
+        // Act
+        var result = DocumentationCoverageChecker.Check([new VhdlFileModel("pkg.vhd", [], [architecture], [package])]);
+
+        // Assert: architecture, package, type, generic and both methods are checked
+        Assert.Equal(
+            [("Generic", "pkg.counter_t.depth"), ("Method", "pkg.counter_t.reset")],
+            result.UndocumentedItems.Select(i => (i.Kind, i.DisplayName)));
+        Assert.Equal(6, result.CheckedCount);
+    }
 }

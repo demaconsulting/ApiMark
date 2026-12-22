@@ -116,6 +116,41 @@ internals of an architecture.
   written `**\\st\*\\**`, and the code texts are code spans (`MarkdownEscaper.CodeSpan`), whose
   fence the text cannot close. Internals without a summary are implementation detail and are
   left out; their details are not written.
+- A documented protected type shows `protected` as its definition instead of its whole declaration, and is
+  followed by one nested item, indented by two spaces, per documented method, in source order:
+  `- **{label}** (procedure): {summary}` or `- **{label}** (function): {summary}`, where the label comes
+  from `BuildSubprogramLabels` over the methods of the type. Undocumented methods are left out like the other
+  internals.
+
+**VhdlEmitter.GetKindText** (internal static): Returns the kind label of a subprogram, `Function` or
+`Procedure`, shared by every entry, page attribution, and method label of both formats.
+
+- *Parameters*: `VhdlSubprogramKind kind`.
+- *Returns*: `string`.
+
+**VhdlEmitter.BuildOverloadLabel** (internal static): Builds the label that tells an overloaded subprogram
+apart from the other subprograms of the same name.
+
+- *Parameters*: `VhdlSubprogramDecl subprogram`.
+- *Returns*: `string` — the unescaped label `{name}({type}, {type}, ...)`, followed by ` return {type}` for a
+  function, such as `log(string, natural)` or `to_slv(integer) return std_logic_vector`.
+- *Algorithm*: VHDL tells overloads apart by their parameter and result type profile (IEEE 1076-2008 section
+  4.5.1), so the label lists exactly those types, as written and in parameter order: the
+  `VhdlSubprogramDecl.ParameterTypes` (file parameters included; modes, object classes, names, and default
+  values left out) and, for a function, the return type, because functions may be overloaded on their return
+  type alone. Runs of whitespace in the types are collapsed to one space. A model built without
+  `ParameterTypes` falls back to the types of `Parameters`. This is the form of the C++ emitter's overload
+  labels, with the VHDL `return` clause added.
+
+**VhdlEmitter.BuildSubprogramLabels** (internal static): Builds the label of each subprogram of one list (the
+subprograms of a package, or the methods of a protected type) for headings, link texts, and list items.
+
+- *Parameters*: `IReadOnlyList<VhdlSubprogramDecl> subprograms` — one declarative region, in source order.
+- *Returns*: `IReadOnlyList<string>` — one unescaped label per subprogram, in the same order.
+- *Algorithm*: a subprogram whose name is shared by another subprogram of the list (compared with
+  `IdentifiersEqual`, so `Add` and `add` are overloads of each other) gets its `BuildOverloadLabel`; every
+  other subprogram keeps its plain name, so the headings and anchors of subprograms that are not overloaded
+  do not change. The labels change only the visible text: page names are still made by `VhdlNames`.
 
 **VhdlEmitter.IdentifiersEqual** (internal static): Returns whether two identifiers are the
 same VHDL name.
@@ -160,7 +195,9 @@ description, file description, and tests, except its subprograms, so both format
 the same way.
 
 - *Parameters*: `IMarkdownWriter writer`, `VhdlPackageDecl pkg`, `int level` — heading level of the
-  sections (2 on a gradual-disclosure page, depth+3 in the single file).
+  sections (2 on a gradual-disclosure page, depth+3 in the single file); `Action<VhdlTypeDecl>? writeMethods`
+  — writes the methods of a protected type in the layout of the calling format, or null to leave the methods
+  and their label out.
 - *Returns*: `void`.
 - *Algorithm*, each part only when it has content:
   1. For a package instantiation, the paragraph ``Instantiates `{package}` with `{generic map}`.``
@@ -168,7 +205,11 @@ the same way.
   2. A Generics heading and `WriteGenericsTable` for the generics of a generic package.
   3. A Types heading and, per type, ``**{name}** — `{definition}` ``, the summary (or the placeholder),
      and the details. A record type with fields shows `record` as its definition and is followed by a
-     table with the columns Name, Type, and Description, one row per field.
+     table with the columns Name, Type, and Description, one row per field. A protected type shows
+     `protected` as its definition; the generics of a VHDL-2019 generic clause follow a `**Generics:**`
+     paragraph as a `WriteGenericsTable` table, and, when the type has methods, a `**Methods:**` paragraph is
+     followed by whatever `writeMethods` writes for the type. The entries are not headings, so the generics
+     and methods get bold labels as for a component.
   4. A Constants heading and, per constant, ``**{name}** : `{type}` = `{value}` `` (the value part only
      when declared), the summary, and the details.
   5. An Other Declarations heading and the list from `FormatOtherDeclarations`, written only when that
@@ -193,8 +234,12 @@ variables, aliases, and attributes of a package.
 subprogram page name comes from it and is escaped exactly once; reserved device names (for example `aux`) get a
 `_` suffix. `api` is reserved for the index page. An entity and a package with the same name, and names that differ
 only in case (VHDL identifiers are case-insensitive), are resolved up front: the entity keeps the plain name and
-the other receives `-N` as a last resort. Each subprogram overload gets its own page (`Add`, `Add-2`).
-See `docs/design/api-mark-core/file-naming-rules.md`.
+the other receives `-N` as a last resort. Each subprogram overload gets its own page (`Add`, `Add-2`), numbered
+in declaration order. The methods of a protected type that has at least one method get pages in a folder named
+after the type inside the package folder (`pkg/counter_t/get`), numbered the same way; the type itself has no
+page. The type is registered as a member of the package with a key that sorts after the subprogram keys, so
+when it is named like a package subprogram (a case twin) the subprogram keeps its page name and the type folder
+receives the suffix. See `docs/design/api-mark-core/file-naming-rules.md`.
 
 ### Error Handling
 
@@ -216,9 +261,9 @@ See `docs/design/api-mark-core/file-naming-rules.md`.
   texts and of file names; the unit tests use the real escaper.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
   `VhdlArchitectureDecl` (with its internals: `VhdlTypeDecl`, `VhdlConstantDecl`,
-  `VhdlSignalDecl`, `VhdlProcessDecl`), `VhdlPackageDecl` (with its generics, record fields,
-  other declarations, components, and instantiation), `VhdlSubprogramDecl`, and `VhdlDocComment`
-  record types.
+  `VhdlSignalDecl`, `VhdlProcessDecl`), `VhdlPackageDecl` (with its generics, record fields, the generics and
+  methods of protected types, other declarations, components, and instantiation), `VhdlSubprogramDecl` (with its
+  parameter type profile), and `VhdlDocComment` record types.
 
 ### Callers
 

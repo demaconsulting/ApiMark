@@ -39,10 +39,14 @@ Gradual pages are addressed by file name (see *VhdlNames*) and carry no anchors 
 - `{entityName}.md` — entity detail page with optional tests list, generics table, ports table, and
   inline architecture list.
 - `{packageName}.md` — package detail page with optional tests list, instantiated package, generics,
-  types, constants, other declarations, components, and subprogram index. A package instantiation
-  gets a page like any other package.
+  types (a protected type with a linked list of its methods), constants, other declarations, components, and
+  subprogram index. A package instantiation gets a page like any other package.
 - `{packageName}/{subprogramName}.md` — subprogram detail page with optional tests list, parameters
-  table, optional returns section, and signature.
+  table, optional returns section, and signature. Overloads get numbered pages in declaration order
+  (`log.md`, `log-2.md`).
+- `{packageName}/{typeName}/{methodName}.md` — detail page of a method of a protected type, laid out like a
+  subprogram detail page; overloaded methods are numbered the same way. The protected type has no page of its
+  own.
 
 ### Key Methods
 
@@ -59,7 +63,7 @@ Gradual pages are addressed by file name (see *VhdlNames*) and carry no anchors 
   2. Delegate to `EmitApiIndexPage` to write `api.md`.
   3. For each entity delegate to `EmitEntityPage`.
   4. For each package delegate to `EmitPackagePage`, which calls
-     `EmitSubprogramDetailPage` for each subprogram.
+     `EmitSubprogramDetailPage` for each subprogram and each protected type method.
 
 **VhdlEmitterGradualDisclosure.EmitApiIndexPage** (private): Writes the `api.md`
 index page.
@@ -85,18 +89,36 @@ entity detail page.
   the list of documented internals from `VhdlEmitter.FormatArchitectureInternals` as a
   paragraph when there are any). No empty-section placeholder is written.
 
-**VhdlEmitterGradualDisclosure.EmitPackagePage** (private static): Writes a single
-package detail page and calls `EmitSubprogramDetailPage` for each subprogram.
+**VhdlEmitterGradualDisclosure.EmitPackagePage** (private): Writes a single package detail page and calls
+`EmitSubprogramDetailPage` for each subprogram and for each method of its protected types.
 
 - H1 package name, ``*Package declared in `{fileName}`*`` attribution paragraph,
   summary, details, optional file description, optional Tests list (H2), the members written by
   `VhdlEmitter.WritePackageMembers` at H2 (instantiated package, Generics, Types, Constants, Other
-  Declarations, and Components), and the Subprograms section with links to per-subprogram detail pages.
+  Declarations, and Components), with `WriteSubprogramLinks` over the methods of a protected type as the writer
+  of its methods, and the Subprograms section (H2) written by `WriteSubprogramLinks` over the subprograms.
+- The labels of the detail pages come from `VhdlEmitter.BuildSubprogramLabels` over the subprograms of the
+  package, and separately over the methods of each protected type, so a method is never labeled as an overload
+  of a package subprogram. The owner attribution is ``in `{package}` `` for a subprogram and
+  ``of protected type `{type}` in `{package}` `` for a method.
 
-**VhdlEmitterGradualDisclosure.EmitSubprogramDetailPage** (private static): Writes
-one `{packageName}/{subprogramName}.md` detail file.
+**VhdlEmitterGradualDisclosure.WriteSubprogramLinks** (private): Writes the linked entries of a list of
+subprograms that have detail pages: the subprograms of a package or the methods of a protected type.
 
-- H1 subprogram name, kind attribution, summary, details, optional Tests list (H2),
+- *Parameters*: `IMarkdownWriter writer`, `string pageDirectory` — the directory of the page holding the
+  links; `IReadOnlyList<VhdlSubprogramDecl> subprograms`.
+- *Algorithm*: for each subprogram, in source order, the paragraph
+  `**[{label}]({link})** — *{Kind}*` (label from `VhdlEmitter.BuildSubprogramLabels`, link from
+  `VhdlNames.Link`, kind from `VhdlEmitter.GetKindText`), then its summary or the placeholder. Overloads that
+  link to numbered pages can therefore be told apart without opening them.
+
+**VhdlEmitterGradualDisclosure.EmitSubprogramDetailPage** (private): Writes one detail file of a package
+subprogram (`{packageName}/{subprogramName}.md`) or of a protected type method
+(`{packageName}/{typeName}/{methodName}.md`).
+
+- *Parameters*: `IMarkdownWriterFactory factory`, `VhdlSubprogramDecl s`, `string label` — the unescaped
+  heading label; `string owner` — the Markdown owner attribution.
+- H1 label, ``*{Kind} {owner}*`` attribution, summary, details, optional Tests list (H2),
   Parameters table (H2, written by `VhdlEmitter.WriteParametersTable`),
   optional Returns paragraph (functions only), Signature fenced code block.
 
@@ -116,15 +138,16 @@ exception propagates.
 ### Dependencies
 
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
-  shared helpers (`GetSummary`, `WriteTests`, `WriteFileDescription`, `FormatArchitectureInternals`,
-  `IdentifiersEqual`, `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
+  shared helpers (`GetSummary`, `GetKindText`, `BuildSubprogramLabels`, `WriteTests`, `WriteFileDescription`,
+  `WritePackageMembers`, `FormatArchitectureInternals`, `IdentifiersEqual`, `DescriptionColumnHeader`,
+  `NoDescriptionPlaceholder`), and the approved page names of `VhdlNames`.
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create each per-file Markdown
   writer.
 - **MarkdownEscaper** (ApiMarkCore) — escapes VHDL names and builds code spans; the unit tests
   use the real escaper.
 - **VhdlAstModel** (internal) — consumes `VhdlFileModel`, `VhdlEntityDecl`,
-  `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlSubprogramDecl`, and
-  `VhdlParamDecl` record types.
+  `VhdlArchitectureDecl`, `VhdlPackageDecl`, `VhdlTypeDecl` (with the methods of a protected type),
+  `VhdlSubprogramDecl`, and `VhdlParamDecl` record types.
 
 ### Callers
 

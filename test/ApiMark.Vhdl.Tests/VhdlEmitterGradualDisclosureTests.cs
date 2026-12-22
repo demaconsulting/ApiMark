@@ -1087,4 +1087,100 @@ public partial class VhdlEmitterGradualDisclosureTests
         var fileModels = new List<VhdlFileModel> { new("ext.vhd", [entity], [arch], [pkg]) };
         return (new VhdlEmitter(options, fileModels), fileModels);
     }
+
+    /// <summary>
+    ///     Validates that the methods of a protected type are listed in its Types entry after a Methods label as
+    ///     linked labels with their kind and summary, each linking to a detail page in the folder of the type
+    ///     inside the package folder; overloads are labeled with their type profile and keep numbered pages.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_ProtectedType_ListsLinkedMethods()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = VhdlEmitterSingleFileTests.BuildProtectedTypeData();
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the type entry lists every method as a linked entry, in source order
+        var operations = factory.GetWriter("", "counter_pkg").Operations.ToList();
+        var typeIndex = operations.IndexOf(new ParagraphOperation("**counter_t** — `protected`"));
+        Assert.True(typeIndex >= 0, "Expected the protected type entry");
+        Assert.Equal(
+            [
+                new ParagraphOperation("A shared counter."),
+                new ParagraphOperation("**Methods:**"),
+                new ParagraphOperation("**[increment](counter_pkg/counter_t/increment.md)** — *Procedure*"),
+                new ParagraphOperation("Adds n."),
+                new ParagraphOperation("**[get](counter_pkg/counter_t/get.md)** — *Function*"),
+                new ParagraphOperation("Returns the count."),
+                new ParagraphOperation("**[set(string)](counter_pkg/counter_t/set.md)** — *Procedure*"),
+                new ParagraphOperation("Sets from text."),
+                new ParagraphOperation("**[set(natural)](counter_pkg/counter_t/set-2.md)** — *Procedure*"),
+                new ParagraphOperation("Sets the count."),
+            ],
+            operations.Skip(typeIndex + 1).Take(10));
+
+        // Every method has its detail page, and every link of the package page resolves
+        Assert.True(factory.HasWriter("counter_pkg/counter_t", "increment"));
+        Assert.True(factory.HasWriter("counter_pkg/counter_t", "get"));
+        Assert.True(factory.HasWriter("counter_pkg/counter_t", "set"));
+        Assert.True(factory.HasWriter("counter_pkg/counter_t", "set-2"));
+        foreach (var target in operations.OfType<ParagraphOperation>().SelectMany(p => LinkPattern().Matches(p.Text).Select(m => m.Groups[1].Value)))
+        {
+            Assert.True(factory.Writers.ContainsKey(target[..^".md".Length]), $"counter_pkg links to missing {target}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a method detail page is headed by the method's label and attributes the method to its
+    ///     protected type and package, followed by the subprogram detail layout.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_ProtectedTypeMethod_DetailPageAttributedToType()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = VhdlEmitterSingleFileTests.BuildProtectedTypeData();
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("counter_pkg/counter_t", "set-2").Operations;
+        Assert.Equal(new HeadingOperation(1, "set(natural)"), operations[0]);
+        Assert.Equal(new ParagraphOperation("*Procedure of protected type `counter_t` in `counter_pkg`*"), operations[1]);
+        Assert.Equal(new ParagraphOperation("Sets the count."), operations[2]);
+        Assert.Equal(new HeadingOperation(2, "Parameters"), operations[3]);
+        Assert.Contains(new SignatureOperation("vhdl", "procedure set(v : natural)"), operations);
+        var get = factory.GetWriter("counter_pkg/counter_t", "get").Operations;
+        Assert.Equal(new HeadingOperation(1, "get"), get[0]);
+        Assert.Contains(new ParagraphOperation("The current count."), get);
+    }
+
+    /// <summary>
+    ///     Validates that overloaded package subprograms are listed and headed with their type profile, so the
+    ///     overloads are told apart, while their numbered page names are unchanged.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_OverloadedSubprograms_LabeledWithTypeProfile()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = VhdlEmitterSingleFileTests.BuildProtectedTypeData();
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the Subprograms section labels each overload, linking to the same page names as before
+        var paragraphs = factory.GetWriter("", "counter_pkg").Operations.OfType<ParagraphOperation>().Select(p => p.Text).ToList();
+        Assert.Contains("**[log(string)](counter_pkg/log.md)** — *Procedure*", paragraphs);
+        Assert.Contains("**[log(string, natural)](counter_pkg/log-2.md)** — *Procedure*", paragraphs);
+        Assert.Equal(new HeadingOperation(1, "log(string)"), factory.GetWriter("counter_pkg", "log").Operations[0]);
+        Assert.Equal(new HeadingOperation(1, "log(string, natural)"), factory.GetWriter("counter_pkg", "log-2").Operations[0]);
+        Assert.Equal(
+            new ParagraphOperation("*Procedure in `counter_pkg`*"),
+            factory.GetWriter("counter_pkg", "log-2").Operations[1]);
+    }
 }

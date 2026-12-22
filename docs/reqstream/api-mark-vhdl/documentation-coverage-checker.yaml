@@ -6,7 +6,7 @@ sections:
       - title: DocumentationCoverageChecker Requirements
         requirements:
           - id: ApiMarkVhdl-DocumentationCoverageChecker-ScanPublicInterfaceOnly
-            title: DocumentationCoverageChecker shall scan entities (and their generics and ports), architectures (their own summary only), and packages (and their generics, exported types with the fields of record types, constants, components with their generics and ports, and subprogram declarations) for a missing documentation summary, and shall not check package signals, shared variables, aliases, and attributes, which are listed only when documented.
+            title: DocumentationCoverageChecker shall scan entities (and their generics and ports), architectures (their own summary only), and packages (and their generics, exported types with the fields of record types and the generics and methods of protected types, constants, components with their generics and ports, and subprogram declarations) for a missing documentation summary, and shall not check package signals, shared variables, aliases, and attributes, which are listed only when documented.
             justification: |
               VHDL has no accessibility/visibility concept, so enforcement is
               scoped to the public-interface-shaped declarations that are
@@ -17,6 +17,7 @@ sections:
               - Check_UndocumentedEntity_ReportsEntityGenericAndPortViolations
               - Check_UndocumentedPackage_ReportsPackageAndMemberViolations
               - Check_PackageGenericsFieldsAndComponentInterface_ReportsViolations
+              - Check_ProtectedTypeGenericsAndMethods_ReportsViolations
           - id: ApiMarkVhdl-DocumentationCoverageChecker-ExcludeArchitectureInternals
             title: DocumentationCoverageChecker shall not check the declarations and processes inside architecture bodies at any enforcement tier.
             justification: |

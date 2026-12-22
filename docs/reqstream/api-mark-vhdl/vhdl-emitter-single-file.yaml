@@ -13,6 +13,8 @@ sections:
               - ApiMarkVhdl-VhdlEmitterSingleFile-UseConfiguredTitle
               - ApiMarkVhdl-VhdlEmitterSingleFile-OmitTitlePromotesHeadings
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
+              - ApiMarkVhdl-VhdlEmitterSingleFile-RenderProtectedTypeMethods
+              - ApiMarkVhdl-VhdlEmitterSingleFile-LabelOverloads
               - ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
               - ApiMarkVhdl-VhdlEmitterSingleFile-RejectCompactLevelBeforeOpening
               - ApiMarkVhdl-VhdlEmitterSingleFile-OmitEmptyEntitySections
@@ -53,6 +55,27 @@ sections:
               - VhdlEmitterSingleFile_Emit_Depth3WithSubprogram_NoHeadingAboveH6
               - VhdlEmitterSingleFile_Emit_SubprogramWithParameters_EmitsParametersTableWithoutHeading
               - VhdlEmitterSingleFile_Emit_FunctionSubprogram_EmitsReturnsParagraph
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-RenderProtectedTypeMethods
+            title: >-
+              VhdlEmitterSingleFile shall write each method of a protected type in the type's entry, after a bold
+              Methods label, as a bold entry with its label and kind followed by the same signature code block,
+              description, parameters table, and Returns paragraph as a package subprogram, with no heading.
+            justification: |
+              Readers expect a method to read like a package subprogram. The type entry already sits at the
+              deepest heading level, so the methods are bold entries like the components of a package, which
+              keeps every --depth within H6.
+            tests:
+              - VhdlEmitterSingleFile_Emit_ProtectedType_WritesMethodsInTypeEntry
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-LabelOverloads
+            title: >-
+              VhdlEmitterSingleFile shall head each overloaded subprogram and write each overloaded method with its
+              overload label, so that overloads get distinct headings, entries, and anchors.
+            justification: |
+              Headings with the same text would give overloads indistinguishable entries in a table of contents and
+              anchors that differ only by a page-order number.
+            tests:
+              - VhdlEmitterSingleFile_Emit_OverloadedSubprograms_HeadingsAndAnchorsDistinct
+              - VhdlEmitterSingleFile_Emit_ProtectedType_WritesMethodsInTypeEntry
           - id: ApiMarkVhdl-VhdlEmitterSingleFile-CompactMembersAsAnchoredEntries
             title: VhdlEmitterSingleFile shall, when compact members are configured, keep the group, entity, and package headings and write every heading below them (sections and subprograms) as an anchored bold entry whose id is unique among every heading id and anchor id of the page, and shall write no such entries otherwise.
             justification: |

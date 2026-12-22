@@ -39,6 +39,11 @@ configuration are required.
 - The file-level description is written as ``File `name`: summary`` plus its details after the
   description on the page of every entity and package declared in the file, before the first H2
   heading, and not on the api index page.
+- The methods of a protected type are listed in its Types entry on the package page after a `**Methods:**`
+  label, each as a link with its label, kind, and summary, and each method gets a detail page in
+  `{package}/{type}/` attributed to the type and package; every link resolves to a written page.
+- Overloaded subprograms and methods are listed and headed with their type profiles, while their page names
+  stay numbered in declaration order (`log.md`, `log-2.md`).
 
 ### Test Scenarios
 
@@ -137,6 +142,26 @@ architecture paragraph is followed by exactly one list paragraph holding the doc
 the order types, constants, signals, processes, and that the undocumented signal and process do not
 appear. This scenario is tested by
 `VhdlEmitterGradualDisclosure_Emit_ArchitectureWithInternals_ListsDocumentedOnly`.
+
+**Protected type methods linked from the package page**: Verifies that the protected type entry on the package
+page is followed by its summary, a `**Methods:**` label, and for each method a linked label with its kind and
+summary (`set(string)` and `set(natural)` linking to `counter_pkg/counter_t/set.md` and `set-2.md`), that every
+method has its detail page, and that every link of the package page resolves. Tested by
+`VhdlEmitterGradualDisclosure_Emit_ProtectedType_ListsLinkedMethods`.
+
+**Protected type method detail page**: Verifies that a method detail page is headed by the method's label
+(`set(natural)`, or the plain `get`), attributes the method to its protected type and package, and follows the
+subprogram detail layout. Tested by
+`VhdlEmitterGradualDisclosure_Emit_ProtectedTypeMethod_DetailPageAttributedToType`.
+
+**Overloaded subprograms labeled with their type profile**: Verifies that the overloads `log(string)` and
+`log(string, natural)` are listed and headed with their type profiles while their pages keep the names `log` and
+`log-2`. Tested by `VhdlEmitterGradualDisclosure_Emit_OverloadedSubprograms_LabeledWithTypeProfile`.
+
+**Protected type method page names**: Verifies that the methods of a protected type get pages in a folder named
+after the type, overloads differing in case numbered (`get-2`), that a package subprogram named like the type
+keeps its page while the type folder gets `-2`, and that a protected type without methods gets no folder. Tested
+by `VhdlNames_ProtectedTypeMethods_GetPagesInTypeFolder`.
 
 **File description on entity and package pages**: Verifies that the file description paragraph and its
 details follow the entity details and come right before the H2 Tests heading on the entity page, that

@@ -33,6 +33,13 @@ directory; each test deletes its file.
   alias, and attribute declarations of a package are reported; an attribute specification is not.
 - A package instantiation design unit is reported as a package with its doc comment, the generic
   package name, and the generic map (or none); a package instantiation inside a package is not reported.
+- The methods of a protected type in a package or an architecture (`pure` and `impure` functions and
+  procedures, overloads included) are reported in source order with their kind, signature, parameters,
+  parameter types, return type, and only the `--!` block directly above them; the generics of a VHDL-2019
+  protected type are reported, and its subprogram instantiations are not; comments and strings holding
+  `end protected` do not end the type; a protected type without methods, ended with or without its name, has
+  no methods; and the protected type body is not reported.
+- The parameter types of a subprogram are reported as written, one per name, including file parameters.
 - Port and parameter default values are reported as written, or null when absent.
 - Type texts, default and constant values, type definitions, and generic maps equal the source text,
   including case, spacing, and line breaks, without the comments inside them; signatures equal the
@@ -264,6 +271,11 @@ does not swallow the end of the generic clause. Tested by
 `linkage` parameter, and that a `file` parameter is not reported. Tested by
 `VhdlAstParser_Parse_ParameterModes_CombineClassAndDirection`.
 
+**Parameter type profile**: Verifies that a package subprogram reports the subtype of every parameter as written,
+once per name of the identifier list `a, b`, including the `file` parameter and without modes, classes, or
+default values, and that a function without parameters reports none. Tested by
+`VhdlAstParser_Parse_OverloadedSubprograms_ParameterTypesReported`.
+
 **Operator designator**: Verifies that an operator function `"+"` keeps the quotes in its name.
 Tested by `VhdlAstParser_Parse_OperatorDesignator_NameKeepsQuotes`.
 
@@ -324,6 +336,32 @@ private variable and alias declarations are accepted, that the protected type de
 verbatim, that no instantiation is reported as a subprogram, and that only the design-unit
 instantiation is reported as a package. Tested by
 `VhdlAstParser_Parse_InstantiationsAndProtectedTypeItems_Accepted`.
+
+**Protected type methods**: Verifies that a documented protected type in a package keeps its doc and verbatim
+definition and reports its procedure, `impure` function, `pure` function, and two overloaded `set` procedures
+in source order with their kind, signature, and the `--!` block directly above each (the second `set` has
+none), that a `-- end protected counter_t;` comment and a `"end protected;"` default value do not end the type,
+that the parameters, parameter types, return type, and `@param` and `@return` tags are parsed as for a package
+subprogram, and that the package procedure after the type is still a package subprogram. Tested by
+`VhdlAstParser_Parse_ProtectedTypeMethods_ParsedWithDocs`.
+
+**Protected type without methods**: Verifies, for `end protected;` and `end protected empty_t;`, that a
+protected type without items is reported as protected with no methods and no generics. Tested by
+`VhdlAstParser_Parse_ProtectedTypeWithoutMethods_HasNoMethods`.
+
+**Protected type method documentation**: Verifies that a method on the line of the type header (`type one_t is
+protected procedure a; end protected;`) does not take the type's doc, that a method after another on the same
+line gets no doc, and that a trailing `--!` comment documents neither its own method nor the next one. Tested by
+`VhdlAstParser_Parse_ProtectedTypeMethodDocs_OnlyOwnPrecedingBlock`.
+
+**Protected type generics and generic methods**: Verifies that the generic of a VHDL-2019 protected type is
+reported with its type, default, and inline doc, that a generic method and a method with a `file` parameter are
+reported (the file parameter only in the parameter types), and that a subprogram instantiation is not. Tested by
+`VhdlAstParser_Parse_ProtectedTypeGenericsAndGenericMethods_Reported`.
+
+**Protected type in an architecture**: Verifies that a documented protected type in an architecture is reported
+with its documented method, and that its protected type body is not reported. Tested by
+`VhdlAstParser_Parse_ArchitectureProtectedType_MethodsReported`.
 
 **Subprogram generic list and parameter keyword**: Verifies that a VHDL-2008 generic function written
 with the `parameter` keyword reports its parameters, return type, and signature. Tested by

@@ -823,7 +823,8 @@ internal static partial class VhdlAstParser
 
         /// <summary>
         ///     Appends a full type declaration of a package or an architecture, with the elements of a record
-        ///     type; leaves out an incomplete type declaration (no <c>is</c>), which documents nothing.
+        ///     type or the generics and methods of a protected type; leaves out an incomplete type declaration
+        ///     (no <c>is</c>), which documents nothing.
         /// </summary>
         /// <param name="item">The package or architecture item that holds the declaration (its first line locates the doc comment).</param>
         /// <param name="typeDecl">The type declaration.</param>
@@ -854,7 +855,41 @@ internal static partial class VhdlAstParser
                 ExtractPrecedingDocComment(item.Start.Line))
             {
                 Fields = fields,
+                IsProtected = definition.PROTECTED().Length > 0,
+                Generics = ParseGenerics(definition.packageHeader().FirstOrDefault()?.genericClause()),
+                Methods = ParseProtectedTypeMethods(definition),
             });
+        }
+
+        /// <summary>
+        ///     Parses the subprogram declarations (methods) of a protected type declaration, each with the
+        ///     <c>--!</c> block comment directly before it.
+        /// </summary>
+        /// <remarks>
+        ///     A method is documented like a package subprogram, by the block of <c>--!</c> lines just above its
+        ///     first line. A method that starts on the line where the type header or the previous item ends (as in
+        ///     <c>type t is protected procedure p; end protected;</c>) has no lines of its own above it, so the
+        ///     block there documents something else and the method gets no documentation. Subprogram instantiations
+        ///     and the other items of a protected type are not collected.
+        /// </remarks>
+        /// <param name="definition">The type definition; anything other than a protected type yields no methods.</param>
+        /// <returns>The methods, in source order.</returns>
+        private List<VhdlSubprogramDecl> ParseProtectedTypeMethods(VhdlDeclParser.TypeDefinitionContext definition)
+        {
+            var methods = new List<VhdlSubprogramDecl>();
+            var previousLine = definition.packageHeader().FirstOrDefault()?.Stop.Line ?? definition.Start.Line;
+            foreach (var item in definition.protectedItem())
+            {
+                if (item.subprogramDecl() is { } subprogramDecl)
+                {
+                    var method = ParseSubprogramDecl(item, subprogramDecl.subprogramSpec());
+                    methods.Add(item.Start.Line > previousLine ? method : method with { Doc = null });
+                }
+
+                previousLine = item.Stop.Line;
+            }
+
+            return methods;
         }
 
         /// <summary>Parses a constant declaration and appends one <see cref="VhdlConstantDecl"/> per identifier.</summary>
@@ -886,13 +921,13 @@ internal static partial class VhdlAstParser
         ///     the source text of the return subtype indication (type mark, resolution and constraint).
         /// </remarks>
         /// <param name="item">
-        ///     The package item that owns the subprogram; used to extract the
+        ///     The package item or protected type item that owns the subprogram; used to extract the
         ///     preceding doc comment from the source line preceding the declaration.
         /// </param>
         /// <param name="spec">The subprogram specification to parse.</param>
         /// <returns>The parsed subprogram declaration.</returns>
         private VhdlSubprogramDecl ParseSubprogramDecl(
-            VhdlDeclParser.PackageItemContext item,
+            ParserRuleContext item,
             VhdlDeclParser.SubprogramSpecContext spec)
         {
             var designator = spec.designator();
@@ -906,7 +941,32 @@ internal static partial class VhdlAstParser
 
             var signature = GetRawSourceRange(spec);
             var subprogramDoc = ExtractPrecedingDocComment(item.Start.Line);
-            return new VhdlSubprogramDecl(subprogramName, kind, signature, parameters, returnType, subprogramDoc);
+            return new VhdlSubprogramDecl(subprogramName, kind, signature, parameters, returnType, subprogramDoc)
+            {
+                ParameterTypes = ExtractParameterTypes(spec.parameterPart()),
+            };
+        }
+
+        /// <summary>
+        ///     Extracts the subtype indication of every formal parameter, one per name, including file
+        ///     parameters, so that overloads can be told apart by their parameter type profile.
+        /// </summary>
+        /// <param name="parameterPart">The formal parameter list, or null when there are no parameters.</param>
+        /// <returns>The parameter subtype indications in declaration order; empty when there are none.</returns>
+        private List<string> ExtractParameterTypes(VhdlDeclParser.ParameterPartContext? parameterPart)
+        {
+            var types = new List<string>();
+            var declarations = parameterPart?.interfaceList()
+                .interfaceElement()
+                .Select(element => element.interfaceObject())
+                .OfType<VhdlDeclParser.InterfaceObjectContext>() ?? [];
+            foreach (var declaration in declarations)
+            {
+                var typeName = GetSourceRange(declaration.subtypeText());
+                types.AddRange(declaration.identifierList().identifier().Select(_ => typeName));
+            }
+
+            return types;
         }
 
         /// <summary>

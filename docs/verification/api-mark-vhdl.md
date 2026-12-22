@@ -54,6 +54,9 @@ runtime is a NuGet package, and the generated lexer and parser are committed sou
   errors inside design-unit bodies.
 - The parser reports declaration texts verbatim, maps port directions, and accepts VHDL-2008
   declarations, documenting only constant generics.
+- The methods of a protected type are documented with their signatures and `--!` documentation in both
+  output formats, its body is not, and overloaded subprograms and methods are labeled with their parameter
+  types.
 - `DocumentationCoverageChecker` scans entities, generics, ports, packages, and
   their exported members (the VHDL public interface) for a missing
   documentation summary, at the `--enforce-docs` visibility tier; see the
@@ -183,3 +186,13 @@ heading is `\\my\*name\\`, the port cell is `\\a|b\\` (the pipe is escaped by th
 and the slug of the heading equals the slug of the identifier as declared (requirement
 `ApiMarkVhdl-RenderNamesLiterally`). Tested by
 `VhdlGenerator_Generate_ExtendedIdentifiers_RenderLiterally`.
+
+**Protected type methods and overload labels**: Parses a temporary `.vhd` file holding the issue example, a
+package with a protected type (a procedure, an `impure` function, and two overloaded `set` procedures, with a
+comment and a default value holding `end protected`), two overloaded package procedures `log`, and a package body
+with the protected type body, and verifies that the single-file output lists each method with its kind, signature,
+and `--!` summary, that the gradual-disclosure package page links the methods to their pages in
+`counter_pkg/counter_t/`, that the overloads are labeled `set(string)`, `set(natural)`, `log(string)`, and
+`log(string, natural)` in both formats, and that nothing of the bodies is documented (requirements
+`ApiMarkVhdl-DocumentProtectedTypeMethods` and `ApiMarkVhdl-DistinguishOverloads`). Tested by
+`VhdlGenerator_Generate_ProtectedTypeAndOverloads_MethodsDocumentedAndLabelsDistinct`.

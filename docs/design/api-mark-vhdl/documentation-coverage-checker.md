@@ -6,9 +6,9 @@
 ### Purpose
 
 `DocumentationCoverageChecker` scans the file models parsed by `VhdlGenerator` for entities, ports, generics, packages,
-and package-level exported declarations (generics, types with their record fields, constants, components with their
-generics and ports, subprograms) that lack a documentation summary. It powers the opt-in `--enforce-docs` CLI flag for
-the `vhdl` language.
+and package-level exported declarations (generics, types with their record fields and the generics and methods of
+protected types, constants, components with their generics and ports, subprograms) that lack a documentation summary.
+It powers the opt-in `--enforce-docs` CLI flag for the `vhdl` language.
 
 **Known v1 simplifications (deliberate, not bugs)**:
 
@@ -42,8 +42,9 @@ Reuses the shared `ApiMark.Core.DocumentationCoverageResult` and
 `ApiMark.Core.UndocumentedApiItem` types (see the IDocumentationCoverageCapable
 design document under the ApiMarkCore subsystem).
 `Kind` values produced by this checker: `Entity`, `Generic`, `Port`,
-`Architecture`, `Package`, `Type`, `Field`, `Constant`, `Component`, `Subprogram`.
+`Architecture`, `Package`, `Type`, `Field`, `Method`, `Constant`, `Component`, `Subprogram`.
 Display names are dotted paths: `entity.port`, `package.generic`, `package.type.field`,
+`package.type.method`, `package.type.generic` (a protected type generic),
 and `package.component.port` (and `.generic`).
 
 **"Documented" bar (v1)**: A declaration is considered documented when its
@@ -54,8 +55,8 @@ and `package.component.port` (and `.generic`).
 
 **Check** (internal static): Scans `fileModels` for entities (and their
 generics/ports), architectures (own summary only), and packages (and their
-generics, types with their record fields, constants, components with their generics and ports,
-and subprograms) that lack a non-empty documentation summary.
+generics, types with their record fields and the generics and methods of protected types, constants, components
+with their generics and ports, and subprograms) that lack a non-empty documentation summary.
 
 - *Parameters*: `IReadOnlyList<VhdlFileModel> fileModels` — the file models
   collected by `VhdlGenerator.Parse`. May contain fewer entries than the
@@ -74,11 +75,11 @@ and subprograms) that lack a non-empty documentation summary.
 checks each of its generics and ports via `CheckGenericsAndPorts`.
 
 **CheckGenericsAndPorts** (private): Checks each generic and port of an entity,
-component, or generic package, naming each `{owner}.{name}`.
+component, generic package, or protected type, naming each `{owner}.{name}`.
 
 **CheckPackage** (private): Checks a single package for a missing summary,
-then its generics, each type and the fields of a record type, constants, each
-component with its generics and ports, and subprograms.
+then its generics, each type with the fields of a record type and the generics and methods of a protected
+type, constants, each component with its generics and ports, and subprograms.
 
 ### Error Handling
 

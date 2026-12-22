@@ -356,4 +356,137 @@ public class VhdlEmitterTests
         Assert.Null(VhdlEmitter.FormatOtherDeclarations(pkg));
         Assert.Empty(writer.Operations);
     }
+
+    /// <summary>Builds an undocumented procedure with the given parameter types.</summary>
+    /// <param name="name">The procedure name.</param>
+    /// <param name="types">The parameter types, one parameter per type.</param>
+    /// <returns>The procedure declaration.</returns>
+    private static VhdlSubprogramDecl Procedure(string name, params string[] types) =>
+        new(name, VhdlSubprogramKind.Procedure, $"procedure {name}", types.Select((t, i) => new VhdlParamDecl($"p{i}", string.Empty, t)).ToList(), null, null)
+        {
+            ParameterTypes = types,
+        };
+
+    /// <summary>
+    ///     Validates that the overload label lists the parameter types (including file parameters, which have no
+    ///     parameter row), collapses whitespace, adds the return type of a function, and falls back to the
+    ///     parameters of a model without a parameter type profile.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_BuildOverloadLabel_ProcedureAndFunction_ListsTypeProfile()
+    {
+        // Arrange
+        var procedure = Procedure("dump", "text", "string") with { Parameters = [new VhdlParamDecl("prefix", "IN", "string")] };
+        var function = new VhdlSubprogramDecl("to_slv", VhdlSubprogramKind.Function, "function to_slv", [], "std_logic_vector(7\n  downto 0)", null)
+        {
+            ParameterTypes = ["integer"],
+        };
+        var parameterless = new VhdlSubprogramDecl("get", VhdlSubprogramKind.Function, "impure function get return natural", [], "natural", null);
+        var handBuilt = new VhdlSubprogramDecl("p", VhdlSubprogramKind.Procedure, "procedure p", [new VhdlParamDecl("a", "OUT", "bit")], null, null);
+
+        // Act / Assert
+        Assert.Equal("dump(text, string)", VhdlEmitter.BuildOverloadLabel(procedure));
+        Assert.Equal("to_slv(integer) return std_logic_vector(7 downto 0)", VhdlEmitter.BuildOverloadLabel(function));
+        Assert.Equal("get() return natural", VhdlEmitter.BuildOverloadLabel(parameterless));
+        Assert.Equal("p(bit)", VhdlEmitter.BuildOverloadLabel(handBuilt));
+    }
+
+    /// <summary>
+    ///     Validates that only subprograms whose name is overloaded in the list (by the VHDL identifier rules)
+    ///     are labeled with their type profile, while the others keep their plain name.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_BuildSubprogramLabels_OverloadedNames_LabeledWithTypeProfile()
+    {
+        // Arrange
+        VhdlSubprogramDecl[] subprograms =
+        [
+            Procedure("log", "string"),
+            Procedure("Log", "string", "natural"),
+            Procedure("run"),
+            Procedure(@"\Run\"),
+        ];
+
+        // Act
+        var labels = VhdlEmitter.BuildSubprogramLabels(subprograms);
+
+        // Assert
+        Assert.Equal(["log(string)", "Log(string, natural)", "run", @"\Run\"], labels);
+    }
+
+    /// <summary>
+    ///     Validates that a protected type is shown as <c>protected</c>, followed by its generics table and,
+    ///     after a bold Methods label, the methods written by the caller; a protected type without methods gets
+    ///     no Methods label.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_WritePackageMembers_ProtectedType_WritesGenericsAndMethods()
+    {
+        // Arrange
+        using var writer = new InMemoryMarkdownWriter();
+        var counter = new VhdlTypeDecl("counter_t", "protected\n  procedure inc;\nend protected", new VhdlDocComment("C", null, []))
+        {
+            IsProtected = true,
+            Generics = [new VhdlGenericDoc("depth", "natural", "4", null)],
+            Methods = [Procedure("inc")],
+        };
+        var empty = new VhdlTypeDecl("empty_t", "protected\nend protected", null) { IsProtected = true };
+        var pkg = new VhdlPackageDecl("p", null, [counter, empty], [], [], []);
+        var written = new List<string>();
+
+        // Act
+        VhdlEmitter.WritePackageMembers(writer, pkg, 2, type => written.Add(type.Name));
+
+        // Assert
+        var operations = writer.Operations;
+        Assert.Equal(new HeadingOperation(2, "Types"), operations[0]);
+        Assert.Equal(new ParagraphOperation("**counter_t** — `protected`"), operations[1]);
+        Assert.Equal(new ParagraphOperation("C"), operations[2]);
+        Assert.Equal(new ParagraphOperation("**Generics:**"), operations[3]);
+        Assert.Equal(["depth", "natural", "4", VhdlEmitter.NoDescriptionPlaceholder], Assert.IsType<TableOperation>(operations[4]).Rows[0]);
+        Assert.Equal(new ParagraphOperation("**Methods:**"), operations[5]);
+        Assert.Equal(new ParagraphOperation("**empty_t** — `protected`"), operations[6]);
+        Assert.Equal(new ParagraphOperation(VhdlEmitter.NoDescriptionPlaceholder), operations[7]);
+        Assert.Equal(8, operations.Count);
+        Assert.Equal(["counter_t"], written);
+    }
+
+    /// <summary>
+    ///     Validates that a protected type among architecture internals is shown as <c>protected</c> and followed
+    ///     by a nested item for each documented method, overloads labeled with their type profile.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitter_FormatArchitectureInternals_ProtectedType_ListsDocumentedMethods()
+    {
+        // Arrange
+        var doc = new VhdlDocComment("Documented.", null, []);
+        var arch = new VhdlArchitectureDecl("rtl", "e", doc)
+        {
+            Types =
+            [
+                new VhdlTypeDecl("counter_t", "protected\n  procedure inc;\nend protected", doc)
+                {
+                    IsProtected = true,
+                    Methods =
+                    [
+                        Procedure("inc") with { Doc = doc },
+                        Procedure("inc", "natural") with { Doc = doc },
+                        Procedure("reset"),
+                        new VhdlSubprogramDecl("get", VhdlSubprogramKind.Function, "impure function get return natural", [], "natural", doc),
+                    ],
+                },
+            ],
+        };
+
+        // Act
+        var internals = VhdlEmitter.FormatArchitectureInternals(arch);
+
+        // Assert
+        Assert.Equal(
+            "- **counter_t** (type `protected`): Documented.\n" +
+            "  - **inc()** (procedure): Documented.\n" +
+            "  - **inc(natural)** (procedure): Documented.\n" +
+            "  - **get** (function): Documented.",
+            internals);
+    }
 }
