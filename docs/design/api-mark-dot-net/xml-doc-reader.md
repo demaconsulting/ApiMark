@@ -200,8 +200,8 @@ other in document order. Resolves `<inheritdoc />` first.
   recursively, to any nesting depth. Text becomes prose, and a `<code>` nested in the `<para>` becomes
   its own code block carrying its `lang`. The detection that selects mixed-content
   handling follows the same traversal (a helper walks nested `<para>` elements), so a
-  `<code>` several `<para>` levels deep is detected. The accumulator is flushed after each
-  `<para>`, so each `<para>` yields separate blocks rather than merging with
+  `<code>` several `<para>` levels deep is detected. The accumulator is flushed before and
+  after each `<para>`, so each `<para>` yields separate blocks rather than merging with
   adjacent text.
 - **Known limitations**: `lang` is not honored for `<code>` in `<summary>` and
   `<remarks>`, where code renders as an inline span or a fence without a
@@ -405,6 +405,15 @@ according to the following element-to-text mappings:
   more than one blank Markdown paragraph break. In a single-line context
   (`GetSummary`), the emitted blank line is discarded along with every other blank
   line by `NormalizeSingleLine`, collapsing the `<br/>` to a single space instead.
+- `<para>text</para>` → a paragraph of its own: in multi-line text the rendered content
+  is surrounded by `ParagraphSeparator` (`"\n\n"`) on both sides, so it is separated by
+  one blank line from the prose, paragraphs, lists, and code blocks around it, even when
+  written right after text with no whitespace between; the blank-line-run collapsing
+  keeps adjacent separators (and an empty `<para/>`) to one blank line. In single-line
+  mode the separator is `SingleLineSeparator` (one space), so a parameter, type-parameter,
+  or exception table cell or a single-line summary keeps its paragraphs on one line; a
+  list item (rendered through `RenderInlineElement` and `NormalizeSingleLine`) gets the
+  same single space.
 - `<code>text</code>` → dedented via the existing `DedentCode` helper, then rendered
   as either an inline backtick code span or a fenced Markdown code block, decided by
   `AppendCodeElementText`:

@@ -353,6 +353,11 @@ bullets of `SortedMembers` list the constructor, then `Beta()` before `alpha()`,
 culture-aware comparison puts `alpha()` first. Tested by
 `DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder`.
 
+**Explicit interface implementations sort by their shown names**: Arrange the `ExplicitOrderShapes` fixture. Expected:
+its member bullets list the constructor, `Add`, `First`, `IEnumerable.GetEnumerator`, `IEnumerable<int>.GetEnumerator`,
+`IOrderLineInfo.LineNumber`, both `IOrderLineInfo.Seek` overloads, `Last`, `Next`, and `Zap`, in that order. Tested by
+`DotNetEmitterSingleFile_Emit_ExplicitInterfaceMembers_OrderedByShownName`.
+
 **Extension blocks follow the static class's own members**: Arrange the `ExtensionBlockShapes` fixture. Expected:
 the class's section lists the classic methods first and then, at the member heading level, each block heading
 followed by its members' headings, with no implementation method; the exact section of the generic block holds its

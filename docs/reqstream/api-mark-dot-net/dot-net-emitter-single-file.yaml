@@ -124,14 +124,16 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_TypeWithMembers_EmitsBulletListBeforeMemberHeadings
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-EmitMembersConstructorsFirst
-            title: DotNetEmitterSingleFile shall emit constructor members before all other members, with remaining members ordered by an ordinal comparison of their names, independent of the machine's culture.
+            title: DotNetEmitterSingleFile shall emit constructor members before all other members, with remaining members ordered by an ordinal comparison of their names as shown, an explicit interface implementation by its interface-qualified C# name, independent of the machine's culture.
             justification: |
               Constructors are the primary entry point for using a type; placing them first
               matches the reader's natural expectation when learning an API. An ordinal order
-              keeps the output identical on every machine culture.
+              keeps the output identical on every machine culture, and ordering by the shown name
+              keeps an explicit interface implementation where a reader looks for it.
             tests:
               - DotNetEmitterSingleFile_Emit_TypeWithConstructorAndMethods_ConstructorAppearsFirst
               - DotNetEmitterSingleFile_Emit_MixedCaseMemberNamesUnderSwedishCulture_UseOrdinalOrder
+              - DotNetEmitterSingleFile_Emit_ExplicitInterfaceMembers_OrderedByShownName
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-SkipMemberListForDelegates
             title: DotNetEmitterSingleFile shall omit the member listing section for delegate types.
             justification: |

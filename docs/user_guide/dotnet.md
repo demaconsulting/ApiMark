@@ -410,7 +410,17 @@ shows exactly that (not `Inner<int, string>`), and its link leads to the `Inner`
 non-generic types keeps its short name (`Inner<string>`). A text-only `<example>` is shown as prose. Namespace pages
 start with a breadcrumb back to `api.md`, and `api.md` has a Start here link and a Key Types column. Namespaces, types,
 and members (after the constructors) are listed in ordinal order of their names, so upper-case names come before
-lower-case ones (`Beta` before `alpha`) and the output is the same on every machine culture.
+lower-case ones (`Beta` before `alpha`) and the output is the same on every machine culture. A member is ordered by
+the name it is shown with, so an explicit interface implementation such as `IJsonLineInfo.LineNumber` sorts under
+`I`, not under its metadata name `MyLib.Json.IJsonLineInfo.LineNumber`. The Types column of `api.md` counts the
+types declared directly in each namespace, the same types its namespace page lists; nested types are listed in the
+Nested Types section of the type they are nested in and are not counted, and neither are the types of child
+namespaces.
+
+Each `<para>` of a doc comment is its own paragraph, separated by a blank line from the text, lists, and code blocks
+around it, in summaries, remarks, `**Returns:**` and `**Value:**` text, and examples. Where the text must stay on one
+line (table cells such as parameter and exception descriptions, list items, and the one-line summaries of tables and
+member lists), the paragraphs are separated by a space.
 
 Names are escaped wherever they appear as Markdown text (headings, breadcrumbs, link labels, and table cells), so
 they render exactly as declared: `*`, `` ` ``, `~`, `<`, `>`, `\`, and `$` always get a backslash

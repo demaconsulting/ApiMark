@@ -120,8 +120,9 @@ contains nested types.
   not emitted as they are not meaningful API content.
 - Visible members are ordered with instance constructors first (by name `.ctor`), then a static
   constructor written in source (`.cctor`, listed only at the `All` tier; see `DotNetEmitter.GetConstructorOrder`), then
-  all remaining members by name, compared by ordinal value so the order does not depend on the
-  machine's culture.
+  all remaining members by the name they are shown with (an explicit interface implementation under its C# name such as
+  `IEnumerable.GetEnumerator`; see `DotNetEmitter.OrderMembers`), compared by ordinal value so the order does not depend
+  on the machine's culture.
 
 **WriteSingleFileMemberSection** (private): Writes the full per-member block for
 one member — member heading, signature code block, summary, parameter table
@@ -183,7 +184,8 @@ blocks* in the DotNetEmitter design). The block heading is written at `depth + 3
 declaration without constraints (`extension<T>(IEnumerable<T> source)`); then the full declaration as signature, the
 block's summary, remarks, examples, and See also paragraph (no placeholder when missing), a Type Parameters table, a
 Receiver table for a named receiver (plain text through `LinkifyPlain`), the bullet list of the block's members in
-ordinal name order, and one `depth + 3` section per member. A member section writes the scoped signature
+ordinal order of their shown names (`DotNetEmitter.OrderMembers`), and one `depth + 3` section per member. A member
+section writes the scoped signature
 (`BuildMemberSignature`), the block's type parameters before a method's own (`BuildMemberTypeParameterRows`), and the
 Receiver table of an instance member. No heading level is added, so the `--depth`, `--no-title`, and `--compact-members`
 limits hold; with compact members the block heading becomes an anchored bold entry like the members. A type without

@@ -1404,7 +1404,7 @@ internal sealed class DotNetEmitter : IApiEmitter
     ///     The name compared is the member's C# name as declared, without parameters (see
     ///     <see cref="GetDeclaredMemberName"/>), which is the start of its heading and table row: an
     ///     explicit interface implementation sorts as <c>IJsonLineInfo.LineNumber</c>, where its rows show
-    ///     it, not under its metadata name <c>Newtonsoft.Json.IJsonLineInfo.LineNumber</c>; every other
+    ///     it, not under its metadata name <c>MyLib.Json.IJsonLineInfo.LineNumber</c>; every other
     ///     member's declared name is its metadata name. Members whose shown names tie (explicit
     ///     implementations of two interfaces that read alike) fall back to the metadata name, so the order
     ///     never depends on the order the assembly lists them in. Ordinal comparison keeps the order

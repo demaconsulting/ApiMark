@@ -534,6 +534,17 @@ the section headed by that member, ignoring the kind that a shared page's headin
 the ordinal order, where a culture-aware comparison puts the lower-case names first. Tested by
 `DotNetEmitterGradualDisclosure_Emit_MixedCaseNamesUnderSwedishCulture_UseOrdinalOrder`.
 
+**Explicit interface implementations sort by their shown names**: Arrange the `ExplicitOrderShapes` fixture, which
+implements `IOrderLineInfo` and `IEnumerable<int>` explicitly beside its own members. Expected: the Properties table
+lists `First`, `IOrderLineInfo.LineNumber`, `Last`, `Next`, and the Methods table lists `Add`,
+`IEnumerable.GetEnumerator`, `IEnumerable<int>.GetEnumerator`, the `IOrderLineInfo.Seek` overload group, and `Zap`.
+Tested by `DotNetEmitterGradualDisclosure_Emit_ExplicitInterfaceMembers_OrderedByShownName`.
+
+**api.md type counts match the namespace pages**: Emit gradual disclosure of the fixture assembly, which declares
+types nested two levels deep (each with its own page). Expected: every `api.md` namespace row's Types count
+equals the number of rows in that namespace page's type table, so nested types and child-namespace types are not
+counted. Tested by `DotNetEmitterGradualDisclosure_Emit_ApiIndexTypeCounts_MatchNamespacePageTypeRows`.
+
 **By-reference returns keep their keyword in Type and Returns cells**: Emit gradual disclosure. Expected: the
 `RefReturnShapes` rows show `ref int` for `Value`, `GetValueRef()`, and `Slot` (which shares a combined page with
 `slot()`), `ref readonly int` for `ReadOnlyValue`, `GetReadOnlyRef()`, and `slot()`, and `ref int, ref readonly int`
