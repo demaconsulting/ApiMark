@@ -473,12 +473,16 @@ sections:
             title: >-
               ClangAstParser shall return each owned typedef declaration and alias template as a type
               alias with its underlying type, template parameters, deprecation, and doc comment, and
-              shall not return the implicit builtin typedefs clang declares.
+              shall not return the implicit builtin typedefs clang declares. A dependent template name passed
+              as a template template argument shall keep its qualifier (apply<Q::template fn, T...>) with every
+              clang version.
             justification: |
               The generator documents typedef declarations and alias templates like using aliases,
               so the parser must report them in the same form. clang declares builtin typedefs such
-              as __int128_t in every translation unit; they are not part of the library.
+              as __int128_t in every translation unit; they are not part of the library. clang 18 prints
+              Q::template fn as template fn there, which is not valid C++, so the qualifier is read from the header.
             tests:
+              - ClangAstParser_Parse_DependentTemplateNameArgument_KeepsQualifier
               - ClangAstParser_Parse_Typedef_ReturnsTypeAlias
               - ClangAstParser_Parse_AliasTemplate_ReturnsTemplateParameters
               - ClangAstParser_Parse_TypedefFixture_OmitsImplicitBuiltinTypedefs
@@ -514,7 +518,8 @@ sections:
               namespace-scope class template, and each public one of a member class template as a nested
               class, as a class marked as a specialization, named with its template arguments as written
               (or, when they cannot be read, as clang reports them with each canonical template parameter
-              named after the parameter in scope at its depth), including character literal arguments that hold
+              named after the parameter in scope at its depth and each dependent template-id named without a scope
+              qualifier, the same with every clang version), including character literal arguments that hold
               a bracket or parenthesis (LiteralBox<'>'>) and arguments holding comparisons or shifts inside
               parentheses, array bounds, or braces or without parentheses (Selector<TBox<int[2 > 1]>>,
               Selector<NumberBox<1 << 2>>), with each comment in the arguments dropped and
@@ -527,7 +532,11 @@ sections:
               specialization's arguments in canonical form (type-parameter-0-0), which readers cannot
               relate to the header, so the arguments are taken as written. A comment kept in the name could
               comment out its closing bracket, and the whitespace inside a string literal is part of its value.
+              When the arguments are written through a macro, clang 22 qualifies a dependent template-id
+              (fmt::basic_string_view<Char>) and clang 18 does not, and the name gives the page path, so the bare
+              name, the one clang 18 can report, is used.
             tests:
+              - ClangAstParser_Parse_MacroWrittenPartialSpecialization_DependentTemplateIdUnqualified
               - ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly
               - ClangAstParser_Parse_MemberClassTemplateSpecializations_ReturnedAsNestedSpecializations
               - ClangAstParser_Parse_MacroNamedMemberPartialSpecialization_NamesParametersOfEachDepth

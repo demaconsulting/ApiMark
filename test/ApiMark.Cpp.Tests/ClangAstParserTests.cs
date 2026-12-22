@@ -6025,6 +6025,150 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a partial specialization written through a macro, whose arguments cannot be read from the
+    ///     header, names a dependent template-id of its arguments without a scope qualifier, so the name is the same
+    ///     with every clang version.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: clang 22 reports the argument as <c>outer::view&lt;type-parameter-0-0&gt;</c> and clang 18
+    ///     as <c>view&lt;type-parameter-0-0&gt;</c>, so the name and page path depended on the clang version.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_MacroWrittenPartialSpecialization_DependentTemplateIdUnqualified()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace outer {
+            inline namespace v1 {
+            /// @brief A view.
+            template <typename Char> class view {};
+            namespace detail {
+            /// @brief A constant for a type.
+            template <typename T, typename Char> struct type_constant {};
+            #define OUTER_TYPE_CONSTANT(Type) template <typename Char> struct type_constant<Type, Char> {}
+            /// @brief The constant of a view.
+            OUTER_TYPE_CONSTANT(view<Char>);
+            #define OUTER_CHAR_CONSTANT(Type) template <> struct type_constant<Type, char> {}
+            /// @brief The constant of a view of char.
+            OUTER_CHAR_CONSTANT(view<char>);
+            }
+            }
+            }
+            """;
+
+        // Act
+        var result = ParseInlineHeader(header);
+
+        // Assert: the dependent template-id is unqualified; a complete type is qualified by every clang version
+        var names = result.Namespaces.SelectMany(ns => ns.Classes).Select(c => c.Name).ToList();
+        Assert.Contains("type_constant<view<Char>, Char>", names);
+        Assert.Contains("type_constant<outer::view<char>, char>", names);
+    }
+
+    /// <summary>
+    ///     Validates that the constructors of a class template and of a partial specialization are named after the
+    ///     class alone, without its template arguments.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: they were named <c>A&lt;T&gt;</c>, and with clang 18 a constructor of a partial
+    ///     specialization was named <c>box&lt;type-parameter-0-0, M, true&gt;</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_ClassTemplateConstructors_NamedWithoutTemplateArguments()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace ctors {
+            /// @brief A class template.
+            template <typename T> class A {
+            public:
+                /// @brief Creates the value.
+                A() {}
+            };
+            /// @brief A box.
+            template <class U, unsigned M, bool B> class box {};
+            /// @brief A box of a set flag.
+            template <class U, unsigned M> class box<U, M, true> : U {
+            public:
+                /// @brief Creates the box.
+                box() = default;
+            };
+            }
+            """;
+
+        // Act
+        var classes = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "ctors").Classes;
+
+        // Assert
+        Assert.Equal("A", Assert.Single(classes.Single(c => c.Name == "A").Members, m => m.IsConstructor).Name);
+        Assert.Equal("box", Assert.Single(classes.Single(c => c.Name == "box<U, M, true>").Members, m => m.IsConstructor).Name);
+    }
+
+    /// <summary>
+    ///     Validates that a dependent template name passed as a template template argument keeps its qualifier in the
+    ///     underlying type of an alias template, also one whose qualifier holds template arguments or dependent
+    ///     template components of its own (<c>Q::template nested&lt;int&gt;::template fn</c>), at any depth.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test: clang 18 prints <c>Q::template fn</c> there as <c>template fn</c>, so the alias read
+    ///     <c>apply&lt;template fn, T...&gt;</c>; the restored qualifier then stopped at an earlier <c>template</c>
+    ///     keyword and lost <c>Q::</c>.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_Parse_DependentTemplateNameArgument_KeepsQualifier()
+    {
+        // Skip when clang is not available
+        if (!IsClangAvailable())
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange
+        const string header = """
+            #pragma once
+            namespace meta {
+            /// @brief Applies a template.
+            template <template <class...> class F, class... T> struct apply {};
+            /// @brief Quotes a template.
+            template <template <class...> class F> struct quote { template <class... T> using fn = F<T...>; };
+            /// @brief Applies the template a quoted class holds.
+            template <class Q, class... T> using apply_q = apply<Q::template fn, T...>;
+            /// @brief Applies a template through its quote.
+            template <template <class...> class F, class... T> using apply_quote = apply<quote<F>::template fn, T...>;
+            /// @brief Applies a template nested in a dependent template.
+            template <class Q, class... T> using apply_nested = apply<Q::template nested<int>::template fn, T...>;
+            /// @brief Applies a template nested two dependent templates deep.
+            template <class Q, class... T> using apply_deep = apply<meta::quote<Q::template outer>::template inner<T...>::template fn, T...>;
+            }
+            """;
+
+        // Act
+        var aliases = ParseInlineHeader(header).Namespaces.Single(ns => ns.QualifiedName == "meta").TypeAliases;
+
+        // Assert
+        Assert.Equal("apply<Q::template fn, T...>", aliases.Single(a => a.Name == "apply_q").UnderlyingTypeName);
+        Assert.Equal("apply<quote<F>::template fn, T...>", aliases.Single(a => a.Name == "apply_quote").UnderlyingTypeName);
+        Assert.Equal("apply<Q::template nested<int>::template fn, T...>", aliases.Single(a => a.Name == "apply_nested").UnderlyingTypeName);
+        Assert.Equal(
+            "apply<meta::quote<Q::template outer>::template inner<T...>::template fn, T...>",
+            aliases.Single(a => a.Name == "apply_deep").UnderlyingTypeName);
+    }
+
+    /// <summary>
     ///     Validates that explicit and partial variable template specializations are returned as variables
     ///     marked as specializations, named with their template arguments as written, with their values and
     ///     docs, and that explicit and implicit instantiations are not returned.

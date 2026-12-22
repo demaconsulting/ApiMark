@@ -494,6 +494,13 @@ summary. Tested by `ClangAstParser_Parse_Typedef_ReturnsTypeAlias`.
 **Alias template parameters**: Verifies that `vec_t` is returned with underlying type `std::vector<T>`,
 template parameter `T`, and its summary. Tested by `ClangAstParser_Parse_AliasTemplate_ReturnsTemplateParameters`.
 
+**Dependent template name arguments keep their qualifier**: Verifies, on an inline header, that the alias templates
+`apply_q`, `apply_quote`, `apply_nested`, and `apply_deep` have the underlying types `apply<Q::template fn, T...>`,
+`apply<quote<F>::template fn, T...>`, `apply<Q::template nested<int>::template fn, T...>`, and
+`apply<meta::quote<Q::template outer>::template inner<T...>::template fn, T...>`. Regression test for clang 18, which
+prints `Q::template fn` there as `template fn`, and for the restored qualifier that stopped at an earlier `template`
+keyword (`nested<int>::template fn`). Tested by `ClangAstParser_Parse_DependentTemplateNameArgument_KeepsQualifier`.
+
 **Implicit builtin typedefs omitted**: Verifies that no returned alias in any namespace has a name that
 starts with `__` (such as `__int128_t`), while `callback_t` is returned. Tested by
 `ClangAstParser_Parse_TypedefFixture_OmitsImplicitBuiltinTypedefs`.
@@ -1024,6 +1031,18 @@ macro `FIXTURES_SPEC_PAIR_INNER`, so its arguments cannot be read from the heade
 own parameter `C`. Regression test for the fallback that renamed only depth-0 canonical parameters, and after the
 specialization's own parameters, which gave `pair_inner<C, type-parameter-1-0 *>`. Tested by
 `ClangAstParser_Parse_MacroNamedMemberPartialSpecialization_NamesParametersOfEachDepth`.
+
+**Macro-written partial specialization names a dependent template-id unqualified**: Verifies, on an inline header,
+that the partial specialization `type_constant` written through a macro with the argument `view<Char>` (`view` in
+an enclosing inline namespace) is named `type_constant<view<Char>, Char>`, and the explicit specialization written
+through a macro with `view<char>` is named `type_constant<outer::view<char>, char>`. Regression test for the name
+(and page path) that clang 22 qualified and clang 18 did not. Tested by
+`ClangAstParser_Parse_MacroWrittenPartialSpecialization_DependentTemplateIdUnqualified`.
+
+**Class template constructors named without template arguments**: Verifies, on an inline header, that the
+constructor of the class template `A` is named `A` and that of the partial specialization `box<U, M, true>` is named
+`box`. Regression test for the names `A<T>` and, with clang 18, `box<type-parameter-0-0, M, true>`. Tested by
+`ClangAstParser_Parse_ClassTemplateConstructors_NamedWithoutTemplateArguments`.
 
 **Variable template specializations**: Verifies that `MemberSpecializationFixtures.h` yields the primary `spec_size_v`,
 the explicit specialization `spec_size_v<int>` (value `4`, no parameters, its summary), and the partial specialization

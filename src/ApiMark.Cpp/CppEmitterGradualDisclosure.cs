@@ -363,10 +363,9 @@ internal sealed class CppEmitterGradualDisclosure
         var memberKey = WriteMemberGroupPage(ctx, baseName, memberGroups[baseName], writtenKeys);
         var ctorSummary = CppEmitter.GetSummary(ctor.Doc) ?? CppEmitter.NoDescriptionPlaceholder;
 
-        // Show simplified parameter types in the link text so readers can
-        // distinguish overloaded constructors at a glance
-        var paramTypes = CppEmitter.BuildParameterTypeList(ctor);
-        var linkText = MarkdownEscaper.Escape($"{ctx.Class.Name}({paramTypes})");
+        // Show simplified parameter types in the link text so readers can distinguish overloaded
+        // constructors at a glance; a constructor is named after its class without template arguments
+        var linkText = MarkdownEscaper.Escape(CppEmitter.BuildOverloadLabel(ctor));
 
         ctorRows.Add(new[] { $"[{linkText}]({ctx.Link(memberKey)})", ctorSummary });
     }
@@ -416,10 +415,9 @@ internal sealed class CppEmitterGradualDisclosure
         // Linkify the return type cell using the type link resolver (folder of the type page)
         var returnType = ctx.CppResolver.Linkify(CppEmitter.SimplifyTypeName(method.ReturnTypeName), ctx.PageDirectory, externalTypes, ctx.Scope)!;
 
-        // Show simplified parameter types in the link text so readers can
+        // Show simplified parameter types and qualifiers in the link text so readers can
         // distinguish overloaded methods at a glance
-        var methodParamTypes = CppEmitter.BuildParameterTypeList(method);
-        var linkText = MarkdownEscaper.Escape($"{method.Name}({methodParamTypes})");
+        var linkText = MarkdownEscaper.Escape(CppEmitter.BuildOverloadLabel(method));
         methodRows.Add(new[] { $"[{linkText}]({ctx.Link(memberKey)})", returnType, methodSummary });
     }
 
@@ -611,8 +609,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Emit an H2 section for each operator so readers can locate a specific overload quickly
         foreach (var op in operators)
         {
-            var paramTypes = CppEmitter.BuildParameterTypeList(op);
-            writer.WriteHeading(2, MarkdownEscaper.Escape($"{op.Name}({paramTypes})"));
+            writer.WriteHeading(2, MarkdownEscaper.Escape(CppEmitter.BuildOverloadLabel(op)));
             WriteFunctionContent(writer, op, new CppFunctionWriteContext(nsDisplayName, cls.Name, ctx.CppResolver, opsCurrentFolder, externalTypes, 3));
         }
 
@@ -655,8 +652,7 @@ internal sealed class CppEmitterGradualDisclosure
         // Emit an H2 section for each operator so readers can locate a specific overload quickly
         foreach (var op in operators)
         {
-            var paramTypes = CppEmitter.BuildParameterTypeList(op);
-            writer.WriteHeading(2, MarkdownEscaper.Escape($"{op.Name}({paramTypes})"));
+            writer.WriteHeading(2, MarkdownEscaper.Escape(CppEmitter.BuildOverloadLabel(op)));
             WriteFreeFunctionContent(writer, nsDisplayName, op, cppResolver, opsCurrentFolder, externalTypes, parametersHeadingLevel: 3);
         }
 
@@ -688,8 +684,7 @@ internal sealed class CppEmitterGradualDisclosure
             // Overloads share one page; each gets its own section
             foreach (var fn in overloads)
             {
-                var paramTypes = CppEmitter.BuildParameterTypeList(fn);
-                writer.WriteHeading(2, MarkdownEscaper.Escape($"{fn.Name}({paramTypes})"));
+                writer.WriteHeading(2, MarkdownEscaper.Escape(CppEmitter.BuildOverloadLabel(fn)));
                 WriteFreeFunctionContent(writer, nsDisplayName, fn, cppResolver, fnCurrentFolder, externalTypes, parametersHeadingLevel: 3);
             }
         }
@@ -1196,7 +1191,7 @@ internal sealed class CppEmitterGradualDisclosure
                     var returnType = cppResolver.Linkify(
                         CppEmitter.SimplifyTypeName(fn.ReturnTypeName), string.Empty, externalTypes, nsDecls.QualifiedName)!;
                     var linkText = overloadedNames.Contains(fn.Name)
-                        ? $"{fn.Name}({CppEmitter.BuildParameterTypeList(fn)})"
+                        ? CppEmitter.BuildOverloadLabel(fn)
                         : fn.Name;
                     return new[] { $"[{MarkdownEscaper.Escape(linkText)}]({_names.Link(nsDir, CppNames.FunctionKey(nsRegistryKey, fn.Name))})", returnType, summary };
                 });

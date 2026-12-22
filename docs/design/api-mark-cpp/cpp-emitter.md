@@ -225,8 +225,14 @@ supplies non-null values).
   written.
 - **BuildParameterTypeList** — the simplified parameter types separated by `, `, ending with `...` for a C-style
   variadic function (`const char *, int, ...`), and with `this` before an explicit object parameter
-  (`this Self &&`), so it is not read as an argument. Shared by every heading, overload link text, and compact-member
-  entry of both formats (and `WriteCombinedMemberPage` headings), so a variadic overload is distinguishable.
+  (`this Self &&`), so it is not read as an argument. Used through `BuildOverloadLabel`, so a variadic overload is
+  distinguishable.
+- **BuildOverloadLabel** — the label of a function in every heading, overload link text, and compact-member entry of
+  both formats (and `WriteCombinedMemberPage` headings): the name, `BuildParameterTypeList` in
+  parentheses, then the cv- and ref-qualifiers that lead `CppFunction.Qualifiers` (`const`, `volatile`, `&`,
+  `&&`), such as `subset() const &`. Member functions can be overloaded on those qualifiers alone, so without them
+  `get()` and `get() const`, or the four `subset()` overloads of Boost variant2, had identical headings and only
+  numbered anchors; the exception specification cannot tell overloads apart and is left to the signature.
 - **BuildFunctionDeclaration** — the template header of a function template (`BuildTemplateHeader`, with the
   requires-clause; `template <>` for an explicit specialization) on its own line, then `BuildMethodSignature` with the
   optional declared name; just the signature for a function that is not a template (an abbreviated function template,
@@ -321,8 +327,13 @@ supplies non-null values).
   so a specialization of a member class template follows its primary.
 - **BuildVariableDeclaration** writes `template <>` before an explicit variable template specialization and its own
   parameters before a partial one (`CppVariable.IsSpecialization`).
-- **SimplifyTypeName** — replaces verbose clang STL spellings with user-facing
-  equivalents such as `std::string`.
+- **SimplifyTypeName** — writes the spelled-out standard string type
+  (`basic_string<char, char_traits<char>, allocator<char>>`, with or without `std::` on its default arguments) as
+  `string`, as a whole name that is unqualified or qualified by `std::` (`::std::`, and `std::__1::` or
+  `std::__cxx11::`, whose inline namespace is dropped); a `basic_string` of another namespace
+  (`vendor::basic_string<char, ...>`) is a different type, and it and every other type are kept as declared. **Design
+  decision**: it replaced every `basic_string` by `string`, which gave the invalid `std::string<Char>` and turned
+  `basic_string_view<Char>` into `string_view<Char>`, which then linked to an unrelated `string_view` alias.
 
 #### File and page helpers
 
@@ -345,7 +356,8 @@ supplies non-null values).
 - **GetIncludePath** — derives the canonical `#include` path relative to the
   longest matching public include root.
 - **GetMemberBaseName** — returns the class name for constructors and the member
-  name for methods or fields.
+  name for methods or fields; it names the member page, while headings and link texts show a constructor by its own
+  name, the class name without template arguments (`box()` in `box<U, M, true>`).
 - **GetIncludePath** normalizes `sourceFile` via `ApiMark.Core.PathHelpers.NormalizeCase`
   and each public include root via `ApiMark.Core.PathHelpers.NormalizeCaseDirectory`
   (rather than guessing case sensitivity from the operating system) to their actual

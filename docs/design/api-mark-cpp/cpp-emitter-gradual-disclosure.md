@@ -321,11 +321,13 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
 
 Every heading and overload link text that shows a function's parameter types (constructor and method link texts, the
 operators pages, free-function overload sections, and the namespace Functions table) uses
-`CppEmitter.BuildParameterTypeList`, which ends the list with `...` for a C-style variadic function, so a variadic
-overload is distinguishable. Every signature is `CppEmitter.BuildFunctionDeclaration`, which shows default arguments
-as written, the variadic ellipsis, qualifiers, specifiers, and a function-pointer or array-reference return type with
-the name inside its declarator; the Returns section and column show `ReturnTypeName`, an abstract declarator such as
-`void (*)(int)`, which `CppTypeLinkResolver` leaves unlinked.
+`CppEmitter.BuildOverloadLabel`, which ends the parameter types with `...` for a C-style variadic function and follows
+them with the cv- and ref-qualifiers, so a variadic overload and overloads that differ only in their qualifiers
+(`subset() &`, `subset() const &`) are distinguishable. A constructor link text shows the constructor's own name, the
+class name without template arguments. Every signature is `CppEmitter.BuildFunctionDeclaration`, which shows default
+arguments as written, the variadic ellipsis, qualifiers, specifiers, and a function-pointer or array-reference return
+type with the name inside its declarator; the Returns section and column show `ReturnTypeName`, an abstract declarator
+such as `void (*)(int)`, which `CppTypeLinkResolver` leaves unlinked.
 
 ### Error Handling
 

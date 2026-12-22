@@ -2642,6 +2642,12 @@ internal sealed partial class ClangAstParser
     ///     source text cannot be read, naming canonical parameters (<c>type-parameter-D-I</c>) after the
     ///     parameters of the enclosing templates and of the specialization itself.
     /// </summary>
+    /// <remarks>
+    ///     The text is used when the specialization is written through a macro, such as fmt's
+    ///     <c>FMT_TYPE_CONSTANT(basic_string_view&lt;Char&gt;, ...)</c>. Its template-ids are spelled without the
+    ///     scope qualifier recent clang versions add (see <see cref="StripDependentTemplateQualifiers"/>), so the name
+    ///     and page path of the specialization do not depend on the clang version.
+    /// </remarks>
     /// <param name="node">The specialization JSON node.</param>
     /// <param name="templateScopes">
     ///     The template parameters in scope, outermost first: those of the enclosing class templates, then the
@@ -2657,11 +2663,87 @@ internal sealed partial class ClangAstParser
 
         var arguments = inner.EnumerateArray()
             .Where(child => GetKind(child) == "TemplateArgument")
-            .Select(GetQualType)
+            .Select(argument => StripDependentTemplateQualifiers(GetQualType(argument), argument))
             .Where(type => type.Length > 0)
             .Select(type => RenameCanonicalTemplateParameters(type, templateScopes))
             .ToList();
         return arguments.Count > 0 ? $"<{string.Join(", ", arguments)}>" : "<...>";
+    }
+
+    /// <summary>
+    ///     Removes the scope qualifier that recent clang versions write before the template name of a dependent
+    ///     template-id in a template argument, such as <c>fmt::basic_string_view&lt;type-parameter-0-0&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    ///     clang reports the argument of a partial specialization in canonical form. clang 22 names the template of a
+    ///     dependent template-id (a <c>TemplateSpecializationType</c>) with its namespaces, clang 18 by its name
+    ///     alone, and neither reports the declaration of the template, so the qualified spelling cannot be rebuilt
+    ///     for clang 18. The name alone is therefore used in both: it is also the spelling a header usually writes
+    ///     there (inside the namespace of the template), and the one the source text gives when it can be read. Only
+    ///     the template names of the <c>TemplateSpecializationType</c> nodes under the argument are changed, each
+    ///     where it is a whole name followed by <c>&lt;</c>; a complete type such as <c>fmt::basic_string_view&lt;char&gt;</c>
+    ///     (a <c>RecordType</c>), which both versions qualify, keeps its qualifier. Pure and thread-safe.
+    /// </remarks>
+    /// <param name="type">The argument type as clang spells it.</param>
+    /// <param name="argument">The <c>TemplateArgument</c> JSON node.</param>
+    /// <returns>The type with each qualified dependent template name written without its qualifier.</returns>
+    private static string StripDependentTemplateQualifiers(string type, JsonElement argument)
+    {
+        // Longer names first, so a name that ends another (ns::detail::box and detail::box) is replaced whole
+        var qualifiedNames = new HashSet<string>(StringComparer.Ordinal);
+        CollectQualifiedTemplateNames(argument, qualifiedNames);
+        var builder = new StringBuilder(type.Length);
+        foreach (var qualified in qualifiedNames.OrderByDescending(name => name.Length))
+        {
+            var simple = qualified[(qualified.LastIndexOf("::", StringComparison.Ordinal) + 2)..];
+            builder.Clear();
+            var copied = 0;
+            for (var index = type.IndexOf(qualified, StringComparison.Ordinal);
+                 index >= 0;
+                 index = type.IndexOf(qualified, index + qualified.Length, StringComparison.Ordinal))
+            {
+                // A whole name: not the end of a longer name, and followed by its argument list
+                var end = index + qualified.Length;
+                var isWholeName = (index == 0 || !(char.IsAsciiLetterOrDigit(type[index - 1]) || type[index - 1] is '_' or ':')) &&
+                                  end < type.Length && type[end] == '<';
+                if (isWholeName)
+                {
+                    builder.Append(type, copied, index - copied).Append(simple);
+                    copied = end;
+                }
+            }
+
+            type = builder.Append(type, copied, type.Length - copied).ToString();
+        }
+
+        return type;
+    }
+
+    /// <summary>
+    ///     Collects the template names written with a scope qualifier (<c>fmt::basic_string_view</c>) of the
+    ///     <c>TemplateSpecializationType</c> nodes in a JSON subtree.
+    /// </summary>
+    /// <param name="node">The JSON node to search, with its <c>inner</c> children.</param>
+    /// <param name="names">The set the qualified names are added to.</param>
+    private static void CollectQualifiedTemplateNames(JsonElement node, HashSet<string> names)
+    {
+        if (GetKind(node) == "TemplateSpecializationType" &&
+            node.TryGetProperty("templateName", out var templateName) &&
+            templateName.ValueKind == JsonValueKind.String &&
+            templateName.GetString() is { } name &&
+            name.Contains("::", StringComparison.Ordinal) &&
+            !name.Contains('<', StringComparison.Ordinal))
+        {
+            names.Add(name);
+        }
+
+        if (node.TryGetProperty(InnerProperty, out var inner) && inner.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var child in inner.EnumerateArray())
+            {
+                CollectQualifiedTemplateNames(child, names);
+            }
+        }
     }
 
     /// <summary>Matches clang's canonical spelling of a template parameter, such as <c>type-parameter-1-0</c>.</summary>
@@ -5141,7 +5223,8 @@ internal sealed partial class ClangAstParser
     ///     from the node's <c>virtual</c> and <c>pure</c> properties (as written, in clang 18 and 22 alike), and
     ///     <c>override</c> and <c>final</c> from attribute children. The explicit specifier of a constructor or
     ///     conversion is read from the header (see <see cref="ReadExplicitSpecifier"/>), and a conversion is named
-    ///     after its type as declared (see <see cref="GetConversionName"/>). The specifiers, <c>= default</c>, the
+    ///     after its type as declared (see <see cref="GetConversionName"/>), and a constructor after its class without
+    ///     template arguments (<c>A()</c>, not <c>A&lt;T&gt;()</c>). The specifiers, <c>= default</c>, the
     ///     trailing requires-clause, and a placeholder return type are read as written (see
     ///     <see cref="ApplyDeclarationAsWritten"/>).
     /// </remarks>
@@ -5176,6 +5259,14 @@ internal sealed partial class ClangAstParser
 
         var isConstructor = kind == "CXXConstructorDecl";
         var isConversion = kind == "CXXConversionDecl";
+
+        // A constructor is named after its class alone; clang names the constructor of a class template after the
+        // injected class name with its arguments (A<T>, and clang 18 box<type-parameter-0-0, M, true> in a partial
+        // specialization), which is not how it is declared
+        if (isConstructor)
+        {
+            name = TemplateFreeName(name);
+        }
 
         // The method type.qualType is "ReturnType (ArgType1, ArgType2) qualifiers", possibly with the name
         // position inside a declarator group; a constructor has no meaningful return type, so it is "void"
@@ -9306,11 +9397,14 @@ internal sealed partial class ClangAstParser
 
     /// <summary>
     ///     Returns the type of a declaration for the documentation: <see cref="GetQualType"/> with every member-pointer
-    ///     class written relative to the scopes being walked (see <see cref="NormalizeMemberPointerScopes"/>).
+    ///     class written relative to the scopes being walked (see <see cref="NormalizeMemberPointerScopes"/>), and with
+    ///     the qualifier of each dependent template name that clang 18 leaves out restored from the header (see
+    ///     <see cref="RestoreDependentTemplateQualifiers"/>).
     /// </summary>
     /// <param name="node">The declaration JSON node.</param>
     /// <returns>The type, or an empty string when the node has none.</returns>
-    private string ReadType(JsonElement node) => NormalizeMemberPointerScopes(GetQualType(node));
+    private string ReadType(JsonElement node) =>
+        RestoreDependentTemplateQualifiers(NormalizeMemberPointerScopes(GetQualType(node)), node);
 
     /// <summary>
     ///     Replaces each source location clang writes into the name of an unnamed entity, such as

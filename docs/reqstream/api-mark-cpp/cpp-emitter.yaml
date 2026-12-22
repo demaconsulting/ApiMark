@@ -220,6 +220,7 @@ sections:
               - CppEmitter_BuildMethodSignature_DeclaratorReturnTypes_NameInsideReturnDeclarator
               - CppEmitter_BuildMethodSignature_QualifiersAndSpecifiers_WrittenInGrammarPositions
               - CppEmitter_BuildMethodSignature_TrailingReturn_WrittenInTrailingForm
+              - CppEmitter_BuildMethodSignature_BasicStringTypes_WrittenAsDeclared
               - CppEmitter_BuildMethodSignature_ConversionFunction_OmitsReturnType
               - CppEmitter_BuildMethodSignature_ExplicitSpecifier_WrittenBeforeDeclarator
               - CppEmitter_BuildFunctionDeclaration_DeclaredName_UsedInsideDeclarator
@@ -237,14 +238,17 @@ sections:
             title: >-
               CppEmitter shall render the parameter-type list shown after a function name in headings and overload
               link texts with the simplified parameter types, this before an explicit object parameter, ending with
-              ... for a C-style variadic function.
+              ... for a C-style variadic function, and followed by the cv- and ref-qualifiers of the function
+              (subset() const &).
             justification: |
               Headings and link texts tell overloads apart by their parameter types; without the ellipsis a
               variadic overload reads the same as a non-variadic one, and without this an explicit object parameter
-              reads as an argument.
+              reads as an argument. Member functions can be overloaded on their cv- and ref-qualifiers alone
+              (get() and get() const), which would otherwise share one heading and differ only in numbered anchors.
             tests:
               - CppEmitter_BuildParameterTypeList_Variadic_EndsWithEllipsis
               - CppEmitter_BuildMethodSignature_ExplicitObjectParameter_WritesThis
+              - CppEmitter_WriteCombinedMemberPage_QualifierOnlyOverloads_HeadingsShowQualifiers
           - id: ApiMarkCpp-CppEmitter-WriteTemplateParametersSection
             title: >-
               CppEmitter shall write a Template Parameters table listing each named template parameter

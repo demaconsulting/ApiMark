@@ -426,7 +426,14 @@ to a member function a macro declares together with a hidden helper (for example
   after the Ith parameter of the template at depth D (`RenameCanonicalTemplateParameters` over the enclosing class
   templates' parameters, which `BuildClass` keeps in `_enclosingTemplateParams` while it walks a template's body, then
   the specialization's own), so a member partial specialization `pair_inner<A, C *>` of a class template keeps both
-  names; a depth or index out of range, or an unnamed parameter, keeps the canonical spelling. When no argument is
+  names; a depth or index out of range, or an unnamed parameter, keeps the canonical spelling. A dependent template-id
+  in an argument is written without the scope qualifier clang 22 adds (`StripDependentTemplateQualifiers`: the
+  `templateName` of each `TemplateSpecializationType` under the argument that holds `::` is replaced, as a whole name
+  followed by `<`, by its last component), because clang 18 reports the bare name and neither version reports the
+  template's declaration, so a qualified name cannot be rebuilt for clang 18; the bare name is also how the header
+  usually writes it and what the source text gives. A macro-written `FMT_TYPE_CONSTANT(basic_string_view<Char>, ...)`
+  is therefore `type_constant<basic_string_view<Char>, Char>` with every clang version, while a complete type such as
+  `fmt::basic_string_view<char>` (a `RecordType`, qualified by both versions) keeps its qualifier. When no argument is
   reported it uses `<...>`. The checks and naming are in `BuildClassSpecialization`, shared with the class-body walk, so
   a public explicit or partial specialization of a member class template is a nested class of the enclosing class.
 - **WalkNamespace** — extends the namespace qualification and recurses; a namespace with a reserved name is skipped with
@@ -719,17 +726,18 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   offsets, or a missing `=` yield `null` for the affected part.
 - **ParseMethod** — builds `CppFunction` records for constructors, methods, and conversion functions
   (`CXXConversionDecl`, which the class-member walk dispatches beside `CXXMethodDecl`; `IsConversion` is set so the
-  signature omits the return type), including `IsDeleted` and default parameters. The return type, the qualifiers,
-  and a trailing return come from `SplitFunctionType` (a constructor keeps `void` as its return type but keeps its
-  qualifiers, such as `noexcept`). `IsVirtual` is read from the `virtual` property and `IsPure` from `pure` (clang
-  18 and 22 write `virtual` only where the keyword is written, never an `isVirtual` key), and `IsOverride` and
-  `IsFinal` from `OverrideAttr` and `FinalAttr` children through `ProcessFunctionBodyChild`, which collects the
-  parameters, doc comment, deprecation, and these specifiers into a per-declaration `FunctionBodyState`.
-  For a constructor or conversion function, `ExplicitSpecifier` comes from `ReadExplicitSpecifier`, and a conversion
-  is named by `GetConversionName` (both below). The specifiers, `= default`, the trailing requires-clause, and a
-  placeholder return type are applied by `ApplyDeclarationAsWritten`.
-  Destructors and implicit members are skipped, and so are special members a macro generates
-  (`IsMacroGeneratedSpecialMember`).
+  signature omits the return type), including `IsDeleted` and default parameters. The return type, the qualifiers, and a
+  trailing return come from `SplitFunctionType` (a constructor keeps `void` as its return type but keeps its qualifiers,
+  such as `noexcept`). `IsVirtual` is read from the `virtual` property and `IsPure` from `pure` (clang 18 and 22 write
+  `virtual` only where the keyword is written, never an `isVirtual` key), and `IsOverride` and `IsFinal` from
+  `OverrideAttr` and `FinalAttr` children through `ProcessFunctionBodyChild`, which collects the parameters, doc
+  comment, deprecation, and these specifiers into a per-declaration `FunctionBodyState`. For a constructor or conversion
+  function, `ExplicitSpecifier` comes from `ReadExplicitSpecifier`, and a conversion is named by `GetConversionName`
+  (both below). A constructor is named after its class without template arguments (`TemplateFreeName`): clang names the
+  constructor of a class template after the injected class name (`A<T>`, and clang 18 `box<type-parameter-0-0, M, true>`
+  in a partial specialization), which is not how it is declared. The specifiers, `= default`, the trailing
+  requires-clause, and a placeholder return type are applied by `ApplyDeclarationAsWritten`. Destructors and implicit
+  members are skipped, and so are special members a macro generates (`IsMacroGeneratedSpecialMember`).
 - **ReadExplicitSpecifier / FindExplicitKeyword** — clang's JSON AST has no explicit-specifier field on a
   `CXXConstructorDecl` or `CXXConversionDecl` (no key and no expression child, in clang 18 and 22 alike), so the
   specifier is read from the header. A declaration's `range.begin` is its first decl-specifier (`explicit`,
@@ -1046,7 +1054,18 @@ the text is preferred and the AST value is only the fallback (header unreadable,
 
 - **GetQualType / ReadType** — `GetQualType` returns `type.qualType` without calling conventions and without source
   locations (`RemoveSourceLocations`); `ReadType`, used for every return, parameter, field, variable, alias, and
-  non-type template parameter type, also applies `NormalizeMemberPointerScopes`.
+  non-type template parameter type, also applies `NormalizeMemberPointerScopes` and
+  `RestoreDependentTemplateQualifiers`.
+- **RestoreDependentTemplateQualifiers** (in `ClangAstParser.SourceText.cs`) — clang 18 prints a dependent template name
+  used as a template template argument without its nested-name-specifier (`apply<template fn, T...>` for
+  `apply<Q::template fn, T...>`), and the JSON holds nothing more of it; clang 22 prints it whole. Each such name
+  (`UnqualifiedDependentTemplateNameRegex`: `template name` right after `<` or `,`) is paired, in order, with the next
+  `::template name` of the same name in the declaration's source text that no argument list follows
+  (`WrittenDependentTemplateNameRegex`), and takes the qualifier `ReadDependentTemplateQualifier` reads back from that
+  `::` (names with their template argument lists and the `template` keyword of a dependent template component, joined by
+  `::`, and a leading global `::`: `Q`, `quote<F>`, `::ns::Q`, `Q::template nested<int>`). A type without such a name
+  returns at once, so the header is read only where clang lost a qualifier; when the text cannot be read or holds no
+  matching name, the type is kept as clang printed it.
 - **RemoveSourceLocations** — clang names a lambda's closure type and an unnamed type after its location,
   `ns::(lambda at C:\Users\me\inc\p.hpp:18:19)`, which holds the absolute header path. At each `(`,
   `SourceLocationStartRegex` (`\G\((lambda|unnamed|anonymous)(?: [a-z]+)? at `) finds such a name and

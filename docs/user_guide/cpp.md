@@ -640,13 +640,18 @@ device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`) get a tr
 (for example a type `Aux` becomes `Aux_.md`); any other illegal character (such as `:`) becomes `_`.
 A class template specialization keeps its template arguments, without whitespace: `traits<int>` is
 `traits{int}.md`, `traits<T *>` is `traits{T_}.md`, and `pair<int, T>` is `pair{int,T}.md`; it is
-listed right after its primary template, and type links still go to the primary template.
+listed right after its primary template, and type links still go to the primary template. A specialization whose
+arguments are written through a macro is named with the arguments clang reports, a dependent template-id without its
+namespaces (`type_constant<basic_string_view<Char>, Char>`), so its name and page do not depend on the clang version.
 Links inside the pages use the same names, while link text keeps the original C++ name.
 All names are decided up front by one registry. When two declarations in one folder would share a name
 (compared without regard to case, for example a class and a function with the same name, or `Foo` and
 `foo`), the first in a fixed order keeps the plain name and the others get `-2`, `-3`, and so on. A name
 equal to the reserved `operators` or `api` pages is displaced the same way. Overloads of one function
-share one page. See `docs/design/api-mark-core/file-naming-rules.md`.
+share one page, each under a heading with its parameter types and the `const`, `volatile`, `&`, and `&&` qualifiers
+written after them (`get() const`, `subset() &&`), so overloads that differ only in those qualifiers have distinct
+headings and anchors. A constructor is shown by its own name, without the template arguments of its class
+(`box()` in `box<U, M, true>`). See `docs/design/api-mark-core/file-naming-rules.md`.
 
 ### Single File (`--format single-file`)
 
