@@ -934,8 +934,10 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <remarks>
     ///     The text is scanned back from the <c>::</c> over names, each with its template argument list (matched by its
-    ///     angle brackets), joined by <c>::</c>, and a leading global <c>::</c>; it stops at anything else, such as the
-    ///     <c>&lt;</c> or <c>,</c> before the template argument. Pure and thread-safe.
+    ///     angle brackets) and the <c>template</c> keyword of a dependent template component, joined by <c>::</c>, and a
+    ///     leading global <c>::</c>, so <c>Q::template nested&lt;T&gt;::template fn</c> keeps
+    ///     <c>Q::template nested&lt;T&gt;</c>; it stops at anything else, such as the <c>&lt;</c> or <c>,</c> before the
+    ///     template argument. Pure and thread-safe.
     /// </remarks>
     /// <param name="source">The declaration text, with whitespace runs collapsed.</param>
     /// <param name="scope">The index of the <c>::</c> right before <c>template</c>.</param>
@@ -977,8 +979,14 @@ internal sealed partial class ClangAstParser
 
             start = index + 1;
 
-            // Another component, or the global scope, before this one
+            // A dependent template component is written after the template keyword (Q::template nested<T>::)
             var before = SkipBackSpaces(source, index);
+            if (EndsWithTemplateKeyword(source, before))
+            {
+                before = SkipBackSpaces(source, before - DependentTemplateKeyword.Length);
+            }
+
+            // Another component, or the global scope, before this one
             if (before < 1 || source[before] != ':' || source[before - 1] != ':')
             {
                 break;
@@ -991,6 +999,24 @@ internal sealed partial class ClangAstParser
         // A qualifier that is only the global scope operator names nothing
         var qualifier = source[start..scope].Trim();
         return qualifier.Length == 0 || qualifier == "::" ? null : qualifier;
+    }
+
+    /// <summary>The <c>template</c> keyword that marks a dependent template name in a nested-name-specifier.</summary>
+    private const string DependentTemplateKeyword = "template";
+
+    /// <summary>
+    ///     Returns whether the text ending at a position is the whole word <c>template</c>, as written before a dependent
+    ///     template component of a nested-name-specifier (<c>Q::template nested&lt;T&gt;::</c>).
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="end">The index of the last character of the word.</param>
+    /// <returns><see langword="true"/> when the keyword ends there and no identifier character precedes it.</returns>
+    private static bool EndsWithTemplateKeyword(string text, int end)
+    {
+        var start = end - DependentTemplateKeyword.Length + 1;
+        return start >= 0 &&
+               string.CompareOrdinal(text, start, DependentTemplateKeyword, 0, DependentTemplateKeyword.Length) == 0 &&
+               (start == 0 || !(char.IsAsciiLetterOrDigit(text[start - 1]) || text[start - 1] == '_'));
     }
 
     /// <summary>Returns the index of the last character at or before a position that is not a space.</summary>

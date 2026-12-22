@@ -495,9 +495,11 @@ summary. Tested by `ClangAstParser_Parse_Typedef_ReturnsTypeAlias`.
 template parameter `T`, and its summary. Tested by `ClangAstParser_Parse_AliasTemplate_ReturnsTemplateParameters`.
 
 **Dependent template name arguments keep their qualifier**: Verifies, on an inline header, that the alias templates
-`apply_q` and `apply_quote` have the underlying types `apply<Q::template fn, T...>` and
-`apply<quote<F>::template fn, T...>`. Regression test for clang 18, which prints `Q::template fn` there as
-`template fn`. Tested by `ClangAstParser_Parse_DependentTemplateNameArgument_KeepsQualifier`.
+`apply_q`, `apply_quote`, `apply_nested`, and `apply_deep` have the underlying types `apply<Q::template fn, T...>`,
+`apply<quote<F>::template fn, T...>`, `apply<Q::template nested<int>::template fn, T...>`, and
+`apply<meta::quote<Q::template outer>::template inner<T...>::template fn, T...>`. Regression test for clang 18, which
+prints `Q::template fn` there as `template fn`, and for the restored qualifier that stopped at an earlier `template`
+keyword (`nested<int>::template fn`). Tested by `ClangAstParser_Parse_DependentTemplateNameArgument_KeepsQualifier`.
 
 **Implicit builtin typedefs omitted**: Verifies that no returned alias in any namespace has a name that
 starts with `__` (such as `__int128_t`), while `callback_t` is returned. Tested by

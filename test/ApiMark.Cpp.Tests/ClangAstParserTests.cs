@@ -6120,11 +6120,13 @@ public partial class ClangAstParserTests
 
     /// <summary>
     ///     Validates that a dependent template name passed as a template template argument keeps its qualifier in the
-    ///     underlying type of an alias template, also one whose qualifier holds template arguments.
+    ///     underlying type of an alias template, also one whose qualifier holds template arguments or dependent
+    ///     template components of its own (<c>Q::template nested&lt;int&gt;::template fn</c>), at any depth.
     /// </summary>
     /// <remarks>
     ///     Regression test: clang 18 prints <c>Q::template fn</c> there as <c>template fn</c>, so the alias read
-    ///     <c>apply&lt;template fn, T...&gt;</c>.
+    ///     <c>apply&lt;template fn, T...&gt;</c>; the restored qualifier then stopped at an earlier <c>template</c>
+    ///     keyword and lost <c>Q::</c>.
     /// </remarks>
     [Fact]
     public void ClangAstParser_Parse_DependentTemplateNameArgument_KeepsQualifier()
@@ -6147,6 +6149,10 @@ public partial class ClangAstParserTests
             template <class Q, class... T> using apply_q = apply<Q::template fn, T...>;
             /// @brief Applies a template through its quote.
             template <template <class...> class F, class... T> using apply_quote = apply<quote<F>::template fn, T...>;
+            /// @brief Applies a template nested in a dependent template.
+            template <class Q, class... T> using apply_nested = apply<Q::template nested<int>::template fn, T...>;
+            /// @brief Applies a template nested two dependent templates deep.
+            template <class Q, class... T> using apply_deep = apply<meta::quote<Q::template outer>::template inner<T...>::template fn, T...>;
             }
             """;
 
@@ -6156,6 +6162,10 @@ public partial class ClangAstParserTests
         // Assert
         Assert.Equal("apply<Q::template fn, T...>", aliases.Single(a => a.Name == "apply_q").UnderlyingTypeName);
         Assert.Equal("apply<quote<F>::template fn, T...>", aliases.Single(a => a.Name == "apply_quote").UnderlyingTypeName);
+        Assert.Equal("apply<Q::template nested<int>::template fn, T...>", aliases.Single(a => a.Name == "apply_nested").UnderlyingTypeName);
+        Assert.Equal(
+            "apply<meta::quote<Q::template outer>::template inner<T...>::template fn, T...>",
+            aliases.Single(a => a.Name == "apply_deep").UnderlyingTypeName);
     }
 
     /// <summary>

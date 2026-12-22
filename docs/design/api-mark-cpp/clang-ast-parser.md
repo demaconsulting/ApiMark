@@ -1056,15 +1056,16 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   locations (`RemoveSourceLocations`); `ReadType`, used for every return, parameter, field, variable, alias, and
   non-type template parameter type, also applies `NormalizeMemberPointerScopes` and
   `RestoreDependentTemplateQualifiers`.
-- **RestoreDependentTemplateQualifiers** (in `ClangAstParser.SourceText.cs`) — clang 18 prints a dependent template
-  name used as a template template argument without its nested-name-specifier (`apply<template fn, T...>` for
+- **RestoreDependentTemplateQualifiers** (in `ClangAstParser.SourceText.cs`) — clang 18 prints a dependent template name
+  used as a template template argument without its nested-name-specifier (`apply<template fn, T...>` for
   `apply<Q::template fn, T...>`), and the JSON holds nothing more of it; clang 22 prints it whole. Each such name
-  (`UnqualifiedDependentTemplateNameRegex`: `template name` right after `<` or `,`) is paired, in order, with the
-  next `::template name` of the same name in the declaration's source text that no argument list follows
-  (`WrittenDependentTemplateNameRegex`), and takes the qualifier `ReadDependentTemplateQualifier` reads back from
-  that `::` (names with their template argument lists, joined by `::`, and a leading global `::`: `Q`,
-  `quote<F>`, `::ns::Q`). A type without such a name returns at once, so the header is read only where clang lost a
-  qualifier; when the text cannot be read or holds no matching name, the type is kept as clang printed it.
+  (`UnqualifiedDependentTemplateNameRegex`: `template name` right after `<` or `,`) is paired, in order, with the next
+  `::template name` of the same name in the declaration's source text that no argument list follows
+  (`WrittenDependentTemplateNameRegex`), and takes the qualifier `ReadDependentTemplateQualifier` reads back from that
+  `::` (names with their template argument lists and the `template` keyword of a dependent template component, joined by
+  `::`, and a leading global `::`: `Q`, `quote<F>`, `::ns::Q`, `Q::template nested<int>`). A type without such a name
+  returns at once, so the header is read only where clang lost a qualifier; when the text cannot be read or holds no
+  matching name, the type is kept as clang printed it.
 - **RemoveSourceLocations** — clang names a lambda's closure type and an unnamed type after its location,
   `ns::(lambda at C:\Users\me\inc\p.hpp:18:19)`, which holds the absolute header path. At each `(`,
   `SourceLocationStartRegex` (`\G\((lambda|unnamed|anonymous)(?: [a-z]+)? at `) finds such a name and
