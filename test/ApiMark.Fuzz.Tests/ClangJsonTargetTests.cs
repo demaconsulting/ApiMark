@@ -53,6 +53,25 @@ public class ClangJsonTargetTests
     }
 
     /// <summary>
+    ///     Verifies that a property name holding an escaped lone surrogate, which is valid JSON that cannot be
+    ///     unescaped, is handled: the oracle's reader does not fail on it, and the documented error of the parser
+    ///     is not a defect.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect of the harness found by its first fuzz run
+    ///     (<c>fuzz/corpus/clang-json/regression-escaped-lone-surrogate-name.seed</c>).
+    /// </remarks>
+    [Fact]
+    public void ClangJsonTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally()
+    {
+        // Arrange - a root whose only property name is an escaped lone surrogate
+        var data = Encoding.UTF8.GetBytes("{\"\\ud800\":0}");
+
+        // Act and Assert - no exception escapes
+        ClangJsonTarget.Run(data);
+    }
+
+    /// <summary>
     ///     Verifies that the fixed layout of the target makes a declaration of the selected header owned and one of
     ///     another header not owned, so that both pruning paths are fuzzed on every operating system.
     /// </summary>

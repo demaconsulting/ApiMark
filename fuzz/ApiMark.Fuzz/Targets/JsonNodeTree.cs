@@ -80,7 +80,7 @@ internal sealed class JsonNodeTree
             if (token == JsonTokenType.PropertyName)
             {
                 pendingName = reader.ValueSpan.ToArray();
-                pendingIsInner = reader.ValueTextEquals(innerName);
+                pendingIsInner = NameEquals(ref reader, innerName);
                 continue;
             }
 
@@ -144,6 +144,34 @@ internal sealed class JsonNodeTree
         }
 
         return true;
+    }
+
+    /// <summary>
+    ///     Compares the property name the reader is on with a name, after unescaping, without failing on a name
+    ///     that cannot be unescaped.
+    /// </summary>
+    /// <remarks>
+    ///     A property name that holds an escaped lone surrogate is valid JSON, but
+    ///     <see cref="Utf8JsonReader.ValueTextEquals(ReadOnlySpan{byte})"/> throws
+    ///     <see cref="InvalidOperationException"/> when it unescapes it. The code under test makes the same
+    ///     comparison on every property name of the root and of its top-level nodes, the only names whose
+    ///     <see cref="JsonNodeProperty.IsInner"/> an oracle reads, so it fails on such a name there with that
+    ///     documented exception and no oracle runs. Anywhere else the flag is never read, so such a name is
+    ///     simply not the name compared with.
+    /// </remarks>
+    /// <param name="reader">The reader, on a property name.</param>
+    /// <param name="name">The name to compare with.</param>
+    /// <returns>True when the unescaped property name equals <paramref name="name"/>.</returns>
+    private static bool NameEquals(ref Utf8JsonReader reader, ReadOnlySpan<byte> name)
+    {
+        try
+        {
+            return reader.ValueTextEquals(name);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
