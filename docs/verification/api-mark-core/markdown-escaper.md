@@ -9,7 +9,10 @@ value and asserts the exact escaped text or code span, for `Escape`, `EscapeComp
 system tests in the same class check the
 guarantees the escaper gives the rest of ApiMark: escaping never changes a heading id (checked
 with `PageAnchorAllocator.Slug`), and escaped cells written through the real
-`FileMarkdownWriterFactory` into a scratch folder keep one cell per column.
+`FileMarkdownWriterFactory` into a scratch folder keep one cell per column. Property tests check the documented
+invariants over generated text: each uses a fixed seed of the seeded generator `RandomText` (in
+`ApiMark.Core.TestHelpers`), a fixed number of inputs, and fragment pools that hit the escaping rules, so a failure
+names its seed, iteration, and input and reproduces exactly.
 
 ### Test Environment
 
@@ -37,6 +40,11 @@ that it deletes.
   `EscapeCompact`.
 - A table row of escaped cells containing pipes is written with each pipe escaped once.
 - Null input throws `ArgumentNullException`.
+- Over 1,000 generated inputs each: the output of `Escape` and `EscapeCompact` is one line, every backslash in it
+  escapes ASCII punctuation, removing the escapes gives the input with its line-break runs joined, and its slug equals
+  the slug of that joined text; the square brackets `EscapeCompact` leaves unescaped are balanced and never followed
+  by `(`; `EscapeHeadingSyntax` is idempotent, inserts at most one backslash per line (before `#`, `=`, or `-`) and
+  nothing else, and returns the same instance when it inserts none.
 
 ### Test Scenarios
 
@@ -168,3 +176,22 @@ of the raw text. Tested by `ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlu
 **Pipes in table cells**: Verifies that a row holding the escaped `\a|b\` and the code span of
 `a|b`, written by the file writer, is ``| \\a\|b\\ | `a\|b` |``: one cell per column. Tested by
 `ApiMarkCore_MarkdownEscaping_TableThroughFileWriter_WritesOneCellPerColumn`.
+
+**Property: inline escaping is one line and undoes to the joined text**: Verifies, over generated code-derived text, the
+first properties above for `Escape`. Tested by `MarkdownEscaper_Escape_RandomText_IsSingleLineAndUnescapesToJoinedText`.
+
+**Property: compact escaping leaves only safe brackets**: Verifies the same for `EscapeCompact`, that its unescaped
+brackets are balanced and never directly followed by `(`, and that it equals `Escape` for text without square
+brackets. Tested by `MarkdownEscaper_EscapeCompact_RandomText_LeavesOnlyBalancedNonLinkBrackets`.
+
+**Property: escaping keeps the slug**: Verifies that the slugs of the outputs of `Escape` and `EscapeCompact` equal the
+slug of the joined text. Tested by `MarkdownEscaper_Escape_RandomText_KeepsSlugOfJoinedText`.
+
+**Property: heading escaping is idempotent**: Verifies over generated prose (heading-like lines, underlines, thematic
+breaks, fences, list items, block quotes, indented code, and mixed line endings) that a second pass changes nothing.
+Tested by `MarkdownEscaper_EscapeHeadingSyntax_RandomProse_IsIdempotent`.
+
+**Property: heading escaping only inserts backslashes before heading markers**: Verifies over the same prose that the
+output is the input with at most one backslash inserted per line, each directly before `#`, `=`, or `-`, and that an
+unchanged result is the same instance. Tested by
+`MarkdownEscaper_EscapeHeadingSyntax_RandomProse_OnlyInsertsBackslashBeforeHeadingMarkers`.

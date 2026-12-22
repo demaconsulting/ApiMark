@@ -1,4 +1,5 @@
 using ApiMark.Core;
+using ApiMark.Core.TestHelpers;
 using Xunit;
 
 namespace ApiMark.Core.Tests;
@@ -291,5 +292,213 @@ public sealed class PageAnchorAllocatorTests
         Assert.Throws<ArgumentNullException>(() => PageAnchorAllocator.Slug(null!));
         Assert.Throws<ArgumentNullException>(() => allocator.AddHeading(null!));
         Assert.Throws<ArgumentNullException>(() => allocator.AddAnchor(null!));
+    }
+
+    // =========================================================================
+    // Property tests: invariants checked over many generated inputs
+    // =========================================================================
+
+    /// <summary>The number of generated inputs each property test checks.</summary>
+    private const int PropertyIterations = 1000;
+
+    /// <summary>The number of generated pages the numbering property tests check.</summary>
+    private const int PageIterations = 300;
+
+    /// <summary>
+    ///     The fragments of generated heading text: case pairs, spaces and tabs, hyphens and underscores,
+    ///     characters with unusual lower-case mappings or categories, and punctuation that slugs remove.
+    /// </summary>
+    private static readonly string[] HeadingFragments =
+    [
+        "Get", "get", "A B", "a  b", " ", "\t", "-", "_", "--", "\u0130", "\u03A3", "\u03C2", "\u24B6", "\U0001F130",
+        "\U0001F600", "1", "\u216B", "\u00B9", "e\u0301", "\u200B", "\u00A0", "&", "#", "\\", ".", "(", ")", "<T>",
+        "operator()", "\u65E5\u672C", "\u01C5", "ABC", "-1", "-2",
+    ];
+
+    /// <summary>A small pool of heading and anchor texts whose slugs collide, so that the numbering is exercised.</summary>
+    private static readonly string[] CollidingTexts =
+    [
+        "Get", "get", "GET", "Get 1", "get-1", "Get-1", "Get-2", "", " ", "#", "a", "a-1", "a-2", "A", "-1", "-", "a b",
+    ];
+
+    /// <summary>
+    ///     Validates, over generated text, that a slug keeps only hyphens and the characters github-slugger keeps
+    ///     (letters, marks, decimal digits, letter numbers, connector punctuation, and the Alphabetic symbols),
+    ///     that it is idempotent, and that it ignores surrounding spaces and tabs.
+    /// </summary>
+    [Fact]
+    public void PageAnchorAllocator_Slug_RandomText_KeepsOnlyIdCharactersAndIsIdempotent()
+    {
+        // Arrange
+        var random = new RandomText(181_006);
+
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            var text = random.NextString(HeadingFragments, 12);
+            var padded = random.Pick(Padding) + text + random.Pick(Padding);
+
+            // Act
+            var slug = PageAnchorAllocator.Slug(text);
+
+            // Assert
+            var input = random.Describe(iteration, text);
+            foreach (var rune in slug.EnumerateRunes())
+            {
+                Assert.True(IsDocumentedIdRune(rune), $"Character U+{rune.Value:X4} kept in the slug for {input}");
+                Assert.False(rune.IsAscii && char.IsAsciiLetterUpper((char)rune.Value), $"Upper case in the slug for {input}");
+            }
+
+            Assert.True(PageAnchorAllocator.Slug(slug) == slug, $"The slug is not idempotent for {input}");
+            Assert.True(PageAnchorAllocator.Slug(padded) == slug, $"Padding changed the slug for {input}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated pages, that every heading id and every non-empty anchor id is unique; that
+    ///     each id is the slug of its text or the slug followed by <c>-</c> and a positive number; that an anchor
+    ///     id is empty exactly when its slug is; and that the same sequence on a new page gives the same ids.
+    /// </summary>
+    [Fact]
+    public void PageAnchorAllocator_AddHeadingThenAnchor_RandomSequence_IdsAreUniqueNumberedAndDeterministic()
+    {
+        // Arrange
+        var random = new RandomText(181_007);
+
+        for (var iteration = 0; iteration < PageIterations; iteration++)
+        {
+            var headings = Enumerable.Range(0, random.Next(0, 13)).Select(_ => NextPageText(random)).ToList();
+            var anchors = Enumerable.Range(0, random.Next(0, 9)).Select(_ => NextPageText(random)).ToList();
+
+            // Act: allocate the page twice
+            var ids = AllocatePage(headings, anchors);
+            var again = AllocatePage(headings, anchors);
+
+            // Assert
+            var input = random.Describe(iteration, string.Join(" | ", headings) + " || " + string.Join(" | ", anchors));
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+            var texts = headings.Concat(anchors).ToList();
+            for (var index = 0; index < ids.Count; index++)
+            {
+                var id = ids[index];
+                var slug = PageAnchorAllocator.Slug(texts[index]);
+                var isAnchor = index >= headings.Count;
+                Assert.True(IsSlugOrNumberedSlug(id, slug), $"Id '{id}' is not built from slug '{slug}' for {input}");
+                if (isAnchor && id.Length == 0)
+                {
+                    Assert.True(slug.Length == 0, $"An empty anchor id for a non-empty slug for {input}");
+                    continue;
+                }
+
+                Assert.True(!isAnchor || slug.Length > 0, $"A non-empty anchor id for an empty slug for {input}");
+                Assert.True(taken.Add(id), $"Id '{id}' is given twice for {input}");
+            }
+
+            Assert.True(ids.SequenceEqual(again), $"A new page gave different ids for {input}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated pages, that adding a heading after any anchor, including an anchor whose id
+    ///     is empty, throws <see cref="InvalidOperationException"/>.
+    /// </summary>
+    [Fact]
+    public void PageAnchorAllocator_AddHeading_AfterRandomAnchor_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var random = new RandomText(181_008);
+
+        for (var iteration = 0; iteration < PageIterations; iteration++)
+        {
+            var allocator = new PageAnchorAllocator();
+            for (var heading = random.Next(0, 4); heading > 0; heading--)
+            {
+                allocator.AddHeading(NextPageText(random));
+            }
+
+            allocator.AddAnchor(NextPageText(random));
+
+            // Act / Assert
+            var text = NextPageText(random);
+            Assert.Throws<InvalidOperationException>(() => allocator.AddHeading(text));
+        }
+    }
+
+    /// <summary>The padding the slug ignores: spaces and tabs around the heading content.</summary>
+    private static readonly string[] Padding = ["", " ", "\t", "  \t ", "\t\t"];
+
+    /// <summary>
+    ///     Builds the text of a generated heading or anchor: usually one that collides with others, sometimes a
+    ///     random one.
+    /// </summary>
+    /// <param name="random">The generator.</param>
+    /// <returns>The text.</returns>
+    private static string NextPageText(RandomText random) =>
+        random.Chance(75) ? random.Pick(CollidingTexts) : random.NextString(HeadingFragments, 4);
+
+    /// <summary>
+    ///     Allocates the ids of one page: every heading first, then every anchor, as the usage rule requires.
+    /// </summary>
+    /// <param name="headings">The heading texts, in page order.</param>
+    /// <param name="anchors">The anchor texts, in page order.</param>
+    /// <returns>The heading ids followed by the anchor ids.</returns>
+    private static List<string> AllocatePage(List<string> headings, List<string> anchors)
+    {
+        var allocator = new PageAnchorAllocator();
+        var ids = headings.Select(allocator.AddHeading).ToList();
+        ids.AddRange(anchors.Select(allocator.AddAnchor));
+        return ids;
+    }
+
+    /// <summary>
+    ///     Determines whether an id is a slug, or the slug followed by <c>-</c> and a positive decimal number.
+    /// </summary>
+    /// <param name="id">The id.</param>
+    /// <param name="slug">The slug of the text the id was given for.</param>
+    /// <returns>True when the id is built from the slug as the numbering rule states.</returns>
+    private static bool IsSlugOrNumberedSlug(string id, string slug)
+    {
+        if (id == slug)
+        {
+            return true;
+        }
+
+        if (!id.StartsWith(slug + "-", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var number = id[(slug.Length + 1)..];
+        return number.Length > 0 && number[0] != '0' && number.All(char.IsAsciiDigit);
+    }
+
+    /// <summary>
+    ///     The documented set of characters a slug keeps, written independently of the allocator: the hyphen,
+    ///     letters, marks, decimal digits, letter numbers, connector punctuation, and the circled, squared,
+    ///     negative circled, and negative squared Latin letters.
+    /// </summary>
+    /// <param name="rune">A character of a slug.</param>
+    /// <returns>True when the character may appear in a slug.</returns>
+    private static bool IsDocumentedIdRune(System.Text.Rune rune)
+    {
+        if (rune.Value == '-')
+        {
+            return true;
+        }
+
+        var category = System.Text.Rune.GetUnicodeCategory(rune);
+        var kept = category is System.Globalization.UnicodeCategory.UppercaseLetter
+            or System.Globalization.UnicodeCategory.LowercaseLetter
+            // textlint:disable-next-line
+            or System.Globalization.UnicodeCategory.TitlecaseLetter
+            or System.Globalization.UnicodeCategory.ModifierLetter
+            or System.Globalization.UnicodeCategory.OtherLetter
+            or System.Globalization.UnicodeCategory.NonSpacingMark
+            or System.Globalization.UnicodeCategory.SpacingCombiningMark
+            or System.Globalization.UnicodeCategory.EnclosingMark
+            or System.Globalization.UnicodeCategory.DecimalDigitNumber
+            or System.Globalization.UnicodeCategory.LetterNumber
+            or System.Globalization.UnicodeCategory.ConnectorPunctuation;
+        return kept || rune.Value is (>= 0x24B6 and <= 0x24E9) or (>= 0x1F130 and <= 0x1F149)
+            or (>= 0x1F150 and <= 0x1F169) or (>= 0x1F170 and <= 0x1F189);
     }
 }

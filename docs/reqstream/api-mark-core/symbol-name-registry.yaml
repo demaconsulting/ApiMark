@@ -22,6 +22,8 @@ sections:
               - FileNameRules_Escape_DotAtTruncationBoundary_ReplacesTrailingDot
               - FileNameRules_Escape_LongestReservedName_StaysWithinMaxLength
               - FileNameRules_Escape_NullName_ThrowsArgumentNullException
+              - FileNameRules_Escape_RandomName_ReturnsLegalBoundedSegment
+              - FileNameRules_Escape_RandomName_TransformedFlagMatchesChange
           - id: ApiMarkCore-SymbolNameRegistry-ResolveBeforeUse
             title: SymbolNameRegistry shall accept registrations only before Resolve and provide names only after Resolve.
             justification: |
@@ -68,6 +70,7 @@ sections:
             tests:
               - FileNameRules_IsLegalSegment_IllegalName_ReturnsFalse
               - FileNameRules_IsLegalSegment_LegalName_ReturnsTrue
+              - FileNameRules_Escape_RandomLegalName_IsUnchanged
           - id: ApiMarkCore-SymbolNameRegistry-RelativeLinks
             title: LinkPath shall build forward-slash relative links between pages and encode link-hostile characters in the destination.
             justification: |
@@ -75,3 +78,5 @@ sections:
             tests:
               - LinkPath_Relative_Pages_ReturnsForwardSlashRelativePath
               - LinkPath_Escape_LinkHostileCharacters_AreEncoded
+              - LinkPath_Escape_RandomPath_RoundTripsWithoutLinkHostileCharacters
+              - LinkPath_Relative_RandomPages_ResolvesToTarget
