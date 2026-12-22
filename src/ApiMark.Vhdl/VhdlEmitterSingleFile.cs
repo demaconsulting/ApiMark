@@ -52,22 +52,12 @@ internal sealed class VhdlEmitterSingleFile
             .ToList();
 
         // With compact members every heading below the entity/package level (depth+2) is written
-        // as an anchored bold entry instead. The compact level is validated before opening so an
-        // invalid level never creates or leaks the api.md writer.
-        if (config.CompactMembers)
-        {
-            CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(depth + 2);
-        }
-
-        var fileWriter = factory.CreateMarkdown("", "api");
-        using var writer = config.CompactMembers
-            ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)
-            : fileWriter;
-
-        // Emit a markdownlint disable directive for MD024 (duplicate headings) because
-        // API documentation legitimately repeats section names such as "Generics", "Ports",
-        // and "Architectures" under each entity, and subprogram names across packages.
-        writer.WriteParagraph("<!-- markdownlint-disable MD024 -->");
+        // as an anchored bold entry instead. The page is opened like every language's single page,
+        // starting with the duplicate-heading lint directive (API documentation legitimately
+        // repeats section names such as "Generics", "Ports", and "Architectures" under each entity,
+        // and subprogram names across packages); the compact level is validated before opening so
+        // an invalid level never creates the page.
+        using var writer = SingleFilePage.Open(factory, config, depth + 2);
 
         if (!config.OmitTitle)
         {

@@ -1,3 +1,4 @@
+using System.Text;
 using DemaConsulting.FileScope;
 
 namespace ApiMark.Core;
@@ -17,9 +18,25 @@ namespace ApiMark.Core;
 ///     write (FileScope removes its temporary file) and leaves the page as it was. Once completed or
 ///     disposed, any subsequent write call will throw <see cref="ObjectDisposedException"/>. Not
 ///     thread-safe.
+///     <para>
+///         Every page has the same text form on every operating system, so the output of a run does
+///         not depend on where it ran and a page never mixes line endings: every line ends with
+///         <c>\n</c> (a <c>\r\n</c> or lone <c>\r</c> in any text a generator passes, such as
+///         documentation text read from a Windows source file, becomes <c>\n</c>), blocks are
+///         separated by exactly one blank line, and a page with content ends with exactly one
+///         <c>\n</c>, never with a blank line. The line ending after a block is therefore written
+///         only before the next block or by <see cref="Complete"/>. An empty table cell is written
+///         as <c>| |</c>, the compact form of every other cell.
+///     </para>
 /// </remarks>
 internal sealed class FileMarkdownWriter : IMarkdownWriter
 {
+    /// <summary>
+    ///     The line ending of every line of a page, on every operating system, so that a page is the
+    ///     same bytes wherever it is generated and never mixes line endings.
+    /// </summary>
+    private const char LineEnding = '\n';
+
     /// <summary>The underlying stream writer this instance writes Markdown to.</summary>
     private readonly StreamWriter _writer;
 
@@ -34,6 +51,13 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
 
     /// <summary>Whether this instance has been completed or disposed.</summary>
     private bool _disposed;
+
+    /// <summary>
+    ///     Whether any block has been passed to <see cref="_writer"/>; the next block is then preceded
+    ///     by the line ending of the last one and a blank line, and <see cref="Complete"/> ends the page
+    ///     with one line ending.
+    /// </summary>
+    private bool _hasText;
 
     /// <summary>
     ///     Initializes a new instance wrapping the supplied <paramref name="writer"/>.
@@ -97,11 +121,10 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
             throw new ArgumentException("Heading text must not be empty.", nameof(text));
         }
 
-        // Emit the ATX heading prefix followed by the text and a blank line to
-        // separate the heading from the next block element
+        // Emit the ATX heading prefix followed by the text, as a block of its own separated from
+        // the next block by a blank line
         var prefix = new string('#', level);
-        _writer.WriteLine($"{prefix} {text}");
-        _writer.WriteLine();
+        WriteBlock($"{prefix} {NormalizeLineEndings(text)}");
     }
 
     /// <summary>
@@ -123,13 +146,10 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(code);
 
-        // Emit a standard fenced code block with the language hint followed by a
-        // blank line so that Markdown renderers correctly separate this block from
-        // the next element
-        _writer.WriteLine($"```{language}");
-        _writer.WriteLine(code);
-        _writer.WriteLine("```");
-        _writer.WriteLine();
+        // Emit a standard fenced code block with the language hint, as a block of its own so that
+        // Markdown renderers correctly separate it from the next element; the lines of the code
+        // are kept as they are, with their line endings normalized
+        WriteBlock($"```{NormalizeLineEndings(language)}{LineEnding}{NormalizeLineEndings(code)}{LineEnding}```");
     }
 
     /// <summary>
@@ -146,9 +166,8 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
         // Guard against null parameter
         ArgumentNullException.ThrowIfNull(text);
 
-        // Emit the text followed by a blank line to close the Markdown paragraph
-        _writer.WriteLine(text);
-        _writer.WriteLine();
+        // Emit the text as a block of its own; the blank line after it closes the Markdown paragraph
+        WriteBlock(NormalizeLineEndings(text));
     }
 
     /// <summary>
@@ -221,22 +240,25 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
         }
 
         // Emit the header row with pipe delimiters; escape any literal pipe characters
-        // in cell values so they do not break the table structure in Markdown renderers
-        _writer.WriteLine("| " + string.Join(" | ", headers.Select(h => h.Replace("|", @"\|", StringComparison.Ordinal))) + " |");
+        // in cell values so they do not break the table structure in Markdown renderers, and
+        // write empty cells in the compact form of the other cells
+        var table = new StringBuilder();
+        AppendTableRow(table, headers);
 
         // Emit the mandatory separator row that signals this is a table, not a
         // paragraph; one dash cell per column is sufficient for valid GFM syntax.
         // Separator cells are fixed strings and never require pipe escaping.
-        _writer.WriteLine("| " + string.Join(" | ", headers.Select(_ => "---")) + " |");
+        table.Append(LineEnding).Append("| ").AppendJoin(" | ", headers.Select(_ => "---")).Append(" |");
 
         // Emit each data row, escaping pipe characters in every cell value
         foreach (var row in rowList)
         {
-            _writer.WriteLine("| " + string.Join(" | ", row.Select(cell => cell.Replace("|", @"\|", StringComparison.Ordinal))) + " |");
+            table.Append(LineEnding);
+            AppendTableRow(table, row);
         }
 
-        // Close the table block with a trailing blank line
-        _writer.WriteLine();
+        // Write the table as one block, separated from the next block by a blank line
+        WriteBlock(table.ToString());
     }
 
     /// <summary>
@@ -290,9 +312,8 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
             throw new ArgumentException("Link text must not be empty.", nameof(text));
         }
 
-        // Emit a standard inline Markdown link followed by a blank line
-        _writer.WriteLine($"[{text}]({relativePath})");
-        _writer.WriteLine();
+        // Emit a standard inline Markdown link as a block of its own
+        WriteBlock($"[{NormalizeLineEndings(text)}]({NormalizeLineEndings(relativePath)})");
     }
 
     /// <summary>
@@ -301,7 +322,8 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
     /// </summary>
     /// <remarks>
     ///     The commit replaces the page in one step, so the page holds either its earlier content or all
-    ///     of the new content, never a part. A symbolic link, junction, or hard link at the page path is
+    ///     of the new content, never a part. A page with content ends with exactly one <c>\n</c>; a page
+    ///     with none is empty. A symbolic link, junction, or hard link at the page path is
     ///     replaced as a name by the commit, never written through, and the folder or file it led to is
     ///     left as it was. The content is not flushed to storage (the scope's durability is
     ///     <see cref="Durability.Relaxed"/>). Once the page is published, the factory is told so it
@@ -330,6 +352,13 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
         using (_scope)
         using (_stream)
         {
+            // End the last block with its line ending and nothing after it, so a page with content
+            // ends with exactly one line ending and never with a blank line
+            if (_hasText)
+            {
+                _writer.Write(LineEnding);
+            }
+
             // Write the buffered text into the atomic write and publish it as the page. The text
             // writer is released only after a successful flush: after a failed one, its own final
             // flush would replace the failure with a second error, and it holds no handle of its own
@@ -343,6 +372,88 @@ internal sealed class FileMarkdownWriter : IMarkdownWriter
         // Only a published page is reported, so the page list names the pages that are on disk
         _onPublished();
     }
+
+    /// <summary>
+    ///     Writes one block of the page, separated from the block before it by one blank line.
+    /// </summary>
+    /// <param name="block">
+    ///     The text of the block, with <c>\n</c> line endings only (see
+    ///     <see cref="NormalizeLineEndings"/>).
+    /// </param>
+    /// <remarks>
+    ///     Line endings at the start and end of the block are dropped, so every block is separated from
+    ///     the next by exactly one blank line however its text starts or ends (blank lines between
+    ///     blocks do not change how Markdown renders), and a block with no other text writes nothing.
+    ///     The line ending after the block is written only before the next block or by
+    ///     <see cref="Complete"/>, so the page ends with exactly one line ending and never with a
+    ///     blank line. Line endings inside the block, for example the lines of a code block, are kept.
+    /// </remarks>
+    private void WriteBlock(string block)
+    {
+        // Drop the surrounding line endings; a block of nothing else adds nothing to the page
+        var text = block.AsSpan().Trim(LineEnding);
+        if (text.IsEmpty)
+        {
+            return;
+        }
+
+        // End the previous block and leave one blank line before this one
+        if (_hasText)
+        {
+            _writer.Write(LineEnding);
+            _writer.Write(LineEnding);
+        }
+
+        _writer.Write(text);
+        _hasText = true;
+    }
+
+    /// <summary>
+    ///     Appends one table row to <paramref name="table"/>: every cell between <c>|</c> delimiters,
+    ///     with its line endings normalized and its pipe characters escaped.
+    /// </summary>
+    /// <param name="table">The table text being built.</param>
+    /// <param name="cells">The cells of the row; none is null.</param>
+    /// <remarks>
+    ///     A cell with text is written with one space on each side (<c>| text |</c>). An empty cell, or
+    ///     one of only white space, is written as a single space (<c>| |</c>), so empty cells use the
+    ///     same compact table style as the others instead of the two spaces of an empty text with
+    ///     its padding.
+    /// </remarks>
+    private static void AppendTableRow(StringBuilder table, string[] cells)
+    {
+        table.Append('|');
+        foreach (var cell in cells)
+        {
+            var text = NormalizeLineEndings(cell).Replace("|", @"\|", StringComparison.Ordinal);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                table.Append(" |");
+            }
+            else
+            {
+                table.Append(' ').Append(text).Append(" |");
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Converts every <c>\r\n</c> and every lone <c>\r</c> in <paramref name="text"/> to
+    ///     <c>\n</c>.
+    /// </summary>
+    /// <param name="text">The text a generator passed; not null.</param>
+    /// <returns>The text with <c>\n</c> line endings only; the same instance when it has no <c>\r</c>.</returns>
+    /// <remarks>
+    ///     These are the line endings of CommonMark. Text read from source files (documentation
+    ///     comments, signatures, default values) keeps the line endings of the file, and a Windows
+    ///     file has <c>\r\n</c>, so without this a page could mix line endings. Other characters that
+    ///     .NET treats as line breaks (such as form feed or U+2028) are not line endings in Markdown
+    ///     and are kept. Pure and thread-safe.
+    /// </remarks>
+    private static string NormalizeLineEndings(string text) =>
+        text.Contains('\r', StringComparison.Ordinal)
+            ? text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', LineEnding)
+            : text;
 
     /// <summary>
     ///     Releases the writer; when <see cref="Complete"/> was not called, discards everything written

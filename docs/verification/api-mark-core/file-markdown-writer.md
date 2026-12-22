@@ -21,6 +21,11 @@ and clean up in `IDisposable.Dispose` to prevent test pollution.
 - All `FileMarkdownWriterTests` and relevant `IMarkdownWriterTests` test cases pass with
   zero failures.
 - `WriteHeading` at level 1 produces `# {text}` and at level 3 produces `### {text}`.
+- Every line of a page ends with `\n` on every operating system; a `\r\n` or lone `\r` in a
+  heading, paragraph, code block, table cell, or link becomes `\n`.
+- Blocks are separated by exactly one blank line; a page with content ends with exactly one
+  `\n` (after a paragraph or a closing code fence alike); a page without content is empty.
+- An empty or white-space table cell, in the header or a data row, is written as `| |`.
 - `WriteHeading` throws `ArgumentOutOfRangeException` for level 0 and level 7.
 - All write methods throw `ObjectDisposedException` when called after `Dispose` or `Complete`.
 - `WriteSignature` produces a fenced code block with the supplied language tag and code;
@@ -77,6 +82,31 @@ table structure breakage. Tested by `FileMarkdownWriter_WriteTable_CellWithPipe_
 **WriteCodeBlock produces fenced code block**: Verifies that `WriteCodeBlock` produces
 the same fenced-block output as `WriteSignature`. Tested by
 `FileMarkdownWriter_WriteCodeBlock_ValidArgs_WritesCodeFence`.
+
+**Mixed line endings become LF**: Writes a heading, a paragraph with `\r\n` and a lone `\r`, a
+signature with `\r\n` (as in a `[Flags]` line), a table cell with `\r\n`, a code block with an
+empty `\r\n` line and a trailing `\r`, and a link, and compares the exact page text, which has
+`\n` line endings only, the lines inside the fences kept, and one final `\n`. The expectation is
+written with `\n` literals, so it does not depend on the operating system of the test run. Tested
+by `FileMarkdownWriter_Complete_TextWithCrLfAndCr_WritesLfLineEndingsOnly`.
+
+**Page ends with one line ending**: Verifies that a page ending with a paragraph is
+`# Title\n\nText.\n` and a page ending with a code fence is ` ```cpp\nvoid f();\n```\n `, with no
+trailing blank line. Tested by `FileMarkdownWriter_Complete_LastBlockParagraph_EndsWithOneLineEnding`
+and `FileMarkdownWriter_Complete_LastBlockCodeFence_EndsWithOneLineEnding`.
+
+**Surrounding line endings of a block**: Verifies that paragraphs ending with `\r`, `\r\n`, and
+`\n\n`, and one starting with `\n`, are separated by exactly one blank line and the page ends with
+one `\n`. Tested by
+`FileMarkdownWriter_WriteParagraph_TextWithSurroundingLineEndings_SeparatesBlocksByOneBlankLine`.
+
+**Page without content is empty**: Verifies that a page with no writes, and a page with only empty
+paragraphs and line endings, have no bytes, and that an empty paragraph between two paragraphs adds
+no blank line. Tested by `FileMarkdownWriter_Complete_NoText_WritesEmptyPage`.
+
+**Empty table cells are compact**: Verifies that an empty header cell, an empty data cell, and a
+cell of a space and a tab are each written as `| |`, while a cell with text keeps one space on each
+side. Tested by `FileMarkdownWriter_WriteTable_EmptyCells_WritesSingleSpace`.
 
 **WriteLink writes inline Markdown link**: Verifies that `WriteLink("Back to Index", "../api.md")`
 produces `[Back to Index](../api.md)` in the file. Tested by

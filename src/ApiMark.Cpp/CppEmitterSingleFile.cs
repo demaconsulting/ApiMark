@@ -83,18 +83,11 @@ internal sealed class CppEmitterSingleFile
     {
         var depth = config.OmitTitle ? config.HeadingDepth - 1 : config.HeadingDepth;
 
-        // All output goes into the single api.md file; with compact members every heading below
-        // the type level (depth+2) is written as an anchored bold entry instead. The compact level
-        // is validated before opening so an invalid level never creates or leaks the api.md writer.
-        if (config.CompactMembers)
-        {
-            CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel(depth + 2);
-        }
-
-        var fileWriter = factory.CreateMarkdown("", "api");
-        using var writer = config.CompactMembers
-            ? new CompactHeadingMarkdownWriter(fileWriter, depth + 2)
-            : fileWriter;
+        // All output goes into the single api.md page, opened like every language's single page:
+        // it starts with the duplicate-heading lint directive, and with compact members every
+        // heading below the type level (depth+2) is written as an anchored bold entry instead. The
+        // compact level is validated before opening so an invalid level never creates the page.
+        using var writer = SingleFilePage.Open(factory, config, depth + 2);
         if (!config.OmitTitle)
         {
             writer.WriteHeading(depth, config.Title ?? $"{_emitter.Options.LibraryName} API Reference");

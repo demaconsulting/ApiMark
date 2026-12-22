@@ -187,6 +187,7 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-GenericTypeText
           - ApiMarkDotNet-DotNetEmitterSingleFile-OverloadSections
           - ApiMarkDotNet-DotNetEmitterSingleFile-CompletePage
+          - ApiMarkDotNet-DotNetEmitterSingleFile-StartWithDuplicateHeadingsDirective
           - ApiMarkDotNet-DotNetEmitterSingleFile-IndexerParameterTable
           - ApiMarkDotNet-DotNetEmitterSingleFile-EscapeMarkdownInNames
           - ApiMarkDotNet-DotNetEmitterSingleFile-DocumentExtensionBlocks

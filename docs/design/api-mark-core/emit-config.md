@@ -15,7 +15,10 @@ the heading settings (depth, title text, whether the title is omitted, and wheth
 are written compactly). EmitConfig is constructed by the CLI or
 build-tool caller and passed to `IApiEmitter.Emit` so that the output format
 and heading depth can be chosen at emit time without coupling them to
-language-specific generator options.
+language-specific generator options. SingleFilePage, a static helper of this unit, opens
+the one page of single-file output for every language the same way, from the same
+configuration: the first block, the compact-members wrapper, and the check of the compact
+level.
 
 ### Data Model
 
@@ -67,11 +70,38 @@ strategies.
 - `GradualDisclosure` (value 0) — multi-file tree format.
 - `SingleFile` (value 1) — single-file format.
 
+**SingleFilePage**: `public static class` without state, with two constants:
+
+- `PageName` (`"api"`) — the file name, without extension, of the single page.
+- `DuplicateHeadingsDirective` (`<!-- markdownlint-disable MD024 -->`) — the first block of
+  every single-file page. **Design decision**: a single page that holds a whole API repeats
+  heading texts by design (the Parameters, Ports, or Generics section of every item, and
+  members of the same name in different types), which markdownlint (MD024) and LintMark
+  (`heading-duplicate`, which honors the markdownlint directive) report as duplicate headings.
+  The directive is an HTML comment, so it does not render; it is written once, here, for all
+  three languages, so single-file output follows one rule. Gradual-disclosure pages hold one item
+  each and do not get it.
+
 ### Key Methods
 
-N/A - EmitConfig is a data object; it has no significant methods. `EmitConfig`
+`EmitConfig` is a data object; it has no significant methods. `EmitConfig`
 uses reference equality (standard `sealed class` behavior); `init` properties
 do not affect equality semantics.
+
+**SingleFilePage.Open(IMarkdownWriterFactory factory, EmitConfig config, int maxHeadingLevel)**:
+Opens the single page and returns its writer.
+
+- *Parameters*: `factory` — creates the page; `config` — only `CompactMembers` is read;
+  `maxHeadingLevel` — the deepest level kept as a heading with compact members (the type,
+  entity, or package level, `depth + 2` in every single-file emitter).
+- *Algorithm*: rejects a null `factory` or `config`; when `CompactMembers` is set, checks
+  `maxHeadingLevel` with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before
+  anything is created; creates `api.md` at the output root with
+  `factory.CreateMarkdown("", PageName)`; wraps it in
+  `CompactHeadingMarkdownWriter(writer, maxHeadingLevel)` when `CompactMembers` is set; writes
+  `DuplicateHeadingsDirective` with `WriteParagraph`; returns the writer.
+- *Postconditions*: the returned writer has the directive as its first block. The caller writes
+  the rest of the page, completes it, and disposes it.
 
 ### Error Handling
 
@@ -83,11 +113,20 @@ to a value less than 1 throws `ArgumentOutOfRangeException` (via
 Setting `Title` to an empty or white-space string throws `ArgumentException`; `null` is
 accepted and means the default text. `OmitTitle` and `CompactMembers` accept either value.
 
+`SingleFilePage.Open` throws `ArgumentNullException` for a null `factory` or `config`, and,
+with compact members, `ArgumentOutOfRangeException` for a level outside 0–6 before the page is
+created, so no writer is opened or left behind. Exceptions of `CreateMarkdown` propagate
+unchanged. When writing the directive throws, the writer is disposed (so nothing is published)
+and the exception propagates.
+
 ### Dependencies
 
-N/A - EmitConfig and OutputFormat are self-contained value types defined in
-ApiMarkCore; they have no dependencies on other units, OTS items, or shared
-packages.
+EmitConfig and OutputFormat are self-contained value types; they have no dependencies on
+other units, OTS items, or shared packages. SingleFilePage uses:
+
+- **IMarkdownWriterFactory** — creates the page.
+- **IMarkdownWriter** — the page writer it returns and writes the directive to.
+- **CompactHeadingMarkdownWriter** — wraps the page with compact members and checks the level.
 
 ### Callers
 
@@ -98,4 +137,4 @@ packages.
   CLI arguments to the spawned tool process, which constructs `EmitConfig` inside `Program`.
 - **Single-file and gradual-disclosure emitters** (C++, .NET, VHDL) — read `Title` for
   the top or index heading; the single-file emitters also read `HeadingDepth`,
-  `OmitTitle`, and `CompactMembers`.
+  `OmitTitle`, and `CompactMembers`, and open their page with `SingleFilePage.Open`.

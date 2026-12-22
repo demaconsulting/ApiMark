@@ -54,7 +54,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
 
         // Assert: the earlier content was intact during the write, and the new content replaced it
         Assert.Equal("old page\n", contentWhileWriting);
-        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+        Assert.Equal("new page\n", File.ReadAllText(page));
     }
 
     /// <summary>
@@ -123,7 +123,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         }
 
         // Assert: the page holds the new content and the other name keeps the old one
-        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+        Assert.Equal("new page\n", File.ReadAllText(page));
         Assert.Equal("outside content", File.ReadAllText(outside));
     }
 
@@ -195,7 +195,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
 
         // Assert: the link was replaced by the page, and the outside file is unchanged
         Assert.Null(new FileInfo(page).LinkTarget);
-        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+        Assert.Equal("new page\n", File.ReadAllText(page));
         Assert.Equal("outside content", File.ReadAllText(outside));
     }
 
@@ -219,7 +219,7 @@ public sealed class FileMarkdownWriterFactoryTests : IDisposable
         // Assert: the page is a file with the new content, and the folder the link led to is unchanged
         Assert.True(File.Exists(page));
         Assert.Null(new FileInfo(page).LinkTarget);
-        Assert.Equal("new page" + Environment.NewLine + Environment.NewLine, File.ReadAllText(page));
+        Assert.Equal("new page\n", File.ReadAllText(page));
         Assert.Equal("kept", File.ReadAllText(kept));
         Assert.Equal([kept], Directory.GetFileSystemEntries(Path.GetDirectoryName(kept)!));
     }

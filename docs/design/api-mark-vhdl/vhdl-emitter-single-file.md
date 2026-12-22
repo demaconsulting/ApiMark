@@ -88,19 +88,18 @@ file.
 - *Postconditions*: a single `api.md` file containing all documented declarations
   has been written.
 - *Algorithm*:
-  1. Write `<!-- markdownlint-disable MD024 -->` as the first output to suppress
-     duplicate-heading lint warnings caused by entities and packages sharing names.
-  2. When `EmitConfig.CompactMembers` is set, check the entity and package level `depth+2`
-     with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before any writer exists.
-     Then create the output file via `factory.CreateMarkdown("", "api")` — called
-     exactly once — and wrap it in `CompactHeadingMarkdownWriter` (maximum level
-     `depth+2`) when `EmitConfig.CompactMembers` is set.
-  3. Compute `depth` (`HeadingDepth`, or `HeadingDepth - 1` with `OmitTitle`); write
-     the H{depth} title heading (`config.Title` or `{LibraryName} API Reference`)
+  1. Compute `depth` (`HeadingDepth`, or `HeadingDepth - 1` with `OmitTitle`) and open the
+     page with `SingleFilePage.Open(factory, config, depth + 2)`, which creates `api.md` once,
+     checks the entity and package level `depth+2` before any writer exists when
+     `EmitConfig.CompactMembers` is set, wraps the writer in `CompactHeadingMarkdownWriter`
+     (maximum level `depth+2`) in that case, and writes `<!-- markdownlint-disable MD024 -->` as
+     the first block, as for every language's single file (entities, packages, sections, and
+     subprograms share names).
+  2. Write the H{depth} title heading (`config.Title` or `{LibraryName} API Reference`)
      unless `OmitTitle` is set, then the optional description.
-  4. Write Entities section: H{depth+1} heading, then for each entity delegate to
+  3. Write Entities section: H{depth+1} heading, then for each entity delegate to
      `EmitEntitySection`.
-  5. Write Packages section: H{depth+1} heading, then for each package delegate to
+  4. Write Packages section: H{depth+1} heading, then for each package delegate to
      `EmitPackageSection`, which calls `EmitSubprogramSection` for each subprogram.
 
 **VhdlEmitterSingleFile.EmitEntitySection** (private static): Writes the per-entity
@@ -165,8 +164,8 @@ published and an earlier `api.md` is kept; the exception propagates.
 - When `EmitConfig.CompactMembers` is set and the entity and package level `depth+2` is
   deeper than H6 (for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can
   configure), `Emit` throws `ArgumentOutOfRangeException` from
-  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before `factory.CreateMarkdown` is
-  called, so no `api.md` writer is created or left undisposed.
+  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` (through `SingleFilePage.Open`) before
+  `factory.CreateMarkdown` is called, so no `api.md` writer is created or left undisposed.
 - Exceptions from `IMarkdownWriterFactory.CreateMarkdown` or from the Markdown writer
   propagate to the caller (`VhdlEmitter.Emit`) without wrapping.
 - Missing or null doc-comment fields produce the `VhdlEmitter.NoDescriptionPlaceholder`
@@ -179,6 +178,8 @@ published and an earlier `api.md` is kept; the exception propagates.
   `WriteFileDescription`, `WritePackageMembers`, `FormatArchitectureInternals`, `IdentifiersEqual`,
   `DescriptionColumnHeader`, `NoDescriptionPlaceholder`).
 - **IMarkdownWriterFactory** (ApiMarkCore) — used to create the single Markdown writer.
+- **SingleFilePage** (ApiMarkCore, part of *EmitConfig and OutputFormat*) — opens that writer with
+  the duplicate-heading directive and the compact-members wrapper.
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
   `EmitConfig.CompactMembers` is set.
 - **MarkdownEscaper** (ApiMarkCore) — escapes VHDL names and builds code spans; the unit tests

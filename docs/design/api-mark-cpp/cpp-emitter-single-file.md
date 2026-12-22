@@ -61,10 +61,13 @@ single `api.md` file.
   `IContext context`.
 - *Returns*: `void`
 - *Algorithm*: Calls `EmitSingleFile(factory, config)` which computes the base level
-  `depth` (`HeadingDepth`, or `HeadingDepth - 1` when `OmitTitle` is set); when
-  `CompactMembers` is set, checks the type level `depth+2` with
-  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` before any writer exists; creates one
-  writer via `factory.CreateMarkdown("", "api")`, writes the H{depth} title heading
+  `depth` (`HeadingDepth`, or `HeadingDepth - 1` when `OmitTitle` is set) and opens the page
+  with `SingleFilePage.Open(factory, config, depth + 2)`: when `CompactMembers` is set, the
+  type level `depth+2` is checked before any writer exists; one writer is created via
+  `factory.CreateMarkdown("", "api")`, wrapped as described above, and starts with
+  `<!-- markdownlint-disable MD024 -->`, as every language's single file does (members of the
+  same name in different types and repeated section names are duplicate headings by design).
+  It then writes the H{depth} title heading
   (`config.Title`, or `{LibraryName} API Reference` when it is `null`) unless
   `OmitTitle` is set, the optional description paragraph, and
   iterates over namespaces. Within each namespace iteration, writes an H{depth+1}
@@ -168,15 +171,15 @@ published and an earlier `api.md` is kept; the exception propagates.
 
 When `EmitConfig.CompactMembers` is set and the type level `depth+2` is deeper than H6
 (for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can configure), `Emit` throws
-`ArgumentOutOfRangeException` from `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
-before `factory.CreateMarkdown` is called, so no `api.md` writer is created or left
+`ArgumentOutOfRangeException` from `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` (through
+`SingleFilePage.Open`) before `factory.CreateMarkdown` is called, so no `api.md` writer is created or left
 undisposed. Otherwise CppEmitterSingleFile propagates exceptions from the factory and writer
 without wrapping. No additional error handling is performed.
 
 ### External Interfaces
 
-**IMarkdownWriterFactory (consumed)**: Received from `CppEmitter.Emit` and used
-to create the single `api.md` writer via `CreateMarkdown("", "api")`.
+**IMarkdownWriterFactory (consumed)**: Received from `CppEmitter.Emit` and used, through
+`SingleFilePage.Open`, to create the single `api.md` writer via `CreateMarkdown("", "api")`.
 
 - *Type*: In-process .NET interface.
 - *Role*: Consumer — exactly one writer is created for the entire output.
@@ -190,6 +193,8 @@ to create the single `api.md` writer via `CreateMarkdown("", "api")`.
 - **CppAstModel** — consumes `CppClass`, `CppFunction`, `CppField`, `CppEnum`,
   and `CppTypeAlias` record types.
 - **IMarkdownWriterFactory** (ApiMarkCore) — supplies the single Markdown writer.
+- **SingleFilePage** (ApiMarkCore, part of *EmitConfig and OutputFormat*) — opens that writer with
+  the duplicate-heading directive and the compact-members wrapper.
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps that writer when
   `EmitConfig.CompactMembers` is set.
 - **MarkdownEscaper** (ApiMarkCore) — escapes C++ names, signatures, and types and builds code

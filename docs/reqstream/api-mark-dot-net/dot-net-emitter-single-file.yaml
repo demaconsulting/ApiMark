@@ -246,6 +246,14 @@ sections:
               - DotNetEmitterSingleFile_Emit_Overloads_ExampleOnlyUnderGenericSection
               - DotNetEmitterSingleFile_Emit_GenericOverload_HasTypeParameterTable
               - DotNetEmitterSingleFile_Emit_InlineReferences_RenderAsCodeSpansEverywhere
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-StartWithDuplicateHeadingsDirective
+            title: DotNetEmitterSingleFile shall start the api.md page with the directive that turns off the duplicate-heading lint rule (markdownlint MD024), as the single file of every language does.
+            justification: |
+              The single file repeats heading texts by design (sections of every item, members of the
+              same name), and users who lint the generated reference need the same first line in every
+              language rather than duplicate-heading findings in some languages only.
+            tests:
+              - DotNetEmitterSingleFile_Emit_FixtureAssembly_StartsWithDuplicateHeadingsDirective
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-CompletePage
             title: DotNetEmitterSingleFile shall complete the api.md writer once the page is fully written, also when member headings are compacted.
             justification: |

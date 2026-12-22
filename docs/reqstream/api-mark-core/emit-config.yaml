@@ -68,3 +68,23 @@ sections:
             tests:
               - EmitConfig_DefaultCompactMembers_IsFalse
               - EmitConfig_CompactMembers_SetTrue_IsTrue
+          - id: ApiMarkCore-SingleFilePage-OpenWithDuplicateHeadingsDirective
+            title: SingleFilePage shall open the single-file page api.md at the output root with a directive that turns off the duplicate-heading lint rule (markdownlint MD024) as its first block.
+            justification: |
+              A single page that holds a whole API legitimately repeats heading texts, such as the
+              Parameters or Ports section of every item and members of the same name in different
+              types, which a Markdown linter reports as duplicate headings. Every language's single
+              file needs the same first line, so it is written by one shared opener rather than by
+              each emitter.
+            tests:
+              - SingleFilePage_Open_Default_StartsApiPageWithDuplicateHeadingsDirective
+              - SingleFilePage_Open_NoCompactMembers_IgnoresLevel
+          - id: ApiMarkCore-SingleFilePage-OpenCompactPage
+            title: SingleFilePage shall, when compact members are configured, write every heading deeper than the given level as an anchored bold entry, and shall reject a level outside 0–6 before creating the page.
+            justification: |
+              The single-file emitters of every language keep members out of the headings the same
+              way, and an invalid level must fail before a page exists, so that no writer is opened
+              and left behind.
+            tests:
+              - SingleFilePage_Open_CompactMembers_WritesDeeperHeadingsAsEntries
+              - SingleFilePage_Open_CompactMembersLevelTooDeep_ThrowsBeforeCreatingPage

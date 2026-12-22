@@ -107,6 +107,18 @@ configuration for the emit stage.
   default `false`) — writes the single-file member level as anchored entries
   instead of headings.
 
+**SingleFilePage (public)**: Opens the one page of single-file output for every language.
+
+- *Type*: In-process .NET public API (static class).
+- *Role*: Shared utility — the single-file emitters of ApiMarkCpp, ApiMarkDotNet, and
+  ApiMarkVhdl open their `api.md` writer with it, so the page starts the same way in every language.
+- *Contract*: `IMarkdownWriter Open(IMarkdownWriterFactory factory, EmitConfig config, int maxHeadingLevel)`
+  creates `api.md` at the output root, wraps it in `CompactHeadingMarkdownWriter` when
+  `CompactMembers` is set, and writes `DuplicateHeadingsDirective`
+  (`<!-- markdownlint-disable MD024 -->`) as its first block, because a whole API on one page
+  repeats heading texts by design. See `docs/design/api-mark-core/emit-config.md`.
+- *Constraints*: With compact members, an invalid level throws before the page is created.
+
 **IContext (provided)**: Minimal output channel for informational and error messages.
 
 - *Type*: In-process .NET public API.
@@ -247,7 +259,8 @@ every heading id and anchor id of the page, and forwards everything else to the 
 
 - *Type*: In-process .NET public API.
 - *Role*: Shared utility — the single-file emitters of ApiMarkCpp, ApiMarkDotNet, and
-  ApiMarkVhdl wrap their `api.md` writer in it when `EmitConfig.CompactMembers` is set.
+  ApiMarkVhdl have their `api.md` writer wrapped in it (by `SingleFilePage.Open`) when
+  `EmitConfig.CompactMembers` is set.
 - *Contract*: `CompactHeadingMarkdownWriter(IMarkdownWriter inner, int maxHeadingLevel)`;
   implements `IMarkdownWriter` and owns `inner`. `ValidateMaxHeadingLevel(int)` applies the
   constructor's level check (0 to `MaxHeadingLevelLimit`, which is 6) on its own, so a caller
@@ -351,6 +364,10 @@ flow is:
 ## Design Constraints
 
 - Platform: targets a supported .NET LTS release as a class library; no platform-specific code.
+- Deterministic page text: every page is written in one form on every operating system (`\n`
+  line endings, one blank line between blocks, one final line ending, `| |` for an empty table
+  cell), by `FileMarkdownWriter`, the one place where page text is written, so emitters need not
+  normalize the text they pass (see *FileMarkdownWriter*). The page list uses `\n` too.
 - No in-memory document model: Core defines only interfaces and their file-system
   implementations; language-specific generators own all in-memory state.
 - Stable API surface: changes to IApiGenerator, IApiEmitter, EmitConfig,

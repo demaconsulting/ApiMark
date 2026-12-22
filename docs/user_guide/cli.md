@@ -169,6 +169,24 @@ of a hundred or more entries. Keep it to namespaces, types, and free functions w
 apimark --format single-file --compact-members cpp --includes include/ --output api
 ```
 
+### Page Format
+
+Every page is written the same way on every operating system and for every language, so output generated on Windows
+and on Linux is byte for byte the same and passes Markdown linting:
+
+- UTF-8 without a byte-order mark, and every line ends with LF (`\n`), also where the documentation comments or the
+  source files have CRLF line endings.
+- One blank line between blocks, and exactly one line ending at the end of the page (no trailing blank line).
+- Tables use the compact style (`| text |`); an empty cell, such as an exception without a description, an unnamed
+  parameter, or a parameter without a default value, is written as `| |`.
+- The single file starts with `<!-- markdownlint-disable MD024 -->`, which turns off the duplicate-heading rule of
+  markdownlint (and LintMark) for the page: a whole API on one page repeats headings such as member names of
+  overloads or the `Generics` and `Ports` sections of every entity. The comment does not render. Gradual-disclosure
+  pages do not have it.
+
+If git converts line endings in a repository that commits the output (`core.autocrlf`), mark the output folder with
+`eol=lf` in `.gitattributes`: a page whose bytes changed since ApiMark wrote it is not deleted as a stale page.
+
 ## Built-in Help
 
 The `help` command prints help topics that explain each task with worked examples, for people

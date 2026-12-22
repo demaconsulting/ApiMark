@@ -1065,6 +1065,31 @@ public class DotNetEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Validates that the single file starts with the directive that turns off the duplicate-heading
+    ///     lint rule, as in every language, also with compact members and with the title left out.
+    /// </summary>
+    /// <param name="compactMembers">Whether member headings are written as compact entries.</param>
+    /// <param name="omitTitle">Whether the top heading is left out.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void DotNetEmitterSingleFile_Emit_FixtureAssembly_StartsWithDuplicateHeadingsDirective(bool compactMembers, bool omitTitle)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = compactMembers, OmitTitle = omitTitle, HeadingDepth = 2 };
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the first block of api.md is the directive, and it appears once
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new ParagraphOperation("<!-- markdownlint-disable MD024 -->"), operations[0]);
+        Assert.Single(operations, op => op is ParagraphOperation { Text: "<!-- markdownlint-disable MD024 -->" });
+    }
+
+    /// <summary>
     ///     Validates that the single-file output documents the constructor of a type with
     ///     <c>required</c> members (despite the compiler's <c>[Obsolete]</c> marker) and renders the
     ///     <c>required</c> modifier in the member signatures.

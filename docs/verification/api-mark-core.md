@@ -110,6 +110,14 @@ stay one cell per column (requirement `ApiMarkCore-MarkdownEscaper-ProvideMarkdo
 scenario is tested by `ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText` and
 `ApiMarkCore_MarkdownEscaping_TableThroughFileWriter_WritesOneCellPerColumn`.
 
+**Consistent page text form**: Opens a single-file page with compact members through the real file
+writer factory, writes a heading, a type heading, a paragraph with `\r\n`, a member heading, and a
+table with an empty cell, and compares the exact bytes of `api.md`: the duplicate-heading directive
+first, `\n` line endings only, one blank line between blocks, `| |` for the empty cell, and one final
+`\n` (requirement `ApiMarkCore-WriteConsistentPageText`). The expectation uses `\n` literals, so the
+test checks the same bytes on Windows and Linux. This scenario is tested by
+`ApiMarkCore_SingleFilePage_ThroughFileWriter_WritesLintCleanPage`.
+
 **Documentation-coverage capability contract is satisfied**: Verifies that a
 language-generator implementation compiles against the
 `IDocumentationCoverageCapable` interface and can be invoked through an

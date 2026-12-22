@@ -4,7 +4,10 @@
 
 `EmitConfig` is a passive value object with no methods. Verification confirms that its
 properties are accessible, carry the correct default values, and can be overridden at
-construction time using C# `init` setters. Default values are now verified directly by
+construction time using C# `init` setters. `SingleFilePage` is verified in
+`test/ApiMark.Core.Tests/SingleFilePageTests.cs` with the in-memory writer factory of
+`ApiMark.Core.TestHelpers`, which records each write, and with the real
+`CompactHeadingMarkdownWriter` (a documented dependency). Default values are now verified directly by
 dedicated unit tests (`EmitConfig_DefaultFormat_IsGradualDisclosure` and
 `EmitConfig_DefaultHeadingDepth_IsOne`) in addition to indirect validation through the
 stub emitter tests.
@@ -29,6 +32,12 @@ verification. Property-default compliance is enforced by the test assertions.
   empty or white-space value with `ArgumentException`.
 - `EmitConfig.OmitTitle` defaults to `false` and can be set to `true`.
 - `EmitConfig.CompactMembers` defaults to `false` and can be set to `true`.
+- `SingleFilePage.Open` creates `api.md` at the output root whose first block is
+  `<!-- markdownlint-disable MD024 -->`, with or without compact members.
+- With compact members, `SingleFilePage.Open` writes headings deeper than the given level as
+  anchored bold entries, and rejects a level above 6 with `ArgumentOutOfRangeException` before
+  any page exists; without compact members the level is not checked.
+- `SingleFilePage.Open` rejects a null factory or configuration with `ArgumentNullException`.
 
 ### Test Scenarios
 
@@ -92,3 +101,22 @@ supplied value. This scenario is tested by `EmitConfig_OmitTitle_SetTrue_IsTrue`
 
 **CompactMembers can be set**: Verifies that `new EmitConfig { CompactMembers = true }`
 reflects the supplied value. This scenario is tested by `EmitConfig_CompactMembers_SetTrue_IsTrue`.
+
+**Single page starts with the duplicate-heading directive**: Opens the page with an in-memory
+factory and the default configuration, writes a heading, and completes it; verifies that `api.md`
+at the root holds the directive and then the heading, and that it was completed. Tested by
+`SingleFilePage_Open_Default_StartsApiPageWithDuplicateHeadingsDirective`.
+
+**Compact members**: Opens the page with compact members at level 3 and writes an H3 and an H4
+heading; verifies the directive, the H3 heading, and the H4 as `<a id="run"></a>**Run()**`.
+Tested by `SingleFilePage_Open_CompactMembers_WritesDeeperHeadingsAsEntries`.
+
+**Compact level too deep**: Verifies that level 7 with compact members throws
+`ArgumentOutOfRangeException` and that no page was created (boundary above 6). Tested by
+`SingleFilePage_Open_CompactMembersLevelTooDeep_ThrowsBeforeCreatingPage`.
+
+**Level ignored without compact members**: Verifies that level 7 without compact members opens
+the page with the directive. Tested by `SingleFilePage_Open_NoCompactMembers_IgnoresLevel`.
+
+**Null arguments**: Verifies that a null factory and a null configuration each throw
+`ArgumentNullException`. Tested by `SingleFilePage_Open_NullArguments_ThrowArgumentNullException`.
