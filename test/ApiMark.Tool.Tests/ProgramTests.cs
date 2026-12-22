@@ -1085,9 +1085,9 @@ public class ProgramTests
         // Act
         var (exitCode, _, apiMarkdown) = RunDotNetFixture("--format", "single-file", "--title", "Fixture Reference");
 
-        // Assert: the file starts with the custom title heading
+        // Assert: the file starts with the duplicate-heading directive, then the custom title heading
         Assert.Equal(0, exitCode);
-        Assert.StartsWith("# Fixture Reference", apiMarkdown, StringComparison.Ordinal);
+        Assert.StartsWith("<!-- markdownlint-disable MD024 -->\n\n# Fixture Reference\n", apiMarkdown, StringComparison.Ordinal);
         Assert.DoesNotContain("API Reference", apiMarkdown, StringComparison.Ordinal);
     }
 

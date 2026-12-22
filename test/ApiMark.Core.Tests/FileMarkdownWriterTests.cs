@@ -62,8 +62,8 @@ public sealed class FileMarkdownWriterTests : IDisposable
         // Arrange / Act: write a level-1 heading and read the result
         var content = WriteAndReadFile("heading1", w => w.WriteHeading(1, "My Heading"));
 
-        // Assert: the content must be exactly the ATX level-1 heading followed by a blank line
-        Assert.Equal("# My Heading" + Environment.NewLine + Environment.NewLine, content);
+        // Assert: the content must be exactly the ATX level-1 heading and its line ending
+        Assert.Equal("# My Heading\n", content);
     }
 
     /// <summary>
@@ -753,7 +753,7 @@ public sealed class FileMarkdownWriterTests : IDisposable
         Assert.Throws<ObjectDisposedException>(() => writer.WriteParagraph("more"));
         Assert.Throws<ObjectDisposedException>(writer.Complete);
         writer.Dispose();
-        Assert.Equal("done" + Environment.NewLine + Environment.NewLine, File.ReadAllText(Path.Join(_tempDirectory, "completed.md")));
+        Assert.Equal("done\n", File.ReadAllText(Path.Join(_tempDirectory, "completed.md")));
     }
 
     /// <summary>
