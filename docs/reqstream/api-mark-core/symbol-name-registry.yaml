@@ -19,6 +19,8 @@ sections:
               - FileNameRules_Escape_EmptyName_ReturnsUnderscore
               - FileNameRules_Escape_DecomposedName_IsNormalizedToFormC
               - FileNameRules_Escape_OverLongName_IsTruncated
+              - FileNameRules_Escape_DotAtTruncationBoundary_ReplacesTrailingDot
+              - FileNameRules_Escape_LongestReservedName_StaysWithinMaxLength
               - FileNameRules_Escape_NullName_ThrowsArgumentNullException
           - id: ApiMarkCore-SymbolNameRegistry-ResolveBeforeUse
             title: SymbolNameRegistry shall accept registrations only before Resolve and provide names only after Resolve.

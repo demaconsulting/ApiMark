@@ -27,6 +27,12 @@ N/A - standard test environment using the .NET test runner is sufficient. The C+
 **FileNameRules tests** (`FileNameRules_Escape_*`, `FileNameRules_IsLegalSegment_*`): Verify each escape
 rule NR-06 to NR-09 with exact outputs and the legality predicate.
 
+**FileNameRules_Escape_DotAtTruncationBoundary_ReplacesTrailingDot** and
+**FileNameRules_Escape_LongestReservedName_StaysWithinMaxLength**: Verify the order of the rules at the length limit:
+a name whose truncation ends at a dot gets `_` in its place, and a reserved device name of the longest length stays at
+200 code units after its base name gets the `_` suffix, with no trailing dot. Regression tests for defects found by the
+property tests.
+
 **SymbolNameRegistry_Resolve_UniqueNames_AreUnchanged**, **..._IdentityName_BeatsTransformedName**,
 **..._NamespaceAndType_NamespaceWins**, **..._ReservedName_KeepsNameAndDisplacesSymbol**,
 **..._DisplacedParent_ChildrenFollow**, **..._BracesBracketsAndEscapeLookalikes_AreDistinctAndExact**: Verify rules

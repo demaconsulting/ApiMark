@@ -140,6 +140,48 @@ public class FileNameRulesTests
         Assert.True(transformed);
     }
 
+    /// <summary>
+    ///     Validates that an over-long name whose truncation ends at a dot is still a legal segment: the dot
+    ///     that truncation leaves at the end is replaced.
+    /// </summary>
+    /// <remarks>Regression test for a defect found by the property tests of this class.</remarks>
+    [Fact]
+    public void FileNameRules_Escape_DotAtTruncationBoundary_ReplacesTrailingDot()
+    {
+        // Arrange: a name whose last character after truncation is a dot
+        var name = new string('a', FileNameRules.MaxNameLength - 1) + ".tail";
+
+        // Act
+        var result = FileNameRules.Escape(name, out var transformed);
+
+        // Assert
+        Assert.Equal(new string('a', FileNameRules.MaxNameLength - 1) + "_", result);
+        Assert.True(FileNameRules.IsLegalSegment(result));
+        Assert.True(transformed);
+    }
+
+    /// <summary>
+    ///     Validates that a reserved device name of the longest length stays within the longest length after
+    ///     its base name gets the underscore suffix, and stays a legal segment.
+    /// </summary>
+    /// <remarks>Regression test for a defect found by the property tests of this class.</remarks>
+    [Fact]
+    public void FileNameRules_Escape_LongestReservedName_StaysWithinMaxLength()
+    {
+        // Arrange: a reserved base name followed by a dot, filled to the longest length, ending in a dot once
+        // the suffix pushes its last character out
+        var name = "CON." + new string('x', FileNameRules.MaxNameLength - 6) + ".y";
+
+        // Act
+        var result = FileNameRules.Escape(name, out var transformed);
+
+        // Assert
+        Assert.Equal(FileNameRules.MaxNameLength, result.Length);
+        Assert.Equal("CON_." + new string('x', FileNameRules.MaxNameLength - 6) + "_", result);
+        Assert.True(FileNameRules.IsLegalSegment(result));
+        Assert.True(transformed);
+    }
+
     /// <summary>Validates that a null name is rejected.</summary>
     [Fact]
     public void FileNameRules_Escape_NullName_ThrowsArgumentNullException()
