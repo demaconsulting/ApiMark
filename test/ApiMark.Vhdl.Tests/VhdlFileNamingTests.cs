@@ -229,6 +229,32 @@ public partial class VhdlFileNamingTests
         Assert.True(AssertUniqueLegalAndLinked(factory) >= 4);
     }
 
+    /// <summary>
+    ///     Case-twin overloads declared lower case first (<c>get</c>, then <c>Get</c>) are numbered in declaration
+    ///     order, as package subprograms and as protected type methods: the first keeps the plain name and the
+    ///     second gets <c>-2</c>, although <c>Get</c> sorts before <c>get</c>.
+    /// </summary>
+    [Fact]
+    public void VhdlNames_CaseTwinOverloadsLowerCaseFirst_NumberedInDeclarationOrder()
+    {
+        // Arrange
+        var counter = new VhdlTypeDecl("counter_t", "protected end protected", null)
+        {
+            IsProtected = true,
+            Methods = [Func("get"), Func("Get")],
+        };
+        var package = new VhdlPackageDecl("P", null, [counter], [], [], [Func("add"), Func("Add")]);
+
+        // Act
+        var factory = Emit(new VhdlFileModel("a.vhd", [], [], [package]));
+
+        // Assert
+        Assert.Equal(
+            ["P", "P/Add-2", "P/add", "P/counter_t/Get-2", "P/counter_t/get", "api"],
+            factory.Requests.OrderBy(r => r, StringComparer.Ordinal).ToList());
+        Assert.True(AssertUniqueLegalAndLinked(factory) >= 4);
+    }
+
     /// <summary>Names with illegal characters are escaped exactly once.</summary>
     [Fact]
     public void VhdlNames_IllegalAndDeviceNames_AreEscaped()

@@ -18,6 +18,17 @@ sections:
               - Check_UndocumentedPackage_ReportsPackageAndMemberViolations
               - Check_PackageGenericsFieldsAndComponentInterface_ReportsViolations
               - Check_ProtectedTypeGenericsAndMethods_ReportsViolations
+          - id: ApiMarkVhdl-DocumentationCoverageChecker-NameOverloadsDistinctly
+            title: >-
+              DocumentationCoverageChecker shall report an undocumented subprogram or protected type method whose name
+              is overloaded in its package or protected type under its overload label (the name with its parameter
+              types and, for a function, its return type), and every other one under its plain name.
+            justification: |
+              Overloads share a name, so a report naming only package.type.method cannot tell the author which
+              overload needs documentation. The label is the one shown in the generated documentation, so the
+              report points at the heading to fix.
+            tests:
+              - Check_UndocumentedOverloads_ReportedWithTypeProfiles
           - id: ApiMarkVhdl-DocumentationCoverageChecker-ExcludeArchitectureInternals
             title: DocumentationCoverageChecker shall not check the declarations and processes inside architecture bodies at any enforcement tier.
             justification: |

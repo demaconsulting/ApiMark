@@ -43,7 +43,7 @@ configuration are required.
   label, each as a link with its label, kind, and summary, and each method gets a detail page in
   `{package}/{type}/` attributed to the type and package; every link resolves to a written page.
 - Overloaded subprograms and methods are listed and headed with their type profiles, while their page names
-  stay numbered in declaration order (`log.md`, `log-2.md`).
+  stay numbered in declaration order (`log.md`, `log-2.md`), also for case twins whose later twin sorts first.
 
 ### Test Scenarios
 
@@ -162,6 +162,11 @@ subprogram detail layout. Tested by
 after the type, overloads differing in case numbered (`get-2`), that a package subprogram named like the type
 keeps its page while the type folder gets `-2`, and that a protected type without methods gets no folder. Tested
 by `VhdlNames_ProtectedTypeMethods_GetPagesInTypeFolder`.
+
+**Case-twin overloads numbered in declaration order**: Verifies that the package procedures `add` then `Add` and the
+protected type methods `get` then `Get` get the pages `add`, `Add-2`, `get`, and `Get-2`: the first declared keeps the
+plain name although the upper-case twin sorts first. Tested by
+`VhdlNames_CaseTwinOverloadsLowerCaseFirst_NumberedInDeclarationOrder`.
 
 **File description on entity and package pages**: Verifies that the file description paragraph and its
 details follow the entity details and come right before the H2 Tests heading on the entity page, that

@@ -104,5 +104,6 @@ sections:
           - ApiMarkVhdl-VhdlEmitter-LabelOverloads
           - ApiMarkVhdl-VhdlEmitterSingleFile-LabelOverloads
           - ApiMarkVhdl-VhdlEmitterGradualDisclosure-LabelOverloads
+          - ApiMarkVhdl-DocumentationCoverageChecker-NameOverloadsDistinctly
         tests:
           - VhdlGenerator_Generate_ProtectedTypeAndOverloads_MethodsDocumentedAndLabelsDistinct

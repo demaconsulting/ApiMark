@@ -162,7 +162,9 @@ is shown after the entity's own description, before the first sub-heading.
 The internals of an architecture are an implementation detail, so only the **documented**
 ones are listed, as a bulleted list right after the architecture's line. An internal is
 documented when a `--!` block comment with a summary is placed directly before it; an
-internal without one is left out.
+internal without one is left out. The list is deliberately compact: each internal is one line
+with its name, kind, declared type or definition, and summary only. Its details and its
+`@param`, `@return`, and `@test` text are not shown.
 
 The internals are the items written directly in the architecture:
 
@@ -172,8 +174,12 @@ The internals are the items written directly in the architecture:
 - **labeled** `process` statements (`label : process ...`); an unlabeled process has no name
   and is never listed
 
+Other declarations of an architecture, such as subprogram declarations and bodies, are not listed.
+
 A documented protected type is listed as `protected`, followed by a nested item for each of its
-documented methods, overloads labeled with their parameter types as described under *Packages*:
+documented methods, overloads labeled with their parameter types as described under *Overloaded
+Subprograms*. Like every internal, a method shows only its label, kind, and summary; its signature,
+parameters, and return value are shown in full only for a protected type declared in a package:
 
 ```markdown
 - **cnt_t** (type `protected`): Local counter.
@@ -564,6 +570,9 @@ Pass `--enforce-docs <tier>` to enable the check, where `<tier>` is one of
 behave identically for VHDL** — VHDL has no accessibility/visibility concept
 analogous to C#/C++ access modifiers, so the three-value vocabulary exists
 purely for CLI consistency with the `dotnet` and `cpp` subcommands.
+
+An undocumented overloaded subprogram or protected type method is reported under the label shown in the
+output (see *Overloaded Subprograms*), such as `counter_pkg.log(string, natural)`, so each overload can be found.
 
 By default, undocumented items are reported to the console but do not fail
 the build (`--enforce-docs-severity Warning`, the default). Pass

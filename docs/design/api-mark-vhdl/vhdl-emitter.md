@@ -115,12 +115,15 @@ internals of an architecture.
   labels are escaped with `MarkdownEscaper.Escape`, so the extended identifier `\st*\` is
   written `**\\st\*\\**`, and the code texts are code spans (`MarkdownEscaper.CodeSpan`), whose
   fence the text cannot close. Internals without a summary are implementation detail and are
-  left out; their details are not written.
+  left out. The list is deliberately compact, one line per internal: only the summary is written, never
+  the details or the `@param`, `@return`, and `@test` text, of an internal or a method. Subprogram
+  declarations and bodies of an architecture are not parsed, so they are never listed.
 - A documented protected type shows `protected` as its definition instead of its whole declaration, and is
   followed by one nested item, indented by two spaces, per documented method, in source order:
   `- **{label}** (procedure): {summary}` or `- **{label}** (function): {summary}`, where the label comes
-  from `BuildSubprogramLabels` over the methods of the type. Undocumented methods are left out like the other
-  internals.
+  from `BuildSubprogramLabels` over the methods of the type. Like the other internals, a method shows no
+  signature, parameters table, or return value; those are written only for the protected types of a
+  package (see `WritePackageMembers`). Undocumented methods are left out like the other internals.
 
 **VhdlEmitter.GetKindText** (internal static): Returns the kind label of a subprogram, `Function` or
 `Procedure`, shared by every entry, page attribution, and method label of both formats.
@@ -230,16 +233,17 @@ variables, aliases, and attributes of a package.
   subtype is declared), and ``- **{name}** (attribute `{type}`): {summary}``. Undocumented
   declarations of these kinds are left out, as they are not checked by `--enforce-docs`.
 
-**VhdlNames** (internal): Builds the `SymbolNameRegistry` for the parsed model. Every entity, package and
-subprogram page name comes from it and is escaped exactly once; reserved device names (for example `aux`) get a
-`_` suffix. `api` is reserved for the index page. An entity and a package with the same name, and names that differ
-only in case (VHDL identifiers are case-insensitive), are resolved up front: the entity keeps the plain name and
-the other receives `-N` as a last resort. Each subprogram overload gets its own page (`Add`, `Add-2`), numbered
-in declaration order. The methods of a protected type that has at least one method get pages in a folder named
-after the type inside the package folder (`pkg/counter_t/get`), numbered the same way; the type itself has no
-page. The type is registered as a member of the package with a key that sorts after the subprogram keys, so
-when it is named like a package subprogram (a case twin) the subprogram keeps its page name and the type folder
-receives the suffix. See `docs/design/api-mark-core/file-naming-rules.md`.
+**VhdlNames** (internal): Builds the `SymbolNameRegistry` for the parsed model. Every entity, package and subprogram
+page name comes from it and is escaped exactly once; reserved device names (for example `aux`) get a `_` suffix. `api`
+is reserved for the index page. An entity and a package with the same name, and names that differ only in case (VHDL
+identifiers are case-insensitive), are resolved up front: the entity keeps the plain name and the other receives `-N` as
+a last resort. Each subprogram overload gets its own page (`Add`, `Add-2`), numbered in declaration order: the
+declaration index leads the registry key, so a case twin declared first (`get`) keeps the plain name even though `Get`
+sorts before it. The methods of a protected type that has at least one method get pages in a folder named after the type
+inside the package folder (`pkg/counter_t/get`), numbered the same way; the type itself has no page. The type is
+registered as a member of the package with a key that sorts after the subprogram keys, so when it is named like a
+package subprogram (a case twin) the subprogram keeps its page name and the type folder receives the suffix. See
+`docs/design/api-mark-core/file-naming-rules.md`.
 
 ### Error Handling
 

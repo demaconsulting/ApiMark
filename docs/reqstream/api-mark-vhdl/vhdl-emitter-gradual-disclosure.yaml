@@ -68,6 +68,7 @@ sections:
               - VhdlEmitterGradualDisclosure_Emit_OverloadedSubprograms_LabeledWithTypeProfile
               - VhdlEmitterGradualDisclosure_Emit_ProtectedType_ListsLinkedMethods
               - VhdlNames_OverloadedAndCaseTwinSubprograms_GetDistinctPages
+              - VhdlNames_CaseTwinOverloadsLowerCaseFirst_NumberedInDeclarationOrder
           - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
             title: VhdlEmitterGradualDisclosure shall move an entity or package page whose name equals the reserved api index page aside so it never overwrites api.md, and link to the moved page.
             justification: |

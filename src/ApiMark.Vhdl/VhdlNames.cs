@@ -55,10 +55,12 @@ internal sealed class VhdlNames
         foreach (var pkg in fileModels.SelectMany(f => f.Packages))
         {
             var pkgKey = names.RegisterUnique(registry, pkg, "T2:" + pkg.Name, null, pkg.Name, SymbolKind.Type);
+            // The declaration index leads the key, so overloads (case twins included) claim their page names in
+            // declaration order: the first keeps the plain name and the later ones get -2, -3, ...
             for (var i = 0; i < pkg.Subprograms.Count; i++)
             {
                 var s = pkg.Subprograms[i];
-                names.RegisterUnique(registry, s, $"{pkgKey}/M:{s.Name}/{i:D6}", pkgKey, s.Name, SymbolKind.Member);
+                names.RegisterUnique(registry, s, $"{pkgKey}/M:{i:D6}:{s.Name}", pkgKey, s.Name, SymbolKind.Member);
             }
 
             // A protected type has no page of its own, only a folder for its method pages. It is registered as a
@@ -69,7 +71,7 @@ internal sealed class VhdlNames
                 for (var i = 0; i < type.Methods.Count; i++)
                 {
                     var m = type.Methods[i];
-                    names.RegisterUnique(registry, m, $"{typeKey}/M:{m.Name}/{i:D6}", typeKey, m.Name, SymbolKind.Member);
+                    names.RegisterUnique(registry, m, $"{typeKey}/M:{i:D6}:{m.Name}", typeKey, m.Name, SymbolKind.Member);
                 }
             }
         }

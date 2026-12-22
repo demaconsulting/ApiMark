@@ -281,4 +281,51 @@ public class DocumentationCoverageCheckerTests
             result.UndocumentedItems.Select(i => (i.Kind, i.DisplayName)));
         Assert.Equal(6, result.CheckedCount);
     }
+
+    /// <summary>
+    ///     Validates that undocumented overloads of a protected type method and of a package subprogram are
+    ///     reported under the labels the emitters show (name with parameter types, and the return type of a
+    ///     function), so each overload that needs documentation can be told apart, while a subprogram that is not
+    ///     overloaded keeps its plain name.
+    /// </summary>
+    [Fact]
+    public void Check_UndocumentedOverloads_ReportedWithTypeProfiles()
+    {
+        // Arrange
+        var doc = new VhdlDocComment("Documented.", null, []);
+        VhdlSubprogramDecl Procedure(string name, VhdlDocComment? procedureDoc, params string[] types) =>
+            new(name, VhdlSubprogramKind.Procedure, $"procedure {name}", [], null, procedureDoc) { ParameterTypes = types };
+        var counter = new VhdlTypeDecl("counter_t", "protected end protected", doc)
+        {
+            IsProtected = true,
+            Methods =
+            [
+                Procedure("set", null, "string"),
+                Procedure("set", null, "natural"),
+                new VhdlSubprogramDecl("get", VhdlSubprogramKind.Function, "impure function get return natural", [], "natural", null),
+            ],
+        };
+        var package = new VhdlPackageDecl(
+            "pkg",
+            doc,
+            [counter],
+            [],
+            [],
+            [Procedure("log", null, "string"), Procedure("log", doc, "string", "natural"), Procedure("run", null)]);
+
+        // Act
+        var result = DocumentationCoverageChecker.Check([new VhdlFileModel("pkg.vhd", [], [], [package])]);
+
+        // Assert
+        Assert.Equal(
+            [
+                ("Method", "pkg.counter_t.set(string)"),
+                ("Method", "pkg.counter_t.set(natural)"),
+                ("Method", "pkg.counter_t.get"),
+                ("Subprogram", "pkg.log(string)"),
+                ("Subprogram", "pkg.run"),
+            ],
+            result.UndocumentedItems.Select(i => (i.Kind, i.DisplayName)));
+        Assert.Equal(8, result.CheckedCount);
+    }
 }

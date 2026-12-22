@@ -45,7 +45,10 @@ design document under the ApiMarkCore subsystem).
 `Architecture`, `Package`, `Type`, `Field`, `Method`, `Constant`, `Component`, `Subprogram`.
 Display names are dotted paths: `entity.port`, `package.generic`, `package.type.field`,
 `package.type.method`, `package.type.generic` (a protected type generic),
-and `package.component.port` (and `.generic`).
+and `package.component.port` (and `.generic`). A subprogram or method is named by the label the emitters show
+(`VhdlEmitter.BuildSubprogramLabels`): its plain name, or, when the name is overloaded in its package or protected
+type, the name with its parameter types and the return type of a function (`pkg.log(string, natural)`), so each
+undocumented overload is reported under its own name.
 
 **"Documented" bar (v1)**: A declaration is considered documented when its
 `VhdlDocComment.Summary` is a non-null, non-whitespace string, mirroring the
@@ -79,7 +82,12 @@ component, generic package, or protected type, naming each `{owner}.{name}`.
 
 **CheckPackage** (private): Checks a single package for a missing summary,
 then its generics, each type with the fields of a record type and the generics and methods of a protected
-type, constants, each component with its generics and ports, and subprograms.
+type, constants, each component with its generics and ports, and subprograms. The methods of each protected
+type and the subprograms of the package are checked by `CheckSubprograms`.
+
+**CheckSubprograms** (private): Checks each subprogram of one declarative region (the subprograms of a package or
+the methods of a protected type) for a missing summary, with the kind `Subprogram` or `Method`, naming each
+`{owner}.{label}` with the labels of `VhdlEmitter.BuildSubprogramLabels` over the region.
 
 ### Error Handling
 
@@ -95,6 +103,8 @@ undocumented.
   `VhdlConstantDecl`, `VhdlComponentDecl`, `VhdlSubprogramDecl`,
   `VhdlDocComment`.
 - **ApiMark.Core** — `DocumentationCoverageResult`, `UndocumentedApiItem`.
+- **VhdlEmitter** — `BuildSubprogramLabels`, so violation names match the subprogram labels of the output; the unit
+  tests use the real emitter helper.
 
 ### Callers
 
