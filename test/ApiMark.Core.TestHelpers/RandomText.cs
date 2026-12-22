@@ -154,7 +154,7 @@ public sealed class RandomText
             }
             else
             {
-                builder.Append(NextRune().ToString());
+                builder.Append(NextRune());
             }
         }
 

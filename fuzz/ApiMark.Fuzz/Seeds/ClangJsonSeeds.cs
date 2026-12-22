@@ -142,9 +142,9 @@ internal static class ClangJsonSeeds
     {
         for (var folder = new DirectoryInfo(Directory.GetCurrentDirectory()); folder != null; folder = folder.Parent)
         {
-            if (File.Exists(Path.Combine(folder.FullName, "ApiMark.slnx")))
+            if (File.Exists(Path.Join(folder.FullName, "ApiMark.slnx")))
             {
-                return Path.Combine(folder.FullName, "test", "ApiMark.Cpp.Fixtures");
+                return Path.Join(folder.FullName, "test", "ApiMark.Cpp.Fixtures");
             }
         }
 
@@ -161,20 +161,20 @@ internal static class ClangJsonSeeds
     /// <exception cref="InvalidOperationException">Thrown when clang cannot be run or fails.</exception>
     private static string FromFixture(string clang, string fixtures, FixtureSeed fixture)
     {
-        var root = Path.GetFullPath(Path.Combine(fixtures, fixture.Root));
-        var header = Path.Combine(root, "fixtures", fixture.Header);
+        var root = Path.GetFullPath(Path.Join(fixtures, fixture.Root));
+        var header = Path.Join(root, "fixtures", fixture.Header);
         var scratch = Directory.CreateTempSubdirectory("apimark-seed-");
         try
         {
             // The combined header includes the fixture as the generator's combined header does
-            var combined = Path.Combine(scratch.FullName, "apimark_combined.h");
+            var combined = Path.Join(scratch.FullName, "apimark_combined.h");
             File.WriteAllText(combined, $"#include \"fixtures/{fixture.Header}\"\n");
 
             var arguments = new List<string> { "-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c++", $"-std={fixture.Standard}", "-I", root };
             string? systemRoot = null;
             if (fixture.SystemRoot != null)
             {
-                systemRoot = Path.GetFullPath(Path.Combine(fixtures, fixture.SystemRoot));
+                systemRoot = Path.GetFullPath(Path.Join(fixtures, fixture.SystemRoot));
                 arguments.AddRange(["-isystem", systemRoot]);
             }
 

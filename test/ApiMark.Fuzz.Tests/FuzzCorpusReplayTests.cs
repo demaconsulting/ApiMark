@@ -50,7 +50,7 @@ public class FuzzCorpusReplayTests
     public void FuzzCorpus_Registry_EveryTarget_IsRegistered()
     {
         // Arrange - the corpus folders that exist next to the tests
-        var corpusRoot = Path.Combine(AppContext.BaseDirectory, "Fuzz", "Corpus");
+        var corpusRoot = Path.Join(AppContext.BaseDirectory, "Fuzz", "Corpus");
         var folders = Directory.Exists(corpusRoot)
             ? Directory.GetDirectories(corpusRoot).Select(folder => Path.GetFileName(folder)).Order(StringComparer.Ordinal).ToList()
             : [];
@@ -226,7 +226,7 @@ public class FuzzCorpusReplayTests
     /// <returns>The paths of the seed files; empty when the corpus folder does not exist.</returns>
     private static List<string> Seeds(string target)
     {
-        var folder = Path.Combine(AppContext.BaseDirectory, "Fuzz", "Corpus", target);
+        var folder = Path.Join(AppContext.BaseDirectory, "Fuzz", "Corpus", target);
         return Directory.Exists(folder)
             ? [.. Directory.EnumerateFiles(folder, "*.seed").Order(StringComparer.Ordinal)]
             : [];
@@ -248,7 +248,7 @@ public class FuzzCorpusReplayTests
         public InputFiles(int count)
         {
             _folder = Directory.CreateTempSubdirectory("apimark-fuzz-tests-");
-            Paths = [.. Enumerable.Range(0, count).Select(index => Path.Combine(_folder.FullName, $"input-{index}.seed"))];
+            Paths = [.. Enumerable.Range(0, count).Select(index => Path.Join(_folder.FullName, $"input-{index}.seed"))];
             foreach (var path in Paths)
             {
                 File.WriteAllText(path, "{}");
