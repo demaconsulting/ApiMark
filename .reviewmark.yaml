@@ -120,7 +120,9 @@ reviews:
       - docs/verification/api-mark-core/emit-config.md
       - src/ApiMark.Core/EmitConfig.cs
       - src/ApiMark.Core/OutputFormat.cs
+      - src/ApiMark.Core/SingleFilePage.cs
       - test/ApiMark.Core.Tests/EmitConfigTests.cs
+      - test/ApiMark.Core.Tests/SingleFilePageTests.cs
   - id: ApiMark-Core-CompactHeadingMarkdownWriter
     title: Review that ApiMark Core CompactHeadingMarkdownWriter Implementation is Correct
     context:

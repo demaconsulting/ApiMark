@@ -232,6 +232,11 @@ also follow the description of the package declared in the same file. This scena
 verifies that the single `api.md` writer was completed. Tested by
 `VhdlEmitterSingleFile_Emit_PackageWithSubprograms_CompletesPage`.
 
+**The page starts with the duplicate-heading directive**: Emits a package with subprograms with the
+default options and with compact members and the title left out, and verifies that the first block of
+`api.md` is `<!-- markdownlint-disable MD024 -->` and that it is written once, as for every language.
+Tested by `VhdlEmitterSingleFile_Emit_PackageWithSubprograms_StartsWithDuplicateHeadingsDirective`.
+
 **Extended identifiers render literally**: Emits the extended-identifier model and verifies the
 headings `\\my\*name\\`, `\\my|pkg\\`, and `\\my\*func\\`, the bold entries of the architecture,
 type, constant, and component, and the cells `\\w|d\\`, `\\a|b\\`, and `\\x\*\\`. Tested by

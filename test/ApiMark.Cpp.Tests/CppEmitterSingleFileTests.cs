@@ -1165,6 +1165,31 @@ public class CppEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Validates that the single file starts with the directive that turns off the duplicate-heading
+    ///     lint rule, as in every language, also with compact members and with the title left out.
+    /// </summary>
+    /// <param name="compactMembers">Whether member headings are written as compact entries.</param>
+    /// <param name="omitTitle">Whether the top heading is left out.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void CppEmitterSingleFile_Emit_ValidModel_StartsWithDuplicateHeadingsDirective(bool compactMembers, bool omitTitle)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = compactMembers, OmitTitle = omitTitle, HeadingDepth = 2 };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the first block of api.md is the directive, and it appears once
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new ParagraphOperation("<!-- markdownlint-disable MD024 -->"), operations[0]);
+        Assert.Single(operations, op => op is ParagraphOperation { Text: "<!-- markdownlint-disable MD024 -->" });
+    }
+
+    /// <summary>
     ///     Validates that single-file headings, member bullets, table cells, and the Returns paragraph escape
     ///     the Markdown-significant characters of C++ names and types, while a pipe is left for the table
     ///     writer and a using-declaration is written as a code span.

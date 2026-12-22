@@ -258,6 +258,24 @@ sections:
           - EmitConfig_HeadingDepth_BelowMinimum_ThrowsArgumentOutOfRangeException
           - EmitConfig_HeadingDepth_AboveMaximum_ThrowsArgumentOutOfRangeException
           - EmitConfig_HeadingDepth_ValidNonDefault_SetsCorrectly
+      - id: ApiMarkCore-WriteConsistentPageText
+        title: ApiMark Core shall write every page in one text form on every operating system - LF line endings only, blocks separated by one blank line, exactly one final line ending, and empty table cells as a single space - and shall start the page of single-file output with a directive that turns off the duplicate-heading lint rule.
+        tags: [system]
+        justification: |
+          The generated pages are committed, diffed, linted, and read by AI agents. Output that
+          depends on the operating system it was generated on, mixes line endings, ends with a
+          blank line, or pads empty table cells differently from the others churns between runs
+          and fails Markdown linting on every page. Single-file output repeats heading texts by
+          design, so it carries the directive for the duplicate-heading rule in every language.
+          One shared writer and one shared single-file opener give every language the same form.
+        children:
+          - ApiMarkCore-FileMarkdownWriter-WriteLfLineEndings
+          - ApiMarkCore-FileMarkdownWriter-EndWithOneLineEnding
+          - ApiMarkCore-FileMarkdownWriter-WriteEmptyCellsCompact
+          - ApiMarkCore-SingleFilePage-OpenWithDuplicateHeadingsDirective
+          - ApiMarkCore-SingleFilePage-OpenCompactPage
+        tests:
+          - ApiMarkCore_SingleFilePage_ThroughFileWriter_WritesLintCleanPage
       - id: ApiMarkCore-GlobFileCollector-ProvideGlobFileCollector
         title: ApiMark Core shall provide a shared utility for discovering files from the filesystem using gitignore-style glob patterns.
         tags: [system]

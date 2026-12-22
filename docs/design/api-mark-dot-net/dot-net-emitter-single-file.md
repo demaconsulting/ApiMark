@@ -24,8 +24,12 @@ DotNetEmitterSingleFile holds references to:
 **DotNetEmitterSingleFile.Emit** (internal): Entry point called by
 `DotNetEmitter.Emit`. Dispatches to `EmitSingleFile`.
 
-**EmitSingleFile** (private): Opens a single writer via
-`factory.CreateMarkdown("", "api")` and writes the complete documentation tree
+**EmitSingleFile** (private): Opens a single writer with
+`SingleFilePage.Open(factory, config, depth + 2)` (which creates it via
+`factory.CreateMarkdown("", "api")` and starts it with `<!-- markdownlint-disable MD024 -->`, as
+every language's single file does, because overloads, members of the same name in different
+types, and sections such as `Parameters` repeat heading texts by design) and writes the
+complete documentation tree
 into that writer at heading levels `HeadingDepth` (assembly title),
 `HeadingDepth+1` (namespace), `HeadingDepth+2` (type), and `HeadingDepth+3`
 (individual members).
@@ -40,8 +44,8 @@ into that writer at heading levels `HeadingDepth` (assembly title),
   types stay headings and every H{depth+3} heading (members and `Inherited Members`) is
   written as an `<a id="{id}"></a>**{text}**` entry whose id is unique among every heading and
   anchor id of the page (see *CompactHeadingMarkdownWriter*). Without the option no wrapper is
-  created and the output is unchanged. With the option, the level `depth+2` is checked with
-  `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
+  created and the output is unchanged. With the option, `SingleFilePage.Open` checks the level
+  `depth+2` with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
   before `factory.CreateMarkdown` is called, so an invalid level never opens the writer.
 
 - The introductory description paragraph is resolved via
@@ -200,8 +204,8 @@ published and an earlier `api.md` is kept; the exception propagates.
 
 When `EmitConfig.CompactMembers` is set and the type level `depth+2` is deeper than H6
 (for example `HeadingDepth` 5 or 6, or 6 with `OmitTitle`, as a library caller can configure), `Emit` throws
-`ArgumentOutOfRangeException` from `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
-before `factory.CreateMarkdown` is called, so no `api.md` writer is created or left
+`ArgumentOutOfRangeException` from `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel` (through
+`SingleFilePage.Open`) before `factory.CreateMarkdown` is called, so no `api.md` writer is created or left
 undisposed. Otherwise exceptions from `IMarkdownWriterFactory.CreateMarkdown` or from writer
 methods propagate unchanged to the caller. No exceptions are caught or suppressed by
 this class.
@@ -210,6 +214,8 @@ this class.
 
 - **DotNetEmitter** — parent emitter providing shared static helpers.
 - **DotNetAstModel** — provides assembly data.
+- **SingleFilePage** (ApiMarkCore, part of *EmitConfig and OutputFormat*) — opens the `api.md`
+  writer with the duplicate-heading directive and the compact-members wrapper.
 - **CompactHeadingMarkdownWriter** (ApiMarkCore) — wraps the `api.md` writer when
   `EmitConfig.CompactMembers` is set.
 - **TypeLinkResolver** — constructed with `generateLinks: false` to produce plain-text

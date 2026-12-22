@@ -909,6 +909,31 @@ public class VhdlEmitterSingleFileTests
     }
 
     /// <summary>
+    ///     Validates that the single file starts with the directive that turns off the duplicate-heading
+    ///     lint rule, as in every language, also with compact members and with the title left out.
+    /// </summary>
+    /// <param name="compactMembers">Whether member headings are written as compact entries.</param>
+    /// <param name="omitTitle">Whether the top heading is left out.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void VhdlEmitterSingleFile_Emit_PackageWithSubprograms_StartsWithDuplicateHeadingsDirective(bool compactMembers, bool omitTitle)
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildPackageWithSubprogramsData();
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = compactMembers, OmitTitle = omitTitle, HeadingDepth = 2 };
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the first block of api.md is the directive, and it appears once
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new ParagraphOperation("<!-- markdownlint-disable MD024 -->"), operations[0]);
+        Assert.Single(operations, op => op is ParagraphOperation { Text: "<!-- markdownlint-disable MD024 -->" });
+    }
+
+    /// <summary>
     ///     Validates that extended identifiers render literally in single-file output: their backslashes
     ///     and asterisks are escaped in headings, bold entries, and table cells, while a pipe is left for
     ///     the table writer.

@@ -303,6 +303,11 @@ headings and no paragraph contains an explicit anchor. Tested by
 verifies that the single `api.md` writer was completed, so that the page is published by the file-system
 writer. Tested by `DotNetEmitterSingleFile_Emit_FixtureAssembly_CompletesPage`.
 
+**The page starts with the duplicate-heading directive**: Emits the fixture assembly with the default
+options and with compact members and the title left out, and verifies that the first block of `api.md`
+is `<!-- markdownlint-disable MD024 -->` and that it is written once, as for every language. Tested by
+`DotNetEmitterSingleFile_Emit_FixtureAssembly_StartsWithDuplicateHeadingsDirective`.
+
 **Required-members type in single-file output**: Verifies that the single-file output documents the implicit
 constructor of a type with `required` members and renders `public required string Path { get; init; }` and the
 `[SetsRequiredMembers]` constructor signature. Tested by

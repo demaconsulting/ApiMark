@@ -164,6 +164,133 @@ public sealed class FileMarkdownWriterTests : IDisposable
     }
 
     /// <summary>
+    ///     Verifies that every line of a page ends with <c>\n</c> on every operating system, also where
+    ///     the text passed in has <c>\r\n</c> or a lone <c>\r</c>: in a heading, a paragraph, inside a
+    ///     code fence, in a table cell, and in a link.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Complete_TextWithCrLfAndCr_WritesLfLineEndingsOnly()
+    {
+        // Arrange / Act: write every kind of block with Windows and old Mac line endings in its text
+        var content = WriteAndReadFile("line-endings", w =>
+        {
+            w.WriteHeading(1, "Title");
+            w.WriteParagraph("first\r\nsecond\rthird");
+            w.WriteSignature("csharp", "[Flags]\r\npublic enum Mode");
+            w.WriteTable(["Name", "Description"], [["A", "one\r\ntwo"]]);
+            w.WriteCodeBlock("", "a();\r\n\r\nb();\r");
+            w.WriteLink("Up", "../api.md");
+        });
+
+        // Assert: the exact page, with \n line endings only and one line ending at the end
+        Assert.Equal(
+            "# Title\n\n" +
+            "first\nsecond\nthird\n\n" +
+            "```csharp\n[Flags]\npublic enum Mode\n```\n\n" +
+            "| Name | Description |\n| --- | --- |\n| A | one\ntwo |\n\n" +
+            "```\na();\n\nb();\n\n```\n\n" +
+            "[Up](../api.md)\n",
+            content);
+    }
+
+    /// <summary>
+    ///     Verifies that a page whose last block is a paragraph ends with exactly one line ending,
+    ///     never with a blank line.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Complete_LastBlockParagraph_EndsWithOneLineEnding()
+    {
+        // Arrange / Act: a heading and a paragraph
+        var content = WriteAndReadFile("ends-paragraph", w =>
+        {
+            w.WriteHeading(1, "Title");
+            w.WriteParagraph("Text.");
+        });
+
+        // Assert: one blank line between the blocks and a single final line ending
+        Assert.Equal("# Title\n\nText.\n", content);
+    }
+
+    /// <summary>
+    ///     Verifies that a page whose last block is a code fence ends with the closing fence and one
+    ///     line ending.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Complete_LastBlockCodeFence_EndsWithOneLineEnding()
+    {
+        // Arrange / Act: a signature as the only block
+        var content = WriteAndReadFile("ends-fence", w => w.WriteSignature("cpp", "void f();"));
+
+        // Assert: the fence and a single final line ending
+        Assert.Equal("```cpp\nvoid f();\n```\n", content);
+    }
+
+    /// <summary>
+    ///     Verifies that paragraph text that starts or ends with line endings (including a lone
+    ///     <c>\r</c>) is still separated from the blocks around it by exactly one blank line, and that
+    ///     the page still ends with one line ending.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_WriteParagraph_TextWithSurroundingLineEndings_SeparatesBlocksByOneBlankLine()
+    {
+        // Arrange / Act: paragraphs ending with \r, \r\n, and \n\n, and one starting with \n
+        var content = WriteAndReadFile("surrounding-line-endings", w =>
+        {
+            w.WriteParagraph("one\r");
+            w.WriteParagraph("\ntwo\r\n");
+            w.WriteParagraph("three\n\n");
+        });
+
+        // Assert: one blank line between the paragraphs and one line ending at the end
+        Assert.Equal("one\n\ntwo\n\nthree\n", content);
+    }
+
+    /// <summary>
+    ///     Verifies that a page with no text is empty: no write, or only empty paragraphs and line
+    ///     endings, writes no bytes, and an empty paragraph between two blocks adds no blank line.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_Complete_NoText_WritesEmptyPage()
+    {
+        // Arrange / Act: a page with nothing, a page with only empty paragraphs, and a page with
+        // an empty paragraph between two others
+        var nothing = WriteAndReadFile("empty", _ => { });
+        var onlyEmpty = WriteAndReadFile("only-empty", w =>
+        {
+            w.WriteParagraph("");
+            w.WriteParagraph("\r\n");
+        });
+        var between = WriteAndReadFile("empty-between", w =>
+        {
+            w.WriteParagraph("a");
+            w.WriteParagraph("");
+            w.WriteParagraph("b");
+        });
+
+        // Assert: the empty pages have no bytes and the empty paragraph adds nothing
+        Assert.Equal("", nothing);
+        Assert.Equal("", onlyEmpty);
+        Assert.Equal("a\n\nb\n", between);
+    }
+
+    /// <summary>
+    ///     Verifies that an empty cell, or one of only white space, is written as a single space
+    ///     between its pipes, the compact form of every other cell, in data rows and in the header row.
+    /// </summary>
+    [Fact]
+    public void FileMarkdownWriter_WriteTable_EmptyCells_WritesSingleSpace()
+    {
+        // Arrange / Act: a table with an empty header cell and empty and white-space data cells
+        var content = WriteAndReadFile("empty-cells", w =>
+            w.WriteTable(["Name", ""], [["A", ""], ["", " \t"], ["B", "text"]]));
+
+        // Assert: every empty cell is "| |"
+        Assert.Equal(
+            "| Name | |\n| --- | --- |\n| A | |\n| | |\n| B | text |\n",
+            content);
+    }
+
+    /// <summary>
     ///     Verifies that the page appears only when the writer completes it, with all of its content,
     ///     and that after <see cref="IMarkdownWriter.Complete"/> is called the file handle is released
     ///     and the file can be opened for reading by another caller.

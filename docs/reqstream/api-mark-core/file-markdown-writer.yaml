@@ -52,6 +52,39 @@ sections:
               Inline Markdown link syntax is universally supported and produces
               clickable navigation in all standard renderers.
             tests: [FileMarkdownWriter_WriteLink_ValidArgs_WritesMarkdownLink]
+          - id: ApiMarkCore-FileMarkdownWriter-WriteLfLineEndings
+            title: FileMarkdownWriter shall end every line of a page with LF on every operating system, converting each CRLF and each lone CR in the text it is given to LF.
+            justification: |
+              Pages must be the same bytes wherever they are generated, so that a run on Windows and
+              a run on Linux give identical output and committed output does not churn. Text taken
+              from source files (documentation comments, signatures, default values) keeps the line
+              endings of the file, so without the conversion a Windows page mixed CRLF and LF lines,
+              which linters report and diffs show. LF is the line ending of Markdown tooling and of
+              the page list.
+            tests:
+              - FileMarkdownWriter_Complete_TextWithCrLfAndCr_WritesLfLineEndingsOnly
+              - FileMarkdownWriter_WriteParagraph_TextWithSurroundingLineEndings_SeparatesBlocksByOneBlankLine
+          - id: ApiMarkCore-FileMarkdownWriter-EndWithOneLineEnding
+            title: FileMarkdownWriter shall separate the blocks of a page by exactly one blank line and end a page that has content with exactly one line ending, writing a page without content as an empty file.
+            justification: |
+              A trailing blank line, or several blank lines between blocks, are lint findings
+              (final newline, multiple blank lines) on every page and churn in diffs, while they do
+              not change how Markdown renders. A page that ends with exactly one line ending is the
+              form that Markdown linters and fixers expect.
+            tests:
+              - FileMarkdownWriter_Complete_LastBlockParagraph_EndsWithOneLineEnding
+              - FileMarkdownWriter_Complete_LastBlockCodeFence_EndsWithOneLineEnding
+              - FileMarkdownWriter_WriteParagraph_TextWithSurroundingLineEndings_SeparatesBlocksByOneBlankLine
+              - FileMarkdownWriter_Complete_NoText_WritesEmptyPage
+          - id: ApiMarkCore-FileMarkdownWriter-WriteEmptyCellsCompact
+            title: FileMarkdownWriter shall write a table cell that is empty or only white space as a single space between its pipes.
+            justification: |
+              Tables are written in the compact style, with one space on each side of a cell's text.
+              An empty cell written with that padding has two spaces, which linters report as a
+              table that is in neither the compact nor the aligned style. A single space keeps the
+              table compact and lint-clean without inventing text that a reader could take for a
+              value, such as a default value of a parameter.
+            tests: [FileMarkdownWriter_WriteTable_EmptyCells_WritesSingleSpace]
           - id: ApiMarkCore-FileMarkdownWriter-PublishOnComplete
             title: FileMarkdownWriter shall, when Complete is called, write all pending content, replace the page with it in one step, and release the underlying file handle, and shall, when that replacement fails, throw the failure and leave the earlier page unchanged with no temporary file left.
             justification: |

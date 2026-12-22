@@ -209,6 +209,11 @@ placeholder, and not the private one. Tested by `CppEmitterSingleFile_Emit_Using
 that the single `api.md` writer was completed. Tested by
 `CppEmitterSingleFile_Emit_ValidModel_CompletesPage`.
 
+**The page starts with the duplicate-heading directive**: Emits the synthetic model with the default
+options and with compact members and the title left out, and verifies that the first block of `api.md`
+is `<!-- markdownlint-disable MD024 -->` and that it is written once, as for every language. Tested by
+`CppEmitterSingleFile_Emit_ValidModel_StartsWithDuplicateHeadingsDirective`.
+
 **Markdown-significant signatures render literally**: Emits the same model as the gradual test and
 verifies the headings `Box\<int\>`, `operator|(Flags, Flags)`, `take(Box\<int\> \*)`, and
 `operator\*(int \*)`, the member bullet `- **operator\*(int \*)**: Documented.`, the paragraph
