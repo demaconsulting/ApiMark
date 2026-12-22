@@ -1,0 +1,1 @@
+{"id":"0x1","kind":"TranslationUnitDecl","loc":{},"range":{"begin":{},"end":{}},"inner":[{"id":"0x2","kind":"CXXRecordDecl","loc":{"offset":1,"file":1,"line":1,"col":1,"tokLen":1},"name":"Typed","tagUsed":"struct","completeDefinition":true,"inner":[{"id":"0x21","kind":"FieldDecl","loc":{"offset":20,"col":9,"tokLen":1},"name":"TypedField","type":{"qualType":"int"}}]}]}
