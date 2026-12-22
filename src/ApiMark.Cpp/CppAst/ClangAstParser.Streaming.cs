@@ -453,9 +453,8 @@ internal sealed partial class ClangAstParser
     /// <returns>The JSON text of the pruned document.</returns>
     /// <exception cref="JsonException">Thrown when the output is not valid JSON or is cut short.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when a location's <c>offset</c>, <c>file</c>, or <c>line</c> has a value of the wrong JSON type,
-    ///     when a string the replay reads cannot be decoded (such as an escaped lone surrogate), or when the
-    ///     temporary file or scratch folder cannot be created or read.
+    ///     Thrown when a string the replay reads cannot be decoded (such as an escaped lone surrogate), or when
+    ///     the temporary file or scratch folder cannot be created or read.
     /// </exception>
     internal static string PruneAstForTests(string json, IReadOnlyList<string> headers, CppGeneratorOptions options)
     {
@@ -1140,7 +1139,9 @@ internal sealed partial class ClangAstParser
     /// <remarks>
     ///     A bare location is an object whose first property is a numeric <c>offset</c> that fits an
     ///     <see cref="int"/>, with <c>col</c> and <c>tokLen</c>; its <c>file</c> and <c>line</c> are taken
-    ///     when printed, and <c>presumedFile</c> and <c>includedFrom</c> are ignored, as clang does not
+    ///     when printed as a string and as a number that fits an <see cref="int"/>, and are ignored when
+    ///     printed as another JSON type, as is an <c>offset</c> of another type, so that a change to clang's
+    ///     output cannot fail the parse. <c>presumedFile</c> and <c>includedFrom</c> are ignored, as clang does not
     ///     de-duplicate them with the file and line. When <paramref name="parts"/> is given (a node's own
     ///     location), its <c>spellingLoc</c> and <c>expansionLoc</c> values are inspected too, in order.
     ///     The reader is advanced through the whole object, unless <paramref name="stopIfNotLocation"/>
@@ -1151,7 +1152,7 @@ internal sealed partial class ClangAstParser
     /// <param name="parts">Receives the location parts of a node location, or <see langword="null"/>.</param>
     /// <param name="location">Receives the location when <see cref="ProbeStatus.Location"/> is returned.</param>
     /// <returns>Whether the object is a bare location, or <see cref="ProbeStatus.Incomplete"/> when the data ends first.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when <c>offset</c>, <c>file</c>, or <c>line</c> has a value of the wrong JSON type.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when <c>file</c> holds a string that cannot be decoded (an escaped lone surrogate).</exception>
     private static ProbeStatus ReadLocationObject(
         ref Utf8JsonReader reader,
         bool stopIfNotLocation,
@@ -1187,10 +1188,16 @@ internal sealed partial class ClangAstParser
                         return ProbeStatus.Incomplete;
                     }
 
-                    isCandidate = reader.TryGetInt32(out offset);
+                    // An offset of another JSON type is not a location's; a nested value is skipped whole
+                    isCandidate = reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out offset);
                     if (!isCandidate && stopIfNotLocation)
                     {
                         return ProbeStatus.NotLocation;
+                    }
+
+                    if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray && !reader.TrySkip())
+                    {
+                        return ProbeStatus.Incomplete;
                     }
 
                     continue;
@@ -1285,13 +1292,14 @@ internal sealed partial class ClangAstParser
             return ProbeStatus.Incomplete;
         }
 
+        // A file or line of another JSON type is ignored, as if it were not printed
         switch (name)
         {
-            case LocationPropertyName.File when isCandidate:
+            case LocationPropertyName.File when isCandidate && reader.TokenType == JsonTokenType.String:
                 fields.File = reader.GetString();
                 break;
 
-            case LocationPropertyName.Line when isCandidate:
+            case LocationPropertyName.Line when isCandidate && reader.TokenType == JsonTokenType.Number:
                 if (reader.TryGetInt32(out var lineValue))
                 {
                     fields.Line = lineValue;

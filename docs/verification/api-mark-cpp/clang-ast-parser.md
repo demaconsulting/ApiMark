@@ -1163,6 +1163,14 @@ its members without an error, and that a struct of the supplied header after it 
 for a defect found by fuzzing, whose input is kept as a seed of the fuzz corpus. Tested by
 `ClangAstParser_ReadAstDocument_FilePathWithNulCharacter_IsNotOwned`.
 
+**Location values of an unexpected JSON type**: Verifies, on synthetic clang output pruned without running clang, that
+an `offset` or `line` that is not a number (a string, an object, or an array) and a `file` that is not a string (a
+number, `true`, `null`, an object, or an array), in a node's `loc`, its `spellingLoc` and `expansionLoc`, a `range`, or
+another object probed as a location, are ignored instead of failing pruning, and that a struct of the supplied header
+after them keeps its members. A regression test for a defect of the fuzz target's input class (the first campaign's
+oracle accepted the exception), whose inputs are kept as seeds of the fuzz corpus. Tested by
+`ClangAstParser_ReadAstDocument_LocationValuesOfUnexpectedType_AreIgnored`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.

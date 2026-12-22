@@ -139,8 +139,8 @@ generator, and reduced to a few kilobytes each: the declarations of other files 
 removed, every path is moved onto the fixed layout of the target, and the pointer ids are shortened. Some fixtures are
 presented as a header that is not selected, so that pruning drops their members. Hand-written seeds cover the edge
 paths: a location before the id and kind, a namespace with a reserved name, an empty location, roots that are not an
-object, a macro spelled in clang's scratch space, escaped names, deep nesting, a location of the wrong type, an id that
-cannot be decoded, repeated `inner` properties, and content after the root value. Regenerate them with:
+object, a macro spelled in clang's scratch space, escaped names, deep nesting, a location value of an unexpected JSON
+type, an id that cannot be decoded, repeated `inner` properties, and content after the root value. Regenerate them with:
 
 ```text
 pwsh ./fuzz/run-fuzz.ps1 -Mode Build
@@ -160,6 +160,14 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   `ArgumentException` from `Path.GetFullPath`, an exception the JSON reader does not document. clang never prints such
   a path, but the reader must not fail on it. Fixed: a path that cannot be resolved is not owned. A named unit test of
   `ClangAstParser` covers it. Repro: `clang-json/regression-nul-file-path.seed` (53 bytes).
+- ApiMark `ClangAstParser`: a location `offset` or `line` that is not a number, or a `file` that is not a string, in any
+  object that the replay probes as a location, made the streaming reader throw `InvalidOperationException` with the
+  raw message of `Utf8JsonReader`. The oracle of the first campaign accepted that exception, so the review of the
+  campaign found it. clang prints these values with fixed types, but the shape of its output changes
+  between versions, and the reader must tolerate it. Fixed: such a value is ignored, as if it were not printed. A named
+  unit test of `ClangAstParser` covers it. Repro: `clang-json/regression-location-offset-of-unexpected-type.seed`,
+  `regression-location-file-of-unexpected-type.seed`, and `regression-location-line-of-unexpected-type.seed` (20 to
+  29 bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).

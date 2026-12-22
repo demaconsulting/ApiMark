@@ -48,6 +48,8 @@ sections:
               - ClangAstParser_Parse_ClangFailsWithoutOutput_ThrowsInvalidOperationException
               - ClangAstParser_Parse_TemporaryFileWriteFails_ThrowsInvalidOperationException
               - ClangAstParser_ReadAstDocument_LocationBeforeIdAndKind_KeepsMembers
+              - ClangAstParser_ReadAstDocument_FilePathWithNulCharacter_IsNotOwned
+              - ClangAstParser_ReadAstDocument_LocationValuesOfUnexpectedType_AreIgnored
               - ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers
           - id: ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller
             title: >-

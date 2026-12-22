@@ -7417,6 +7417,66 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that pruning ignores a location value of an unexpected JSON type (an <c>offset</c>,
+    ///     <c>file</c>, or <c>line</c> that is not the number or string clang prints, in a node's <c>loc</c>, its
+    ///     <c>spellingLoc</c> or <c>expansionLoc</c>, a <c>range</c>, or any other object probed as a location)
+    ///     instead of failing, and keeps replaying the locations after it: the class of the supplied header that
+    ///     follows keeps its members.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect that the <c>clang-json</c> fuzz target exposes since its oracle stopped accepting
+    ///     the exception (<c>fuzz/corpus/clang-json/regression-location-*-of-unexpected-type.seed</c>,
+    ///     one seed each for <c>offset</c>, <c>file</c>, and <c>line</c>): the value was read with
+    ///     <see cref="Utf8JsonReader.TryGetInt32(out int)"/> or <see cref="Utf8JsonReader.GetString"/>, which throw
+    ///     <see cref="InvalidOperationException"/> for a token of another type.
+    /// </remarks>
+    /// <param name="properties">The properties of the class before the supplied header's class, with the unexpected value.</param>
+    [Theory]
+    [InlineData("\"loc\":{\"offset\":\"7\",\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":{\"line\":1},\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":[1,{}],\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":7,\"file\":5,\"line\":1,\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":7,\"file\":true,\"line\":1,\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":7,\"file\":{\"file\":\"a.h\"},\"line\":1,\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":7,\"file\":[\"a.h\"],\"line\":1,\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":7,\"line\":\"1\",\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"offset\":7,\"line\":{\"line\":1},\"col\":8,\"tokLen\":1}")]
+    [InlineData("\"loc\":{\"spellingLoc\":{\"offset\":\"7\",\"col\":8,\"tokLen\":1},\"expansionLoc\":{\"offset\":7,\"file\":5,\"line\":[],\"col\":8,\"tokLen\":1}}")]
+    [InlineData("\"range\":{\"begin\":{\"offset\":7,\"file\":null,\"col\":8,\"tokLen\":1},\"end\":{\"offset\":\"9\",\"col\":9,\"tokLen\":1}}")]
+    [InlineData("\"type\":{\"offset\":\"x\"},\"extra\":{\"offset\":{\"offset\":1},\"col\":1,\"tokLen\":1}")]
+    public void ClangAstParser_ReadAstDocument_LocationValuesOfUnexpectedType_AreIgnored(string properties)
+    {
+        // Arrange: a supplied header, and synthetic output with a class that holds the unexpected value
+        // followed by a class in the supplied header
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkPruneTypeTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var ownedHeader = Path.Join(tempDir, "owned.h");
+            File.WriteAllText(ownedHeader, string.Empty);
+            var owned = JsonSerializer.Serialize(ownedHeader);
+            var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+                $"{{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",{properties},\"name\":\"Odd\",\"tagUsed\":\"struct\"}}," +
+                $"{{\"id\":\"0x20\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":7,\"file\":{owned},\"line\":1,\"col\":8,\"tokLen\":1}}," +
+                "\"name\":\"Widget\",\"tagUsed\":\"struct\",\"completeDefinition\":true," +
+                "\"inner\":[{\"id\":\"0x21\",\"kind\":\"FieldDecl\",\"name\":\"WidgetField\",\"type\":{\"qualType\":\"int\"}}]}]}";
+            var options = new CppGeneratorOptions { LibraryName = "PruneType", PublicIncludeRoots = [tempDir] };
+
+            // Act
+            var pruned = ClangAstParser.PruneAstForTests(json, [ownedHeader], options);
+
+            // Assert: pruning succeeds, keeps the class with the unexpected value, and still owns the class of
+            // the supplied header after it
+            Assert.Contains("\"Odd\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"WidgetField\"", pruned, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a class of the supplied header whose <c>loc</c> comes before its <c>id</c> and
     ///     <c>kind</c> is returned with its members and source line, while a class of a header that is
     ///     not supplied, printed the same way, is not.

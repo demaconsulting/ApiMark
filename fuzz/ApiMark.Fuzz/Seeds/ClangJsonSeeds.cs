@@ -788,7 +788,8 @@ internal static class ClangJsonSeeds
             $"{{{Unit},\"inner\":[{{\"id\":\"0x2\",\"kind\":\"VarDecl\",\"loc\":{Loc(1, Owned)},\"inner\":" +
             new string('[', DeepNestingDepth) + new string(']', DeepNestingDepth) + "}]}");
 
-        // A location value of the wrong JSON type, and an id that cannot be decoded: documented errors
+        // A location value of an unexpected JSON type, which pruning ignores, and an id that cannot be decoded, a
+        // documented error
         yield return SeedGenerator.FromText(
             Target,
             "file-wrong-type",
