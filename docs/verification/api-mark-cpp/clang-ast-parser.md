@@ -1157,6 +1157,12 @@ output, `Parse` returns the early-`loc` struct `Widget` with its field `WidgetFi
 neither struct of the header that is not supplied, with no errors. Tested by
 `ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers`.
 
+**File path with a NUL character**: Verifies, on synthetic clang output pruned without running clang, that a struct
+whose location names a path holding a NUL character (a path no file system accepts) is treated as not owned and loses
+its members without an error, and that a struct of the supplied header after it keeps its members. A regression test
+for a defect found by fuzzing, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_ReadAstDocument_FilePathWithNulCharacter_IsNotOwned`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.

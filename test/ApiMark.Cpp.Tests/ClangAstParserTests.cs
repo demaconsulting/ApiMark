@@ -7372,6 +7372,51 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that pruning treats a location whose file path holds a NUL character, which no file system
+    ///     accepts, as a file that is not owned, instead of failing: the class in it loses its members and the
+    ///     class of the supplied header after it keeps them.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by fuzzing (<c>fuzz/corpus/clang-json/regression-nul-file-path.seed</c>):
+    ///     the path was resolved with <see cref="Path.GetFullPath(string)"/>, which throws
+    ///     <see cref="ArgumentException"/> for a NUL character.
+    /// </remarks>
+    [Fact]
+    public void ClangAstParser_ReadAstDocument_FilePathWithNulCharacter_IsNotOwned()
+    {
+        // Arrange: a supplied header, and synthetic output with a class in a path that holds a NUL character
+        // followed by a class in the supplied header
+        var tempDir = Path.Join(Path.GetTempPath(), "ApiMarkPruneNulTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var ownedHeader = Path.Join(tempDir, "owned.h");
+            File.WriteAllText(ownedHeader, string.Empty);
+            var nulPath = JsonSerializer.Serialize(ownedHeader + "\0.h");
+            var owned = JsonSerializer.Serialize(ownedHeader);
+            static string Record(string id, string name, string file) =>
+                $"{{\"id\":\"{id}\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":7,\"file\":{file},\"line\":1,\"col\":8,\"tokLen\":1}}," +
+                $"\"name\":\"{name}\",\"tagUsed\":\"struct\",\"completeDefinition\":true," +
+                $"\"inner\":[{{\"id\":\"{id}1\",\"kind\":\"FieldDecl\",\"name\":\"{name}Field\",\"type\":{{\"qualType\":\"int\"}}}}]}}";
+            var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+                Record("0x10", "Broken", nulPath) + "," + Record("0x20", "Widget", owned) + "]}";
+            var options = new CppGeneratorOptions { LibraryName = "PruneNul", PublicIncludeRoots = [tempDir] };
+
+            // Act
+            var pruned = ClangAstParser.PruneAstForTests(json, [ownedHeader], options);
+
+            // Assert: the class of the unusable path is not owned; the class of the supplied header still is
+            Assert.Contains("\"Broken\"", pruned, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"BrokenField\"", pruned, StringComparison.Ordinal);
+            Assert.Contains("\"WidgetField\"", pruned, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
     ///     Validates that a class of the supplied header whose <c>loc</c> comes before its <c>id</c> and
     ///     <c>kind</c> is returned with its members and source line, while a class of a header that is
     ///     not supplied, printed the same way, is not.

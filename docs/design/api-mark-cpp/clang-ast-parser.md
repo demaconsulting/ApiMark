@@ -1228,6 +1228,9 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   documents read back by `ExtractDeclarations`) when the walk ends or fails.
 - An unreadable header loses only the use-site doc comments (or concept text) read
   from it; parsing continues.
+- A location whose file path cannot be resolved (a path that holds a NUL character,
+  which `Path.GetFullPath` rejects) is treated by `IsOwned` as a file that is not
+  owned, so the declarations attributed to it are not documented; parsing continues.
 
 ### External Interfaces
 

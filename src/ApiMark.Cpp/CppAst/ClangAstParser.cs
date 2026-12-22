@@ -1484,7 +1484,8 @@ internal sealed partial class ClangAstParser
     /// </remarks>
     /// <param name="sourceFile">
     ///     The source file path from a clang AST node. May be null or empty for built-in
-    ///     or synthesized declarations — those are never considered owned.
+    ///     or synthesized declarations — those are never considered owned. A path that
+    ///     cannot be resolved (one that holds a NUL character) is never considered owned either.
     /// </param>
     /// <returns>
     ///     <see langword="true"/> when the file is under a configured include root and its
@@ -1507,8 +1508,21 @@ internal sealed partial class ClangAstParser
         }
 
         // Normalize the source path to resolve relative segments, mixed separators, and its
-        // actual on-disk casing, matching the normalization applied to _selectedHeaders.
-        var normalized = PathHelpers.NormalizeCase(Path.GetFullPath(sourceFile), _directoryEntryCache);
+        // actual on-disk casing, matching the normalization applied to _selectedHeaders. A path
+        // that cannot be resolved at all (Path.GetFullPath rejects a NUL character) names no file
+        // that could have been selected, so it is not owned rather than an error.
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(sourceFile);
+        }
+        catch (ArgumentException)
+        {
+            _isOwnedCache[sourceFile] = false;
+            return false;
+        }
+
+        var normalized = PathHelpers.NormalizeCase(fullPath, _directoryEntryCache);
 
         // Require the file to be under a public include root AND in the selected-headers set.
         // The selected-headers check excludes transitively-included dependency headers that
