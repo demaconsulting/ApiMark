@@ -42,8 +42,11 @@ run must unset it too.
   the current drive, and so do the input paths that spell them, so ownership is decided the same way on every
   operating system.
   - Handled by design: a `JsonException` when the input is not one valid JSON value, and an
-    `InvalidOperationException` of exactly that type for a location value of the wrong JSON type, a string that
-    cannot be decoded, or a temporary file that cannot be used.
+    `InvalidOperationException` of exactly that type when the input holds a string or property name that cannot be
+    decoded (an escaped lone surrogate, which clang never prints; the validity check records it even in an input that
+    it then rejects), or when the scratch folder or temporary file cannot be used (the exception wraps an
+    `IOException` or `UnauthorizedAccessException`). Any other `InvalidOperationException` is a defect: a value of an
+    unexpected JSON type must be tolerated, because the shape of clang's output changes between versions.
   - Oracles: the input is read first with the reader options of the parser (a JSON error on an input that this validity
     check accepts is a defect, and so is success on an input that it rejects). The pruned text must be one valid JSON
     value, no larger than the input; the root keeps every property in order, and every value other than `inner`; a root

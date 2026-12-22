@@ -22,9 +22,13 @@ namespace ApiMark.Fuzz.Targets;
 ///     <para>
 ///         Documented outcomes for an input, which return normally: a <see cref="JsonException"/> (or a subtype)
 ///         when the input is not one valid JSON value, and an <see cref="InvalidOperationException"/> of exactly
-///         that type when a location value has the wrong JSON type, a string cannot be decoded, or the temporary
-///         file cannot be written or read. A subtype of <see cref="InvalidOperationException"/>, such as
-///         <see cref="ObjectDisposedException"/>, is a defect. Every other exception escapes and is a defect.
+///         that type when the input holds a string or property name that cannot be decoded (an escaped lone
+///         surrogate, which clang never prints; the validity check records it, even in an input it then rejects), or
+///         when the temporary file or scratch folder cannot be used (the exception then wraps the
+///         <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> of the file system). Any other
+///         <see cref="InvalidOperationException"/>, including a subtype such as <see cref="ObjectDisposedException"/>,
+///         is a defect: the parser must tolerate a value of an unexpected JSON type. Every other exception escapes and
+///         is a defect.
 ///     </para>
 ///     <para>
 ///         Oracles: when pruning succeeds, <see cref="CheckPruned"/> checks the structural promises that hold by
@@ -79,7 +83,7 @@ internal static class ClangJsonTarget
         // The parser reads the text as UTF-8 bytes, so the validity check and the size oracle use the same bytes
         var text = TargetSupport.Decode(data);
         var bytes = Encoding.UTF8.GetBytes(text);
-        var input = TryReadFirstValue(bytes);
+        var input = TryReadFirstValue(bytes, out var hasUndecodableString);
 
         string pruned;
         try
@@ -92,10 +96,10 @@ internal static class ClangJsonTarget
             // the pruned document that the parser wrote was not valid JSON
             return;
         }
-        catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException))
+        catch (InvalidOperationException ex) when (IsDocumentedFailure(ex, hasUndecodableString))
         {
-            // A location value of the wrong type, a string that cannot be decoded, or a temporary file that cannot
-            // be used: the documented outcome. A subtype, such as ObjectDisposedException, is a defect
+            // A string that cannot be decoded, or a temporary file that cannot be used: the documented outcome. Any
+            // other InvalidOperationException escapes and is a defect
             return;
         }
 
@@ -114,10 +118,30 @@ internal static class ClangJsonTarget
     /// <returns>The text of the pruned document.</returns>
     /// <exception cref="JsonException">Thrown when the text is not one valid JSON value.</exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when a location value has the wrong JSON type, a string cannot be decoded, or the temporary file
-    ///     cannot be used.
+    ///     Thrown when a string or property name the parser reads cannot be decoded, or the temporary file or scratch
+    ///     folder cannot be used.
     /// </exception>
     internal static string Prune(string text) => ClangAstParser.PruneAstForTests(text, [SelectedHeader], Options);
+
+    /// <summary>
+    ///     Tells whether an <see cref="InvalidOperationException"/> from pruning is a documented outcome for the input
+    ///     rather than a defect.
+    /// </summary>
+    /// <remarks>
+    ///     These are the only sources of the exception that pruning documents: <see cref="Utf8JsonReader"/> throws it
+    ///     when the parser decodes a string or property name that holds an escaped lone surrogate, and the parser throws
+    ///     it, wrapping the cause, when the scratch folder or the temporary file cannot be created or read. Only the exact
+    ///     type is accepted, so a subtype such as <see cref="ObjectDisposedException"/> is a defect too.
+    /// </remarks>
+    /// <param name="exception">The exception that pruning threw.</param>
+    /// <param name="hasUndecodableString">
+    ///     Whether the validity check read a string or property name that cannot be decoded, before the end of the
+    ///     input's first value or before the point where it rejected the input.
+    /// </param>
+    /// <returns>True when the exception is documented for the input; false when it is a defect.</returns>
+    internal static bool IsDocumentedFailure(InvalidOperationException exception, bool hasUndecodableString) =>
+        exception.GetType() == typeof(InvalidOperationException) &&
+        (hasUndecodableString || exception.InnerException is IOException or UnauthorizedAccessException);
 
     /// <summary>
     ///     Checks a pruned document against the promises of pruning, and throws for the first one it breaks.
@@ -284,13 +308,18 @@ internal static class ClangJsonTarget
     ///     the first value.
     /// </remarks>
     /// <param name="bytes">The UTF-8 bytes of the input.</param>
+    /// <param name="hasUndecodableString">
+    ///     Receives whether a string or property name that cannot be decoded was read, before the end of the first
+    ///     value or before the point where the input was rejected; the parser reads the same tokens up to there.
+    /// </param>
     /// <returns>The value, or null when the input does not start with one valid JSON value.</returns>
-    internal static JsonNodeTree? TryReadFirstValue(byte[] bytes)
+    internal static JsonNodeTree? TryReadFirstValue(byte[] bytes, out bool hasUndecodableString)
     {
+        hasUndecodableString = false;
         try
         {
             var reader = new Utf8JsonReader(bytes, ReaderOptions);
-            return reader.Read() ? JsonNodeTree.Read(ref reader, InnerName) : null;
+            return reader.Read() ? JsonNodeTree.Read(ref reader, InnerName, ref hasUndecodableString) : null;
         }
         catch (JsonException)
         {
@@ -313,7 +342,9 @@ internal static class ClangJsonTarget
                 return null;
             }
 
-            var value = JsonNodeTree.Read(ref reader, InnerName);
+            // Only the input's flag decides an outcome; the pruned document's is not needed
+            var hasUndecodableString = false;
+            var value = JsonNodeTree.Read(ref reader, InnerName, ref hasUndecodableString);
             return reader.Read() ? null : value;
         }
         catch (JsonException)

@@ -66,10 +66,19 @@ a stack frame. Tested by `FuzzCorpus_SeedReplay_IncludeStackTrace_DescribesExcep
 **Resource exhaustion is not one failure**: an `OutOfMemoryException` reaches the caller. Tested by
 `FuzzCorpus_SeedReplay_ResourceFatalException_IsRethrown`.
 
-**Documented errors are handled**: input that is not valid JSON, a location file of the wrong JSON type, and a
-property name that holds an escaped lone surrogate return normally. Tested by
-`ClangJsonTarget_Run_InvalidJson_ReturnsNormally`, `ClangJsonTarget_Run_LocationFileOfWrongJsonType_ReturnsNormally`,
-and `ClangJsonTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally`.
+**Documented errors are handled**: input that is not valid JSON and a property name that holds an escaped lone
+surrogate return normally. Tested by `ClangJsonTarget_Run_InvalidJson_ReturnsNormally` and
+`ClangJsonTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally`.
+
+**Unexpected JSON types are tolerated**: a location file that is a number is ignored, pruning succeeds, and the target
+accepts the pruned document. Tested by `ClangJsonTarget_Prune_LocationFileOfUnexpectedJsonType_IsIgnored`.
+
+**Only documented exceptions are accepted**: an `InvalidOperationException` is accepted only when the validity check
+recorded a string that cannot be decoded (also in an input it then rejects) or when it wraps the `IOException` or
+`UnauthorizedAccessException` of the scratch folder or temporary file; any other one, and any subtype, is a defect.
+Tested by `ClangJsonTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect`,
+`ClangJsonTarget_IsDocumentedFailure_DocumentedInvalidOperation_IsAccepted`, and
+`ClangJsonTarget_TryReadFirstValue_UndecodableString_IsRecorded`.
 
 **Ownership on every operating system**: with the fixed layout, a record of the selected header keeps its field and a
 record of another header loses it. Tested by `ClangJsonTarget_Run_SelectedHeaderDeclaration_KeepsInner`.

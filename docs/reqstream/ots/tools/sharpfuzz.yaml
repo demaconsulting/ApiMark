@@ -35,7 +35,10 @@ sections:
               - FuzzCorpus_SeedReplay_IncludeStackTrace_DescribesExceptionWithStack
               - FuzzCorpus_SeedReplay_ResourceFatalException_IsRethrown
               - ClangJsonTarget_Run_InvalidJson_ReturnsNormally
-              - ClangJsonTarget_Run_LocationFileOfWrongJsonType_ReturnsNormally
+              - ClangJsonTarget_Prune_LocationFileOfUnexpectedJsonType_IsIgnored
+              - ClangJsonTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect
+              - ClangJsonTarget_IsDocumentedFailure_DocumentedInvalidOperation_IsAccepted
+              - ClangJsonTarget_TryReadFirstValue_UndecodableString_IsRecorded
               - ClangJsonTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally
               - ClangJsonTarget_Run_SelectedHeaderDeclaration_KeepsInner
               - ClangJsonTarget_CheckPruned_RealPruneOutput_DoesNotThrow

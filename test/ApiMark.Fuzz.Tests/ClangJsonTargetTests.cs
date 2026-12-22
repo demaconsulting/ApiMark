@@ -37,19 +37,88 @@ public class ClangJsonTargetTests
     }
 
     /// <summary>
-    ///     Verifies that a location whose file has the wrong JSON type is handled: the documented error is not a
-    ///     defect.
+    ///     Verifies that a location whose file has an unexpected JSON type is tolerated: pruning ignores the file and
+    ///     succeeds, and the target accepts the pruned document.
     /// </summary>
     [Fact]
-    public void ClangJsonTarget_Run_LocationFileOfWrongJsonType_ReturnsNormally()
+    public void ClangJsonTarget_Prune_LocationFileOfUnexpectedJsonType_IsIgnored()
     {
         // Arrange - a record whose location file is a number
-        var data = Encoding.UTF8.GetBytes(
+        var text =
             "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[{\"id\":\"0x2\",\"kind\":\"CXXRecordDecl\"," +
-            "\"loc\":{\"offset\":1,\"file\":1,\"line\":1,\"col\":1,\"tokLen\":1},\"name\":\"A\"}]}");
+            "\"loc\":{\"offset\":1,\"file\":1,\"line\":1,\"col\":1,\"tokLen\":1},\"name\":\"A\"}]}";
 
-        // Act and Assert - no exception escapes
-        ClangJsonTarget.Run(data);
+        // Act - prune with the fixed layout, then run the whole target with its oracles
+        var pruned = ClangJsonTarget.Prune(text);
+        ClangJsonTarget.Run(Encoding.UTF8.GetBytes(text));
+
+        // Assert - pruning succeeded and kept the record
+        Assert.Contains("\"name\":\"A\"", pruned, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the target reports as a defect an <see cref="InvalidOperationException"/> that pruning does not
+    ///     document for the input: one with no file-system cause, from an input with no string that cannot be decoded,
+    ///     and any subtype.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect()
+    {
+        // Act and Assert - the exception of a value of an unexpected JSON type, on an input whose strings decode
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(
+            new InvalidOperationException("Cannot get the value of a token type 'String' as a number."),
+            hasUndecodableString: false));
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(
+            new InvalidOperationException("Wrapped.", new FormatException()),
+            hasUndecodableString: false));
+
+        // Act and Assert - a subtype is a defect even when its cause would be documented
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(new ObjectDisposedException("spool"), hasUndecodableString: true));
+    }
+
+    /// <summary>
+    ///     Verifies that the target accepts the documented <see cref="InvalidOperationException"/> outcomes: an input
+    ///     with a string that cannot be decoded, and a scratch folder or temporary file that cannot be used.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_IsDocumentedFailure_DocumentedInvalidOperation_IsAccepted()
+    {
+        // Act and Assert
+        Assert.True(ClangJsonTarget.IsDocumentedFailure(
+            new InvalidOperationException("Cannot read invalid UTF-16 JSON text as string."),
+            hasUndecodableString: true));
+        Assert.True(ClangJsonTarget.IsDocumentedFailure(
+            new InvalidOperationException("Failed to read the temporary file.", new IOException("disk")),
+            hasUndecodableString: false));
+        Assert.True(ClangJsonTarget.IsDocumentedFailure(
+            new InvalidOperationException("Failed to create the temporary file.", new UnauthorizedAccessException("denied")),
+            hasUndecodableString: false));
+    }
+
+    /// <summary>
+    ///     Verifies that the validity check records a string that cannot be decoded, also in an input that it rejects
+    ///     after that string, and records nothing for strings that decode.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_TryReadFirstValue_UndecodableString_IsRecorded()
+    {
+        // Act
+        var value = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("[\"\\ud800\"]"), out var valueFlag);
+        var name = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"a\\udc00\":1}"), out var nameFlag);
+        var rejected = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"\\ud800\","), out var rejectedFlag);
+        var decodable = ClangJsonTarget.TryReadFirstValue(
+            Encoding.UTF8.GetBytes("{\"\\u0041\":\"\\u00e9\\ud83d\\ude00\"}"),
+            out var decodableFlag);
+
+        // Assert
+        Assert.NotNull(value);
+        Assert.True(valueFlag);
+        Assert.NotNull(name);
+        Assert.True(nameFlag);
+        Assert.Null(rejected);
+        Assert.True(rejectedFlag);
+        Assert.NotNull(decodable);
+        Assert.False(decodableFlag);
     }
 
     /// <summary>
@@ -95,7 +164,7 @@ public class ClangJsonTargetTests
     {
         // Arrange - the real pruned document of a document whose pruning drops a child array
         var bytes = Encoding.UTF8.GetBytes(OwnershipAst);
-        var input = ClangJsonTarget.TryReadFirstValue(bytes)!;
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
         var pruned = ClangJsonTarget.Prune(OwnershipAst);
 
         // Act and Assert - no exception
@@ -111,7 +180,7 @@ public class ClangJsonTargetTests
         // Arrange - a fabricated pruned document without the root's range
         var text = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"range\":{},\"inner\":[]}";
         var bytes = Encoding.UTF8.GetBytes(text);
-        var input = ClangJsonTarget.TryReadFirstValue(bytes)!;
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
 
         // Act
         var exception = Assert.Throws<FuzzCrashException>(() =>
@@ -130,7 +199,7 @@ public class ClangJsonTargetTests
         // Arrange - a fabricated pruned document with one of two top-level nodes
         var text = "{\"id\":\"0x1\",\"inner\":[{\"id\":\"0x2\"},{\"id\":\"0x3\"}]}";
         var bytes = Encoding.UTF8.GetBytes(text);
-        var input = ClangJsonTarget.TryReadFirstValue(bytes)!;
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
 
         // Act
         var exception = Assert.Throws<FuzzCrashException>(() =>
@@ -149,7 +218,7 @@ public class ClangJsonTargetTests
         // Arrange - the same document, claimed to come from a smaller input
         var text = "{\"id\":\"0x1\",\"inner\":[]}";
         var bytes = Encoding.UTF8.GetBytes(text);
-        var input = ClangJsonTarget.TryReadFirstValue(bytes)!;
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
 
         // Act
         var exception = Assert.Throws<FuzzCrashException>(() => ClangJsonTarget.CheckPruned(input, text, bytes.Length - 1));
@@ -167,7 +236,7 @@ public class ClangJsonTargetTests
         // Arrange - a fabricated pruned document whose node changed its name
         var text = "{\"inner\":[{\"id\":\"0x2\",\"name\":\"A\",\"inner\":[1]}]}";
         var bytes = Encoding.UTF8.GetBytes(text);
-        var input = ClangJsonTarget.TryReadFirstValue(bytes)!;
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
 
         // Act
         var exception = Assert.Throws<FuzzCrashException>(() =>
@@ -184,8 +253,8 @@ public class ClangJsonTargetTests
     public void ClangJsonTarget_TryReadFirstValue_TrailingContentAndInvalidJson_ReadsFirstValueOnly()
     {
         // Act
-        var withTrailing = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"a\":1} not json"));
-        var invalid = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"a\":"));
+        var withTrailing = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"a\":1} not json"), out _);
+        var invalid = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"a\":"), out _);
 
         // Assert
         Assert.NotNull(withTrailing);
