@@ -419,12 +419,15 @@ public sealed partial class XmlDocReader
             ParagraphSeparator);
     }
 
-    /// <summary>The separator between the texts of repeated elements rendered on one line.</summary>
+    /// <summary>
+    ///     The separator between the texts of repeated elements, and between <c>&lt;para&gt;</c>
+    ///     paragraphs, rendered on one line.
+    /// </summary>
     private const string SingleLineSeparator = " ";
 
     /// <summary>
-    ///     The separator between the texts of repeated elements rendered as Markdown blocks: a blank
-    ///     line, so each element's text is its own paragraph.
+    ///     The separator between the texts of repeated elements, and around each <c>&lt;para&gt;</c>,
+    ///     rendered as Markdown blocks: a blank line, so each text is its own paragraph.
     /// </summary>
     private const string ParagraphSeparator = "\n\n";
 
@@ -848,8 +851,9 @@ public sealed partial class XmlDocReader
                 }
                 else if (node is XElement paraElement && paraElement.Name.LocalName == "para")
                 {
-                    // Flush after so each <para> ends a distinct prose part rather than
-                    // merging with following content
+                    // Flush before and after so each <para> is a distinct prose part rather than
+                    // merging with the content before or after it
+                    FlushProse();
                     ProcessNodes(paraElement.Nodes());
                     FlushProse();
                 }
@@ -1355,8 +1359,15 @@ public sealed partial class XmlDocReader
 
                 break;
             case "para":
+                // A <para> is a paragraph of its own: a blank line on both sides keeps it apart from
+                // the prose and the other paragraphs around it (NormalizeDocumentationText collapses
+                // adjacent separators, so an empty <para/> or a <para> next to a list or code block
+                // still leaves one blank line). A single line cannot hold a paragraph break, so there
+                // the paragraphs are separated by one space, like repeated <summary> elements.
+                var paragraphBreak = singleLine ? SingleLineSeparator : ParagraphSeparator;
+                builder.Append(paragraphBreak);
                 AppendNodeText(builder, element.Nodes(), singleLine, codeBlocks, linkContext);
-                builder.AppendLine();
+                builder.Append(paragraphBreak);
                 break;
             case "c":
                 // Render inline code in backticks so markdown consumers display it as

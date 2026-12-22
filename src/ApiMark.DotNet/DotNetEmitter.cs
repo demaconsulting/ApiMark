@@ -1394,6 +1394,33 @@ internal sealed class DotNetEmitter : IApiEmitter
         _ => 2,
     };
 
+    /// <summary>
+    ///     Orders the members of a type (or of a C# 14 extension block) the way its page and its section
+    ///     list them: instance constructors, then the static constructor (see
+    ///     <see cref="GetConstructorOrder"/>), then every other member by the name it is shown with,
+    ///     compared by ordinal value.
+    /// </summary>
+    /// <remarks>
+    ///     The name compared is the member's C# name as declared, without parameters (see
+    ///     <see cref="GetDeclaredMemberName"/>), which is the start of its heading and table row: an
+    ///     explicit interface implementation sorts as <c>IJsonLineInfo.LineNumber</c>, where its rows show
+    ///     it, not under its metadata name <c>Newtonsoft.Json.IJsonLineInfo.LineNumber</c>; every other
+    ///     member's declared name is its metadata name. Members whose shown names tie (explicit
+    ///     implementations of two interfaces that read alike) fall back to the metadata name, so the order
+    ///     never depends on the order the assembly lists them in. Ordinal comparison keeps the order
+    ///     independent of the machine's culture. Shared by every emitter path that lists, allocates pages
+    ///     for, or links to a type's members, so they always agree. Reads only metadata; thread-safe.
+    /// </remarks>
+    /// <typeparam name="TMember">The member type.</typeparam>
+    /// <param name="members">The members to order.</param>
+    /// <returns>The members in listing order.</returns>
+    internal static IOrderedEnumerable<TMember> OrderMembers<TMember>(IEnumerable<TMember> members)
+        where TMember : IMemberDefinition =>
+        members
+            .OrderBy(m => GetConstructorOrder(m))
+            .ThenBy(m => GetDeclaredMemberName(m), StringComparer.Ordinal)
+            .ThenBy(m => m.Name, StringComparer.Ordinal);
+
     /// <summary>Returns <c>true</c> when <paramref name="field"/> is a compiler-generated backing field.</summary>
     /// <remarks>
     ///     Auto-property and primary-constructor-property backing fields are named with angle

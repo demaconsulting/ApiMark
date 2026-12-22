@@ -5865,8 +5865,8 @@ public class XmlDocReaderTests
 
     /// <summary>
     ///     Validates that the indentation between paragraphs, lists, and code blocks adds no blank
-    ///     line: consecutive <c>&lt;para&gt;</c> elements stay on consecutive lines, a list stays
-    ///     separated by one blank line, and the code block content is unchanged.
+    ///     line: consecutive <c>&lt;para&gt;</c> elements are separated by exactly one blank line, a
+    ///     list stays separated by one blank line, and the code block content is unchanged.
     /// </summary>
     [Fact]
     public void XmlDocReader_GetRemarks_IndentationBetweenBlocks_AddsNoBlankLine()
@@ -5896,8 +5896,266 @@ public class XmlDocReaderTests
 
             // Assert
             Assert.Equal(
-                "First.\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.",
+                "First.\n\nSecond.\n\n- One.\n- Two.\n\n```csharp\nif (x)\n    y();\n```\n\nLast.",
                 remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that each <c>&lt;para&gt;</c> of a summary is its own paragraph in the multi-line
+    ///     rendering, and that the single-line rendering keeps them on one line, separated by one space.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetSummaryMarkdown_ConsecutiveParas_SeparatedByBlankLine()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Widget">
+              <summary>
+                <para>First paragraph.</para>
+                <para>Second paragraph.</para>
+              </summary>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("First paragraph.\n\nSecond paragraph.", reader.GetSummaryMarkdown("T:Foo.Widget"));
+            Assert.Equal("First paragraph. Second paragraph.", reader.GetSummary("T:Foo.Widget"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a <c>&lt;para&gt;</c> written right after text, without whitespace between them,
+    ///     still starts a paragraph of its own, that text after it is a paragraph too, and that an empty
+    ///     <c>&lt;para/&gt;</c> leaves one blank line rather than several.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_ParaAdjacentToTextAndEmptyPara_EachParagraphSeparated()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Widget">
+              <remarks>Intro<para>One.</para><para/>Tail<para/><para/>End.</remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Widget");
+
+            // Assert
+            Assert.Equal("Intro\n\nOne.\n\nTail\n\nEnd.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that a <c>&lt;para&gt;</c> holding a multi-line <c>&lt;code&gt;</c> block keeps the
+    ///     block fenced between its prose and the next paragraph, each separated by one blank line.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_ParaWithCodeBlock_FencesBlockBetweenParagraphs()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Widget">
+              <remarks>
+                <para>Use it like this:
+                <code>
+                var x = 1;
+                var y = 2;
+                </code>
+                </para>
+                <para>After.</para>
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Widget");
+
+            // Assert
+            Assert.Equal("Use it like this:\n\n```csharp\nvar x = 1;\nvar y = 2;\n```\n\nAfter.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the <c>&lt;para&gt;</c> elements of <c>&lt;returns&gt;</c> and
+    ///     <c>&lt;value&gt;</c> are separate paragraphs.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetReturnsAndValue_Paras_SeparatedByBlankLine()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Widget.Run">
+              <returns><para>R1.</para><para>R2.</para></returns>
+            </member>
+            <member name="P:Foo.Widget.Size">
+              <value><para>V1.</para><para>V2.</para></value>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+
+            // Assert
+            Assert.Equal("R1.\n\nR2.", reader.GetReturns("M:Foo.Widget.Run"));
+            Assert.Equal("V1.\n\nV2.", reader.GetValue("P:Foo.Widget.Size"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the table-cell readers (parameters, type parameters, and exceptions) keep the
+    ///     <c>&lt;para&gt;</c> paragraphs of a description on one line, separated by one space, including a
+    ///     paragraph written right after text and one holding a multi-line code block.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_TableCellReaders_Paras_JoinedBySpaceOnOneLine()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Widget.Run``1(System.Int32)">
+              <typeparam name="T">Intro<para>T1.</para><para>T2.</para></typeparam>
+              <param name="a"><para>P1.</para>
+                <para>P2:
+                <code>
+                x = 1;
+                y = 2;
+                </code>
+                </para>
+              </param>
+              <exception cref="T:System.Exception"><para>E1.</para><para/><para>E2.</para></exception>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var reader = new XmlDocReader(path);
+            var id = "M:Foo.Widget.Run``1(System.Int32)";
+
+            // Assert
+            Assert.Equal("Intro T1. T2.", Assert.Single(reader.GetTypeParameters(id)).Description);
+            Assert.Equal("P1. P2: `x = 1; y = 2;`", Assert.Single(reader.GetParams(id)).Description);
+            Assert.Equal("E1. E2.", Assert.Single(reader.GetExceptionDetails(id)).Description);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that <c>&lt;para&gt;</c> elements inside list items keep each item on one line, in
+    ///     bullet and table lists alike, with the paragraphs separated by one space.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_ParasInListItems_KeepItemsOnOneLine()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="T:Foo.Widget">
+              <remarks>
+                <list type="bullet">
+                  <item><description><para>A1.</para><para>A2.</para></description></item>
+                </list>
+                <list type="table">
+                  <item><term><para>K</para></term><description><para>D1.</para><para>D2.</para></description></item>
+                </list>
+              </remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("T:Foo.Widget");
+
+            // Assert
+            Assert.Equal("- A1. A2.\n\n| Term | Description |\n| --- | --- |\n| K | D1. D2. |", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that the <c>&lt;para&gt;</c> paragraphs of documentation inherited through
+    ///     <c>&lt;inheritdoc/&gt;</c> stay separate paragraphs.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetRemarks_InheritedParas_SeparatedByBlankLine()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Derived.Run">
+              <inheritdoc cref="M:Foo.Base.Run" />
+            </member>
+            <member name="M:Foo.Base.Run">
+              <remarks><para>First.</para><para>Second.</para></remarks>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var remarks = new XmlDocReader(path).GetRemarks("M:Foo.Derived.Run");
+
+            // Assert
+            Assert.Equal("First.\n\nSecond.", remarks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    ///     Validates that an example's <c>&lt;para&gt;</c> is a prose part of its own, apart from the text
+    ///     written right before and after it.
+    /// </summary>
+    [Fact]
+    public void XmlDocReader_GetExampleBlocks_ParaBetweenText_IsSeparateProsePart()
+    {
+        // Arrange
+        var path = WriteXmlDoc("""
+            <member name="M:Foo.Bar.Sample">
+              <example>Intro<para>Middle.</para>Tail</example>
+            </member>
+            """);
+        try
+        {
+            // Act
+            var blocks = new XmlDocReader(path).GetExampleBlocks("M:Foo.Bar.Sample");
+
+            // Assert
+            Assert.Equal(
+                [(false, "Intro", string.Empty), (false, "Middle.", string.Empty), (false, "Tail", string.Empty)],
+                blocks.ToArray());
         }
         finally
         {

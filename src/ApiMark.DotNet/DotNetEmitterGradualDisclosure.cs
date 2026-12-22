@@ -719,12 +719,10 @@ internal sealed class DotNetEmitterGradualDisclosure
     /// <returns>The non-operator members and the operator methods, each deterministically ordered.</returns>
     private (List<IMemberDefinition> Members, List<MethodDefinition> OperatorMethods) CollectTypePageMembers(TypeDefinition type)
     {
-        // Collect visible members: constructors first, then by name, compared by ordinal value so the
-        // order never depends on the machine's culture
-        var allMembers = _emitter.GetVisibleMembers(type)
-            .Concat(GetExtensionCandidateMembers(type).Where(_emitter.ShouldIncludeMember))
-            .OrderBy(GetConstructorOrder)
-            .ThenBy(m => m.Name, StringComparer.Ordinal)
+        // Collect visible members: constructors first, then by shown name, compared by ordinal value so
+        // the order never depends on the machine's culture
+        var allMembers = OrderMembers(_emitter.GetVisibleMembers(type)
+                .Concat(GetExtensionCandidateMembers(type).Where(_emitter.ShouldIncludeMember)))
             .ToList();
 
         // Separate operator overloads: all operators share a single operators.md page
@@ -1473,14 +1471,12 @@ internal sealed class DotNetEmitterGradualDisclosure
 
         var typeFolder = $"{namespaceFolderPath}/{GetTypeFileName(type)}";
 
-        // Mirror CollectTypePageMembers: constructors first, then by ordinal name; operators
+        // Mirror CollectTypePageMembers: constructors first, then by shown name (OrderMembers); operators
         // segregated onto their own shared "operators" page; C# 14 extension members allocated
         // together with the type's own members.
-        var allMembers = DotNetEmitter.GetCandidateMembers(type)
-            .Concat(GetExtensionCandidateMembers(type))
-            .Where(isMemberEmitted)
-            .OrderBy(GetConstructorOrder)
-            .ThenBy(m => m.Name, StringComparer.Ordinal)
+        var allMembers = OrderMembers(DotNetEmitter.GetCandidateMembers(type)
+                .Concat(GetExtensionCandidateMembers(type))
+                .Where(isMemberEmitted))
             .ToList();
 
         var operatorMethods = OrderOperators(allMembers.OfType<MethodDefinition>().Where(IsOperator));
