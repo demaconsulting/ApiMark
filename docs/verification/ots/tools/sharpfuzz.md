@@ -74,10 +74,15 @@ surrogate return normally. Tested by `ClangJsonTarget_Run_InvalidJson_ReturnsNor
 **Unexpected JSON types are tolerated**: a location file that is a number is ignored, pruning succeeds, and the target
 accepts the pruned document. Tested by `ClangJsonTarget_Prune_LocationFileOfUnexpectedJsonType_IsIgnored`.
 
-**Only documented exceptions are accepted**: an `InvalidOperationException` is accepted only when the validity check
-recorded a string that cannot be decoded (also in an input it then rejects) or when it wraps the `IOException` or
-`UnauthorizedAccessException` of the scratch folder or temporary file; any other one, and any subtype, is a defect.
-Tested by `ClangJsonTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect`,
+**Only documented exceptions are accepted**: an `InvalidOperationException` is accepted only when it is a decode failure
+of System.Text.Json (thrown by that assembly, without an inner exception) whose message the validity check got from the
+same reader for a string of the input (also in an input it then rejects), through both `GetString` and
+`ValueTextEquals`, or when it wraps the `IOException` or `UnauthorizedAccessException` of the scratch folder or
+temporary file; any other one is a defect, also for an input that holds a string that cannot be decoded
+(System.Text.Json reading a number as a string, the decode message thrown by other code or wrapped with another cause, a
+decode failure of a string the input does not hold), and so is any subtype. Tested by
+`ClangJsonTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect`,
+`ClangJsonTarget_IsDocumentedFailure_InvalidOperationOutsideDecodePath_IsDefect`,
 `ClangJsonTarget_IsDocumentedFailure_DocumentedInvalidOperation_IsAccepted`, and
 `ClangJsonTarget_TryReadFirstValue_UndecodableString_IsRecorded`.
 
@@ -99,11 +104,13 @@ reduces one namespace's children and leaves out those of a namespace with a rese
 which a kept child of a namespace was replaced by an empty object, changed its `name` or its `kind`, or changed places
 with its sibling, in which a node inside a kept record changed its `kind`, or which left out the children of a namespace
 whose name is not reserved, is reported as a `FuzzCrashException` that names the place; of repeated `inner` properties
-that pruning can leave out, only keeping the last one is accepted. Tested by
+that pruning can leave out, only keeping the last one is accepted; and a node that moved an `inner` that pruning can
+leave out to after a later property, or gained a trailing property, is reported. Tested by
 `ClangJsonTarget_CheckPruned_RealPruneOutputWithNamespaces_DoesNotThrow`,
 `ClangJsonTarget_CheckPruned_RetainedChildReplacedByEmptyObject_ThrowsFuzzCrashException`,
 `ClangJsonTarget_CheckPruned_RetainedChildNameChanged_ThrowsFuzzCrashException`,
 `ClangJsonTarget_CheckPruned_RetainedChildKindChanged_ThrowsFuzzCrashException`,
 `ClangJsonTarget_CheckPruned_RetainedChildrenReordered_ThrowsFuzzCrashException`,
-`ClangJsonTarget_CheckPruned_NamespaceInnerDropped_ThrowsFuzzCrashException`, and
-`ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept`.
+`ClangJsonTarget_CheckPruned_NamespaceInnerDropped_ThrowsFuzzCrashException`,
+`ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept`, and
+`ClangJsonTarget_CheckPruned_TrailingPropertyMovedOrAdded_ThrowsFuzzCrashException`.

@@ -71,67 +71,109 @@ public class ClangJsonTargetTests
 
     /// <summary>
     ///     Verifies that the target reports as a defect an <see cref="InvalidOperationException"/> that pruning does not
-    ///     document for the input: one with no file-system cause, from an input with no string that cannot be decoded,
-    ///     and any subtype.
+    ///     document for the input: one with no file-system cause from an input whose strings all decode, a decode failure
+    ///     of a string that the input does not hold, and any subtype.
     /// </summary>
     [Fact]
     public void ClangJsonTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect()
     {
+        // Arrange - an input whose strings all decode, and one with a lone high surrogate
+        ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"0x1\"}"), out var none);
+        ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"\\ud800\"}"), out var highSurrogate);
+
         // Act and Assert - the exception of a value of an unexpected JSON type, on an input whose strings decode
         Assert.False(ClangJsonTarget.IsDocumentedFailure(
             new InvalidOperationException("Cannot get the value of a token type 'String' as a number."),
-            hasUndecodableString: false));
+            none));
         Assert.False(ClangJsonTarget.IsDocumentedFailure(
             new InvalidOperationException("Wrapped.", new FormatException()),
-            hasUndecodableString: false));
+            none));
+
+        // Act and Assert - a genuine decode failure is a defect for an input that holds no such string, or only
+        // strings that fail differently (a lone low surrogate fails with another message than a lone high one)
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(DecodeFailure("\"\\ud800\""), none));
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(DecodeFailure("\"\\udc00\""), highSurrogate));
 
         // Act and Assert - a subtype is a defect even when its cause would be documented
-        Assert.False(ClangJsonTarget.IsDocumentedFailure(new ObjectDisposedException("spool"), hasUndecodableString: true));
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(new ObjectDisposedException("spool"), highSurrogate));
     }
 
     /// <summary>
-    ///     Verifies that the target accepts the documented <see cref="InvalidOperationException"/> outcomes: an input
-    ///     with a string that cannot be decoded, and a scratch folder or temporary file that cannot be used.
+    ///     Verifies that, for an input that holds a string that cannot be decoded, the target still reports as a
+    ///     defect an <see cref="InvalidOperationException"/> that does not come from decoding a string: such an input
+    ///     does not make every exception documented.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_IsDocumentedFailure_InvalidOperationOutsideDecodePath_IsDefect()
+    {
+        // Arrange - an input with a lone surrogate, whose decode failure the validity check records
+        ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"\\ud800\",\"line\":1}"), out var decodeFailures);
+        var decodeMessage = Assert.Single(decodeFailures);
+
+        // Act and Assert - System.Text.Json reading a number as a string, as a parser defect would: not a decode failure
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(NumberReadAsStringFailure(), decodeFailures));
+
+        // Act and Assert - an exception with the decode message that System.Text.Json did not throw
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(new InvalidOperationException(decodeMessage), decodeFailures));
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(ThrowAndCatch(decodeMessage), decodeFailures));
+
+        // Act and Assert - a decode failure wrapped with another cause is not the reader's exception
+        Assert.False(ClangJsonTarget.IsDocumentedFailure(
+            new InvalidOperationException(decodeMessage, new FormatException()),
+            decodeFailures));
+    }
+
+    /// <summary>
+    ///     Verifies that the target accepts the documented <see cref="InvalidOperationException"/> outcomes: the
+    ///     failure of System.Text.Json to decode a string of the input, through both reading paths of the parser, and a
+    ///     scratch folder or temporary file that cannot be used.
     /// </summary>
     [Fact]
     public void ClangJsonTarget_IsDocumentedFailure_DocumentedInvalidOperation_IsAccepted()
     {
-        // Act and Assert
-        Assert.True(ClangJsonTarget.IsDocumentedFailure(
-            new InvalidOperationException("Cannot read invalid UTF-16 JSON text as string."),
-            hasUndecodableString: true));
+        // Arrange - an input with a lone high surrogate in a value and a lone low surrogate in a property name
+        ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"\\ud800\",\"a\\udc00\":1}"), out var decodeFailures);
+        ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"0x1\"}"), out var none);
+
+        // Act and Assert - the decode failures of GetString and of ValueTextEquals, as the parser meets them
+        Assert.True(ClangJsonTarget.IsDocumentedFailure(DecodeFailure("\"\\ud800\""), decodeFailures));
+        Assert.True(ClangJsonTarget.IsDocumentedFailure(DecodeFailure("\"a\\udc00\""), decodeFailures));
+        Assert.True(ClangJsonTarget.IsDocumentedFailure(CompareFailure("{\"\\ud800\":1}"), decodeFailures));
+
+        // Act and Assert - the file-system failures, whatever the input
         Assert.True(ClangJsonTarget.IsDocumentedFailure(
             new InvalidOperationException("Failed to read the temporary file.", new IOException("disk")),
-            hasUndecodableString: false));
+            none));
         Assert.True(ClangJsonTarget.IsDocumentedFailure(
             new InvalidOperationException("Failed to create the temporary file.", new UnauthorizedAccessException("denied")),
-            hasUndecodableString: false));
+            none));
     }
 
     /// <summary>
-    ///     Verifies that the validity check records a string that cannot be decoded, also in an input that it rejects
-    ///     after that string, and records nothing for strings that decode.
+    ///     Verifies that the validity check records the decode failure of a string that cannot be decoded, with the
+    ///     message of the reader, also in an input that it rejects after that string, and records nothing for strings
+    ///     that decode.
     /// </summary>
     [Fact]
     public void ClangJsonTarget_TryReadFirstValue_UndecodableString_IsRecorded()
     {
         // Act
-        var value = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("[\"\\ud800\"]"), out var valueFlag);
-        var name = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"a\\udc00\":1}"), out var nameFlag);
-        var rejected = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"\\ud800\","), out var rejectedFlag);
+        var value = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("[\"\\ud800\"]"), out var valueFailures);
+        var name = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"a\\udc00\":1}"), out var nameFailures);
+        var rejected = ClangJsonTarget.TryReadFirstValue(Encoding.UTF8.GetBytes("{\"id\":\"\\ud800\","), out var rejectedFailures);
         var decodable = ClangJsonTarget.TryReadFirstValue(
             Encoding.UTF8.GetBytes("{\"\\u0041\":\"\\u00e9\\ud83d\\ude00\"}"),
-            out var decodableFlag);
+            out var decodableFailures);
 
         // Assert
         Assert.NotNull(value);
-        Assert.True(valueFlag);
+        Assert.Equal(DecodeFailure("\"\\ud800\"").Message, Assert.Single(valueFailures));
         Assert.NotNull(name);
-        Assert.True(nameFlag);
+        Assert.Equal(DecodeFailure("\"a\\udc00\"").Message, Assert.Single(nameFailures));
         Assert.Null(rejected);
-        Assert.True(rejectedFlag);
+        Assert.Single(rejectedFailures);
         Assert.NotNull(decodable);
-        Assert.False(decodableFlag);
+        Assert.Empty(decodableFailures);
     }
 
     /// <summary>
@@ -400,6 +442,34 @@ public class ClangJsonTargetTests
     }
 
     /// <summary>
+    ///     Verifies that the oracle reports a pruned node that moved an <c>inner</c> that pruning can leave out to after
+    ///     a later property, and one that gained a trailing property: a node must end where the input's node ends.
+    /// </summary>
+    [Fact]
+    public void ClangJsonTarget_CheckPruned_TrailingPropertyMovedOrAdded_ThrowsFuzzCrashException()
+    {
+        // Arrange - a record that pruning could leave out, with its inner before its name
+        var text = "{\"inner\":[{\"id\":\"0x2\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":1},\"inner\":[1],\"name\":\"A\"}]}";
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var input = ClangJsonTarget.TryReadFirstValue(bytes, out _)!;
+        const string prefix = "{\"inner\":[{\"id\":\"0x2\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":1}";
+
+        // Act - leaving the inner out is accepted; moving it to the end, or adding a trailing property, is not
+        ClangJsonTarget.CheckPruned(input, prefix + ",\"name\":\"A\"}]}", bytes.Length);
+        var moved = Assert.Throws<FuzzCrashException>(() =>
+            ClangJsonTarget.CheckPruned(input, prefix + ",\"name\":\"A\",\"inner\":[1]}]}", bytes.Length));
+        var addedInner = Assert.Throws<FuzzCrashException>(() =>
+            ClangJsonTarget.CheckPruned(input, prefix + ",\"name\":\"A\",\"inner\":[]}]}", bytes.Length));
+        var addedOther = Assert.Throws<FuzzCrashException>(() =>
+            ClangJsonTarget.CheckPruned(input, prefix + ",\"name\":\"A\",\"x\":1}]}", bytes.Length));
+
+        // Assert - each message names the record
+        Assert.Contains("root.inner[0]", moved.Message, StringComparison.Ordinal);
+        Assert.Contains("root.inner[0]", addedInner.Message, StringComparison.Ordinal);
+        Assert.Contains("root.inner[0]", addedOther.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Verifies that the validity check reads only the first JSON value and rejects a value that is not valid.
     /// </summary>
     [Fact]
@@ -457,6 +527,89 @@ public class ClangJsonTargetTests
     {
         var bytes = Encoding.UTF8.GetBytes(NamespaceAst);
         return (ClangJsonTarget.TryReadFirstValue(bytes, out _)!, ClangJsonTarget.Prune(NamespaceAst), bytes.Length);
+    }
+
+    /// <summary>
+    ///     Gets the exception that <see cref="Utf8JsonReader.GetString"/> throws for a JSON string that cannot be
+    ///     decoded, as the parser meets it.
+    /// </summary>
+    /// <param name="json">A JSON string literal, quotes included, holding an escaped lone surrogate.</param>
+    /// <returns>The exception System.Text.Json threw.</returns>
+    private static InvalidOperationException DecodeFailure(string json)
+    {
+        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json));
+        Assert.True(reader.Read());
+        try
+        {
+            _ = reader.GetString();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex;
+        }
+
+        throw new InvalidOperationException($"The string {json} was decoded.");
+    }
+
+    /// <summary>
+    ///     Gets the exception that <see cref="Utf8JsonReader.ValueTextEquals(ReadOnlySpan{byte})"/> throws for a
+    ///     property name that cannot be decoded, as the parser meets it when it classifies a property.
+    /// </summary>
+    /// <param name="json">A JSON object whose first property name holds an escaped lone surrogate.</param>
+    /// <returns>The exception System.Text.Json threw.</returns>
+    private static InvalidOperationException CompareFailure(string json)
+    {
+        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json));
+        Assert.True(reader.Read() && reader.Read());
+        try
+        {
+            _ = reader.ValueTextEquals("id"u8);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex;
+        }
+
+        throw new InvalidOperationException($"The first property name of {json} was decoded.");
+    }
+
+    /// <summary>
+    ///     Gets the exception that System.Text.Json throws when a number is read as a string, the kind of
+    ///     <see cref="InvalidOperationException"/> that a parser defect raises.
+    /// </summary>
+    /// <returns>The exception System.Text.Json threw.</returns>
+    private static InvalidOperationException NumberReadAsStringFailure()
+    {
+        var reader = new Utf8JsonReader("1"u8);
+        Assert.True(reader.Read());
+        try
+        {
+            _ = reader.GetString();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex;
+        }
+
+        throw new InvalidOperationException("A number was read as a string.");
+    }
+
+    /// <summary>
+    ///     Throws an <see cref="InvalidOperationException"/> from this assembly and returns it, so that it has a stack
+    ///     trace and a throwing method as a thrown exception has.
+    /// </summary>
+    /// <param name="message">The message of the exception.</param>
+    /// <returns>The thrown exception.</returns>
+    private static InvalidOperationException ThrowAndCatch(string message)
+    {
+        try
+        {
+            throw new InvalidOperationException(message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex;
+        }
     }
 
     /// <summary>

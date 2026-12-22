@@ -253,6 +253,7 @@ function Write-Summary {
 # --- main ---
 
 if ($Duration -lt 1) { Write-Host 'Error: -Duration must be at least 1 second.'; Show-Usage; exit 1 }
+if ($MaxLen -lt 0) { Write-Host 'Error: -MaxLen must be 0 (the default per target) or a positive number of bytes.'; Show-Usage; exit 1 }
 if ($IsLinux -and $FuzzRoot.StartsWith('/mnt/')) {
     Write-Warning 'The repository is on a Windows drive mounted into WSL; builds and fuzzing are very slow there. Copy it to the WSL file system.'
 }

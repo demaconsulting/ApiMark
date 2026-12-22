@@ -42,11 +42,13 @@ run must unset it too.
   the current drive, and so do the input paths that spell them, so ownership is decided the same way on every
   operating system.
   - Handled by design: a `JsonException` when the input is not one valid JSON value, and an
-    `InvalidOperationException` of exactly that type when the input holds a string or property name that cannot be
-    decoded (an escaped lone surrogate, which clang never prints; the validity check records it even in an input that
-    it then rejects), or when the scratch folder or temporary file cannot be used (the exception wraps an
-    `IOException` or `UnauthorizedAccessException`). Any other `InvalidOperationException` is a defect: a value of an
-    unexpected JSON type must be tolerated, because the shape of clang's output changes between versions.
+    `InvalidOperationException` of exactly that type when the parser fails to decode a string or property name of the
+    input (an escaped lone surrogate, which clang never prints), or when the scratch folder or temporary file cannot be
+    used (the exception wraps an `IOException` or `UnauthorizedAccessException`). A decode failure is accepted only when
+    System.Text.Json threw it, without an inner exception, and with a message that the validity check got from the same
+    reader for a string of this input (even in an input that it then rejects); an input with such a string does not
+    make any other exception acceptable. Any other `InvalidOperationException` is a defect: a value of an unexpected
+    JSON type must be tolerated, because the shape of clang's output changes between versions.
   - Oracles: the input is read first with the reader options of the parser (a JSON error on an input that this validity
     check accepts is a defect, and so is success on an input that it rejects). The pruned text must be one valid JSON
     value, no larger than the input, and is compared with the input node by node at every depth, by raw bytes: pruning
@@ -105,8 +107,9 @@ Where to run it:
 - **Windows**: the script uses the Windows release of the driver; it needs the .NET 10 SDK or later. Prefer Linux or
   WSL for long runs: a path in the input that names a network share can make the file system lookups of a target
   slow.
-- **GitHub Actions**: the scheduled workflow `.github/workflows/fuzz.yaml` runs the script for every target and uploads
-  the artifacts.
+- **GitHub Actions**: the scheduled workflow `.github/workflows/fuzz.yaml` runs the script for every target, 10 minutes
+  each, and uploads the artifacts; a manual run chooses the target and a whole number of minutes from 1 to 300 per
+  target, and any other duration, 0 included, fails the run.
 - **macOS**: only `-Mode Replay` and `-Mode Build`; the driver has no macOS release.
 
 ## Without the script

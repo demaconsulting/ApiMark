@@ -54,16 +54,16 @@ internal sealed class JsonNodeTree
     ///     Reads one value from a reader positioned on its first token.
     /// </summary>
     /// <param name="reader">The reader, on the first token of the value; left on its last token.</param>
-    /// <param name="hasUndecodableString">
-    ///     Set to <see langword="true"/> as soon as a string or property name is read that cannot be decoded (an escaped
-    ///     lone surrogate); left unchanged otherwise. It is set even when the read fails later with a
-    ///     <see cref="JsonException"/>, because it is written as the tokens are read.
+    /// <param name="decodeFailures">
+    ///     Receives the message of the <see cref="InvalidOperationException"/> that <see cref="Utf8JsonReader"/> throws
+    ///     for each string or property name that cannot be decoded (an escaped lone surrogate). The messages are added
+    ///     as the tokens are read, so they are kept even when the read fails later with a <see cref="JsonException"/>.
     /// </param>
     /// <returns>The value.</returns>
     /// <exception cref="JsonException">Thrown when the reader finds the JSON invalid or cut short.</exception>
-    internal static JsonNodeTree Read(ref Utf8JsonReader reader, ref bool hasUndecodableString)
+    internal static JsonNodeTree Read(ref Utf8JsonReader reader, ISet<string> decodeFailures)
     {
-        var root = Create(ref reader, ref hasUndecodableString);
+        var root = Create(ref reader, decodeFailures);
         if (!IsContainer(root.Token))
         {
             return root;
@@ -91,12 +91,12 @@ internal sealed class JsonNodeTree
             if (token == JsonTokenType.PropertyName)
             {
                 pendingName = reader.ValueSpan.ToArray();
-                pendingText = Decode(ref reader, ref hasUndecodableString);
+                pendingText = Decode(ref reader, decodeFailures);
                 continue;
             }
 
             // A value: attach it to the open container, and open it in turn when it is a container
-            var value = Create(ref reader, ref hasUndecodableString);
+            var value = Create(ref reader, decodeFailures);
             var parent = open.Peek();
             if (parent.Token == JsonTokenType.StartObject)
             {
@@ -163,23 +163,24 @@ internal sealed class JsonNodeTree
     /// <remarks>
     ///     A string or property name that holds an escaped lone surrogate is valid JSON, but
     ///     <see cref="Utf8JsonReader.GetString"/> throws <see cref="InvalidOperationException"/> when it unescapes it.
-    ///     Such a value is recorded in <paramref name="hasUndecodableString"/> and has no text. The code under test
-    ///     decodes every property name of the root and of its namespace-scope nodes, and every <c>id</c>,
-    ///     <c>kind</c>, and <c>name</c> it reads, so it fails there with that documented exception and no oracle
-    ///     runs; a value it does not read has no text here and is simply not classified.
+    ///     The message of that exception is added to <paramref name="decodeFailures"/>, and the value has no text. The
+    ///     code under test decodes every property name of the root and of its namespace-scope nodes, and every
+    ///     <c>id</c>, <c>kind</c>, and <c>name</c> it reads, so it fails there with that documented exception, which
+    ///     has the same message because the same unescaping code of the same runtime throws it, and no oracle runs;
+    ///     a value it does not read has no text here and is simply not classified.
     /// </remarks>
     /// <param name="reader">The reader, on a string or property name.</param>
-    /// <param name="hasUndecodableString">Set to <see langword="true"/> when the value cannot be decoded.</param>
+    /// <param name="decodeFailures">Receives the message of the exception when the value cannot be decoded.</param>
     /// <returns>The decoded text, or null when the value cannot be decoded.</returns>
-    private static string? Decode(ref Utf8JsonReader reader, ref bool hasUndecodableString)
+    private static string? Decode(ref Utf8JsonReader reader, ISet<string> decodeFailures)
     {
         try
         {
             return reader.GetString();
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
-            hasUndecodableString = true;
+            decodeFailures.Add(ex.Message);
             return null;
         }
     }
@@ -188,12 +189,12 @@ internal sealed class JsonNodeTree
     ///     Creates the node of the value token the reader is on.
     /// </summary>
     /// <param name="reader">The reader, on a value token.</param>
-    /// <param name="hasUndecodableString">Set to <see langword="true"/> when the value is a string that cannot be decoded.</param>
+    /// <param name="decodeFailures">Receives the message of the exception when the value is a string that cannot be decoded.</param>
     /// <returns>The node, without children.</returns>
-    private static JsonNodeTree Create(ref Utf8JsonReader reader, ref bool hasUndecodableString)
+    private static JsonNodeTree Create(ref Utf8JsonReader reader, ISet<string> decodeFailures)
     {
         var token = reader.TokenType;
-        var text = token == JsonTokenType.String ? Decode(ref reader, ref hasUndecodableString) : null;
+        var text = token == JsonTokenType.String ? Decode(ref reader, decodeFailures) : null;
         return new(token, IsContainer(token) ? [] : reader.ValueSpan.ToArray(), text);
     }
 

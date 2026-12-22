@@ -37,6 +37,7 @@ sections:
               - ClangJsonTarget_Run_InvalidJson_ReturnsNormally
               - ClangJsonTarget_Prune_LocationFileOfUnexpectedJsonType_IsIgnored
               - ClangJsonTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect
+              - ClangJsonTarget_IsDocumentedFailure_InvalidOperationOutsideDecodePath_IsDefect
               - ClangJsonTarget_IsDocumentedFailure_DocumentedInvalidOperation_IsAccepted
               - ClangJsonTarget_TryReadFirstValue_UndecodableString_IsRecorded
               - ClangJsonTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally
@@ -53,4 +54,5 @@ sections:
               - ClangJsonTarget_CheckPruned_RetainedChildrenReordered_ThrowsFuzzCrashException
               - ClangJsonTarget_CheckPruned_NamespaceInnerDropped_ThrowsFuzzCrashException
               - ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept
+              - ClangJsonTarget_CheckPruned_TrailingPropertyMovedOrAdded_ThrowsFuzzCrashException
               - ClangJsonTarget_TryReadFirstValue_TrailingContentAndInvalidJson_ReadsFirstValueOnly
