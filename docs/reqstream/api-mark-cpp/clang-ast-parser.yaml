@@ -525,7 +525,10 @@ sections:
               Selector<NumberBox<1 << 2>>), with each comment in the arguments dropped and
               whitespace collapsed outside literals only (TextBox<"a  b">), naming a specialization whose written
               arguments do not end where its declaration continues (a template-id written with spaces around its
-              angle brackets, Selector<Box < int > >) as clang reports it rather than cut short, with a partial
+              angle brackets, Selector<Box < int > >) as clang reports it rather than cut short, naming a
+              specialization whose head goes on after preprocessor lines (a base clause chosen by #if/#else) with
+              all its written arguments, naming each argument of an explicit specialization that a macro qualifies
+              (formatter<SPDLOG_NAMESPACE::stopwatch>) as clang resolves it, with a partial
               specialization's own template parameters, and shall not return implicit or explicit instantiations.
             justification: |
               The generator documents specializations from the parse result. clang reports a partial
@@ -534,7 +537,9 @@ sections:
               comment out its closing bracket, and the whitespace inside a string literal is part of its value.
               When the arguments are written through a macro, clang 22 qualifies a dependent template-id
               (fmt::basic_string_view<Char>) and clang 18 does not, and the name gives the page path, so the bare
-              name, the one clang 18 can report, is used.
+              name, the one clang 18 can report, is used. A macro left in an argument names an entity the library
+              never declares in the heading and the page path, and falling back to clang's arguments for a head
+              split by the preprocessor loses the non-type arguments (Boost's empty_value<T, N, true>).
             tests:
               - ClangAstParser_Parse_MacroWrittenPartialSpecialization_DependentTemplateIdUnqualified
               - ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly
@@ -544,6 +549,8 @@ sections:
               - ClangAstParser_Parse_SpecializationArgumentsWithCommentApostrophes_NamedAsWritten
               - ClangAstParser_Parse_StringTemplateArgumentSpecialization_LiteralWhitespaceKept
               - ClangAstParser_Parse_ComparisonTemplateArgumentSpecializations_NamedAsWritten
+              - ClangAstParser_Parse_PreprocessorSplitSpecializationHeads_NamedWithAllArguments
+              - ClangAstParser_Parse_MacroQualifiedSpecializationArguments_NamedAsClangResolves
           - id: ApiMarkCpp-ClangAstParser-ParseUsingDeclarations
             title: >-
               ClangAstParser shall return the base-class methods (including member function templates) and
@@ -564,17 +571,25 @@ sections:
               ClangAstParser shall return the template parameters of every class, function, alias,
               variable, and concept template, and of partial specializations, each with its declaration
               as written in the header, its name (empty for an unnamed parameter), and whether it is a
-              pack, and shall return @tparam descriptions with the doc comment.
+              pack, keeping the default of a parameter that a macro writes (as clang reports it), the
+              parameter list of a template template parameter that a macro writes, and a default given on
+              an earlier declaration of the template, and shall return @tparam descriptions with the doc comment.
             justification: |
               clang's JSON does not name the concept of a constrained parameter and reports class for
               it, so the declaration must be read from the header to be shown as written. Unnamed
-              parameters are kept so the template header stays complete.
+              parameters are kept so the template header stays complete. A default is part of how a
+              template is used (using default_table = table<>), so it is kept when a macro writes the
+              parameter (FMT_ENABLE_IF's = 0) and on a definition that inherits it from a forward
+              declaration (the JSON library's basic_json, Eigen's Matrix).
             children:
               - Clang-AstDump-ExposesDeclarationSourceRanges
             tests:
               - ClangAstParser_Parse_TemplateParameters_RecordedAsWritten
               - ClangAstParser_Parse_FunctionTemplate_RecordsTemplateParametersAndDocs
               - ClangAstParser_Parse_UnnamedTemplateParameters_AreKept
+              - ClangAstParser_Parse_TemplateParameterDefaultsEndingInSplitAngles_RecordedAsWritten
+              - ClangAstParser_Parse_TemplateParameterDefaultsOnEarlierDeclaration_ShownOnDefinition
+              - ClangAstParser_Parse_MacroWrittenTemplateParameters_KeepDefaultsAndParameterLists
           - id: ApiMarkCpp-ClangAstParser-OmitMacroFrameworkHelpers
             title: >-
               ClangAstParser shall not return a macro-produced declaration whose name is written in the
@@ -898,13 +913,15 @@ sections:
               - ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten
           - id: ApiMarkCpp-ClangAstParser-ParseFunctionSpecifiers
             title: >-
-              ClangAstParser shall return the inline, constexpr, and consteval specifiers of each function only
-              where they are written, not where they are implied (a defaulted constructor that is implicitly
-              constexpr, a function defined in its class, a constexpr function that escalates to an immediate one).
+              ClangAstParser shall return the inline, constexpr, and consteval specifiers of each function where
+              they are declared, also by a macro (FMT_CONSTEXPR), and not where they are implied (a defaulted
+              constructor that is implicitly constexpr, a function defined in its class, a constexpr function that
+              escalates to an immediate one) or written in an inactive preprocessor branch.
             justification: |
               The specifiers tell callers whether a function can be used in constant expressions or only there;
               clang's constexpr flag is also true for implicitly constexpr defaulted members, and its immediate flag
-              for escalated functions, so constexpr and consteval are read from the header.
+              for escalated functions, so a keyword written in the header decides where there is one, and clang's
+              flags decide where a macro produces it.
             children:
               - Clang-AstDump-ExposesDeclarationDetails
               - Clang-AstDump-ExposesDeclarationSourceRanges
@@ -912,6 +929,7 @@ sections:
               - ClangAstParser_Parse_FunctionSpecifiers_ReturnsWrittenSpecifiersOnly
               - ClangAstParser_Parse_DefaultedFunctions_MarkedDefaulted
               - ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten
+              - ClangAstParser_Parse_MacroProducedSpecifiers_ReturnedAsDeclared
           - id: ApiMarkCpp-ClangAstParser-ParseDeclarationSpecifiers
             title: >-
               ClangAstParser shall return the static, thread_local, inline, constexpr, constinit, and mutable

@@ -250,6 +250,14 @@ internal sealed partial class ClangAstParser
     private readonly Dictionary<string, string> _canonicalIds = new(StringComparer.Ordinal);
 
     /// <summary>
+    ///     The default of each template parameter read so far that declares or inherits one, as shown after its
+    ///     <c>=</c>, keyed by the clang node <c>id</c> of the parameter; filled by <see cref="TryParseTemplateParam"/>,
+    ///     so a later declaration of the same template, whose parameter clang marks <c>inherited from</c> this one,
+    ///     shows the default as written on the earlier declaration.
+    /// </summary>
+    private readonly Dictionary<string, string> _templateParamDefaults = new(StringComparer.Ordinal);
+
+    /// <summary>
     ///     The namespace builder and list position of the entry recorded for each declared entity,
     ///     keyed by the id of its first declaration, so <see cref="AddOrMerge"/> merges a later
     ///     declaration of the same entity into that entry, wherever the namespace was reopened.
@@ -2189,8 +2197,7 @@ internal sealed partial class ClangAstParser
         var templateParams = node.TryGetProperty(InnerProperty, out var inner)
             ? CollectTemplateParams(inner)
             : [];
-        var arguments = ReadTemplateArgumentText(node) ??
-            BuildTemplateArgumentFallback(node, [.. _enclosingTemplateParams, templateParams]);
+        var arguments = ReadSpecializationArguments(node, [.. _enclosingTemplateParams, templateParams]);
         var cls = BuildClass(node, scopeQualName, templateParams);
         return cls == null ? null : cls with { Name = cls.Name + arguments, IsSpecialization = true };
     }
@@ -2552,7 +2559,9 @@ internal sealed partial class ClangAstParser
     ///     continues the declaration, so that <c>&gt;</c> closed the whole list.
     /// </summary>
     /// <remarks>
-    ///     Whitespace and comments are skipped first. In a class head only <c>final</c>, the base clause
+    ///     Whitespace, comments, and preprocessor directive lines are skipped first (see
+    ///     <see cref="SkipWhitespaceCommentsAndDirectives"/>), so a base clause chosen by <c>#if</c>/<c>#else</c>, as in
+    ///     Boost's <c>empty_value&lt;T, N, true&gt;</c>, still continues the declaration. In a class head only <c>final</c>, the base clause
     ///     (<c>:</c>, but not <c>::</c>), the body (<c>{</c>), or the end of a declaration (<c>;</c>) can follow the
     ///     name; attributes go before the name (<c>struct [[deprecated]] S&lt;int&gt;</c>). After a variable's name
     ///     come its initializer (<c>=</c>, <c>{</c>, or <c>(</c>), an array bound or an attribute (<c>[</c>), a GNU or
@@ -2567,18 +2576,8 @@ internal sealed partial class ClangAstParser
     /// <returns><see langword="true"/> when the text continues the declaration.</returns>
     private static bool ContinuesSpecializationDeclaration(byte[] source, int index, SpecializationKind kind)
     {
-        // Skip the whitespace and comments after the '>'
-        while (true)
-        {
-            index = SkipSourceWhitespace(source, index);
-            if (index + 1 >= source.Length || source[index] != (byte)'/' || source[index + 1] is not ((byte)'/' or (byte)'*'))
-            {
-                break;
-            }
-
-            index = SkipPast(source, index + 2, source[index + 1] == (byte)'/' ? "\n"u8 : "*/"u8);
-        }
-
+        // Skip the whitespace, comments, and preprocessor lines after the '>'
+        index = SkipWhitespaceCommentsAndDirectives(source, index);
         if (index >= source.Length)
         {
             return false;
@@ -2600,6 +2599,113 @@ internal sealed partial class ClangAstParser
             ? StartsVariableDefinitionTail(source, index, current, next)
             : (current == (byte)':' && next != (byte)':') ||
               StartsWithKeyword(source, index, "final"u8);
+    }
+
+    /// <summary>
+    ///     Returns the offset of the first byte at or after an offset of a header that is not whitespace, a comment, or
+    ///     part of a preprocessor directive line, so the token that follows a <c>#if</c>/<c>#else</c> line is found.
+    /// </summary>
+    /// <remarks>
+    ///     Whitespace and comments are skipped by <see cref="SkipWhitespaceAndComments"/>. A <c>#</c> that is the first
+    ///     character of its line, after spaces and tabs only, starts a directive, which is skipped whole (see
+    ///     <see cref="SkipPreprocessorDirective"/>); a <c>#</c> after other text on its line is returned. The directives
+    ///     are not evaluated: only what follows them is wanted, so the token after <c>#if X</c> is found whether or not
+    ///     its branch is active. Pure and never throws.
+    /// </remarks>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="start">The offset to start from.</param>
+    /// <returns>The offset of that byte, or the length of <paramref name="source"/> when there is none.</returns>
+    private static int SkipWhitespaceCommentsAndDirectives(byte[] source, int start)
+    {
+        var index = SkipWhitespaceAndComments(source, start, source.Length);
+        while (index < source.Length && source[index] == (byte)'#' && IsFirstOnLine(source, index))
+        {
+            index = SkipWhitespaceAndComments(source, SkipPreprocessorDirective(source, index), source.Length);
+        }
+
+        return index;
+    }
+
+    /// <summary>Returns whether only spaces and tabs come before an offset of a header on its line.</summary>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="index">The offset.</param>
+    /// <returns><see langword="true"/> when the byte at <paramref name="index"/> starts its line, past indentation.</returns>
+    private static bool IsFirstOnLine(byte[] source, int index)
+    {
+        var before = index - 1;
+        while (before >= 0 && source[before] is (byte)' ' or (byte)'\t')
+        {
+            before--;
+        }
+
+        return before < 0 || source[before] is (byte)'\n' or (byte)'\r';
+    }
+
+    /// <summary>
+    ///     Returns the offset just after the preprocessor directive whose <c>#</c> is at an offset of a header: past the
+    ///     line break that ends it.
+    /// </summary>
+    /// <remarks>
+    ///     A directive ends at the first line break that is not spliced by a backslash before it (a line continuation,
+    ///     <c>\</c> then <c>\n</c> or <c>\r\n</c>), so <c>#if defined(A) \</c> continued on the next line is skipped
+    ///     whole. A block comment is stepped over whole, as it may span lines and its text is not part of the
+    ///     directive; a line comment runs to the end of the line, continued lines included. A string or character
+    ///     literal is stepped over whole when it closes on its line (see
+    ///     <see cref="CppSpellingScanner.SkipLiteral(ReadOnlySpan{byte}, int)"/>), so a <c>/*</c> inside
+    ///     <c>#error "a /* b"</c> opens no comment; an apostrophe that opens no literal on its line, as in
+    ///     <c>#error don't</c>, is an ordinary character. Pure and never throws.
+    /// </remarks>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="hash">The offset of the <c>#</c>.</param>
+    /// <returns>The offset after the directive's line break, or the length of <paramref name="source"/> at its end.</returns>
+    private static int SkipPreprocessorDirective(byte[] source, int hash)
+    {
+        var inLineComment = false;
+        var index = hash + 1;
+        while (index < source.Length)
+        {
+            var current = source[index];
+            var next = index + 1 < source.Length ? source[index + 1] : (byte)0;
+
+            // A backslash before the line break continues the directive on the next line
+            if (current == (byte)'\\' && next is (byte)'\n' or (byte)'\r')
+            {
+                index += next == (byte)'\r' && index + 2 < source.Length && source[index + 2] == (byte)'\n' ? 3 : 2;
+                continue;
+            }
+
+            if (current == (byte)'\n')
+            {
+                return index + 1;
+            }
+
+            if (inLineComment)
+            {
+                index++;
+                continue;
+            }
+
+            // Comments and literals are stepped over, so nothing inside them counts
+            if (current == (byte)'/' && next == (byte)'*')
+            {
+                index = SkipPast(source, index + 2, "*/"u8);
+                continue;
+            }
+
+            if (current == (byte)'/' && next == (byte)'/')
+            {
+                inLineComment = true;
+                index += 2;
+                continue;
+            }
+
+            var literalEnd = current is (byte)'"' or (byte)'\'' ? CppSpellingScanner.SkipLiteral(source, index) : -1;
+            index = literalEnd > index && source.AsSpan(index, literalEnd - index).IndexOf((byte)'\n') < 0
+                ? literalEnd
+                : index + 1;
+        }
+
+        return source.Length;
     }
 
     /// <summary>Returns whether the token at an offset can follow a variable's declarator in its definition.</summary>
@@ -2669,6 +2775,135 @@ internal sealed partial class ClangAstParser
             .ToList();
         return arguments.Count > 0 ? $"<{string.Join(", ", arguments)}>" : "<...>";
     }
+
+    /// <summary>
+    ///     Reads the template argument list of a specialization as written after its name (see
+    ///     <see cref="ReadTemplateArgumentText"/>), with each argument whose qualifiers a macro spells resolved (see
+    ///     <see cref="ResolveMacroQualifiedArguments"/>); else builds it from clang's arguments (see
+    ///     <see cref="BuildTemplateArgumentFallback"/>).
+    /// </summary>
+    /// <param name="node">The specialization JSON node.</param>
+    /// <param name="templateScopes">The template parameters in scope, outermost first, for the fallback.</param>
+    /// <returns>The argument list, such as <c>&lt;T *&gt;</c>.</returns>
+    private string ReadSpecializationArguments(JsonElement node, IReadOnlyList<IReadOnlyList<CppTemplateParam>> templateScopes) =>
+        ReadTemplateArgumentText(node) is { } written
+            ? ResolveMacroQualifiedArguments(written, node)
+            : BuildTemplateArgumentFallback(node, templateScopes);
+
+    /// <summary>
+    ///     Replaces each argument of an explicit specialization's written argument list that is qualified by a name
+    ///     clang's argument does not hold, such as the macro in <c>formatter&lt;SPDLOG_NAMESPACE::stopwatch&gt;</c>, by
+    ///     clang's spelling of that argument (<c>spdlog::stopwatch</c>).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The name of a specialization gives its heading and page path, so a macro left in it shows a name the
+    ///         library never declares. clang's JSON keeps no macro information, but the arguments of an explicit
+    ///         specialization that no template encloses are concrete, and clang reports each one fully qualified in
+    ///         clang 18 and 22 alike. A namespace or class that qualifies a written argument therefore appears in
+    ///         clang's spelling, unless the written name is a macro, a namespace alias, or a type alias: such an
+    ///         argument is replaced by clang's spelling, which is the same entity. An argument without a qualifier,
+    ///         such as an alias <c>sv</c> or the standard <c>std::string</c> (whose <c>std</c> clang keeps), stays as
+    ///         written, so a macro that spells a whole argument stays too.
+    ///     </para>
+    ///     <para>
+    ///         The written list is split at its top-level commas by the shared nesting rules (see
+    ///         <see cref="CppSpellingScanner.FindTopLevel"/>), and qualifiers are read with literals masked (see
+    ///         <see cref="CppSpellingScanner.MaskLiterals"/>), so a comma or <c>::</c> inside a literal, a parenthesized
+    ///         expression, or nested template arguments neither splits an argument nor counts. The written arguments
+    ///         are matched to clang's by position; a written list longer than clang's, or one of a variadic template
+    ///         (clang groups a pack into one argument), is kept as written. A partial specialization, and a
+    ///         specialization inside a class template, are kept as written too: clang reports their arguments in
+    ///         canonical form, with dependent template-ids qualified by clang 22 only. Pure and never throws.
+    ///     </para>
+    /// </remarks>
+    /// <param name="written">The argument list as written, such as <c>&lt;NS::stopwatch&gt;</c>.</param>
+    /// <param name="node">The specialization JSON node.</param>
+    /// <returns>The argument list with the macro-qualified arguments resolved.</returns>
+    private string ResolveMacroQualifiedArguments(string written, JsonElement node)
+    {
+        // Only an explicit specialization outside any template has concrete arguments
+        if (GetKind(node) is not ("ClassTemplateSpecializationDecl" or "VarTemplateSpecializationDecl" or "FunctionDecl") ||
+            _enclosingTemplateParams.Count > 0 ||
+            !node.TryGetProperty(InnerProperty, out var inner))
+        {
+            return written;
+        }
+
+        // clang's arguments in order; a pack is one argument holding the others, so positions do not match
+        var reported = inner.EnumerateArray().Where(child => GetKind(child) == "TemplateArgument").ToList();
+        if (reported.Any(argument => argument.TryGetProperty(InnerProperty, out var argumentInner) &&
+                                     argumentInner.EnumerateArray().Any(child => GetKind(child) == "TemplateArgument")))
+        {
+            return written;
+        }
+
+        var arguments = SplitTopLevelArguments(written[1..^1]);
+        if (arguments.Count > reported.Count)
+        {
+            return written;
+        }
+
+        // Replace each argument qualified by a name that clang's spelling of it does not hold
+        var isChanged = false;
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var spelling = GetQualType(reported[i]);
+            if (spelling.Length == 0)
+            {
+                continue;
+            }
+
+            var reportedNames = IdentifierRegex().Matches(CppSpellingScanner.MaskLiterals(spelling))
+                .Select(match => match.Value)
+                .ToHashSet(StringComparer.Ordinal);
+            var isResolved = QualifierNameRegex().Matches(CppSpellingScanner.MaskLiterals(arguments[i]))
+                .All(match => reportedNames.Contains(match.Groups[1].Value));
+            if (!isResolved)
+            {
+                arguments[i] = spelling;
+                isChanged = true;
+            }
+        }
+
+        // An unchanged list keeps its spacing as written
+        return isChanged ? $"<{string.Join(", ", arguments)}>" : written;
+    }
+
+    /// <summary>
+    ///     Splits the text between the angle brackets of a template argument list at its top-level commas, by the
+    ///     shared nesting rules (see <see cref="CppSpellingScanner.FindTopLevel"/>), so a comma inside nested template
+    ///     arguments, parentheses, brackets, braces, or a literal does not split.
+    /// </summary>
+    /// <param name="text">The text between the brackets, such as <c>int, Box&lt;(1 &gt; 2), ','&gt;</c>.</param>
+    /// <returns>The arguments, trimmed; one empty argument for empty text.</returns>
+    private static List<string> SplitTopLevelArguments(string text)
+    {
+        var arguments = new List<string>();
+        var start = 0;
+        while (true)
+        {
+            var comma = CppSpellingScanner.FindTopLevel(text.AsSpan(start), ',');
+            if (comma < 0)
+            {
+                arguments.Add(text[start..].Trim());
+                return arguments;
+            }
+
+            arguments.Add(text.Substring(start, comma).Trim());
+            start += comma + 1;
+        }
+    }
+
+    /// <summary>Matches an identifier.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"[A-Za-z_]\w*")]
+    private static partial Regex IdentifierRegex();
+
+    /// <summary>Matches an identifier directly followed by <c>::</c> (a qualifier), capturing the identifier.</summary>
+    /// <returns>The compiled regular expression.</returns>
+    [GeneratedRegex(@"(?<!\w)([A-Za-z_]\w*)\s*::")]
+    private static partial Regex QualifierNameRegex();
 
     /// <summary>
     ///     Removes the scope qualifier that recent clang versions write before the template name of a dependent
@@ -4656,8 +4891,7 @@ internal sealed partial class ClangAstParser
         var templateParams = node.TryGetProperty(InnerProperty, out var inner)
             ? CollectTemplateParams(inner)
             : [];
-        var arguments = ReadTemplateArgumentText(node) ??
-            BuildTemplateArgumentFallback(node, [.. _enclosingTemplateParams, templateParams]);
+        var arguments = ReadSpecializationArguments(node, [.. _enclosingTemplateParams, templateParams]);
         if (BuildVariable(node, templateParams, null) is { } variable)
         {
             GetNsBuilder(nsQualName).Variables.Add(variable with { Name = variable.Name + arguments, IsSpecialization = true });
@@ -4801,14 +5035,26 @@ internal sealed partial class ClangAstParser
     ///     declaration as written in the header.
     /// </summary>
     /// <remarks>
-    ///     The JSON does not say whether <c>typename</c> or <c>class</c> was written for a constrained
-    ///     parameter, nor name its concept, so the declaration is the source text of the node's
-    ///     <c>range</c>, which covers the parameter exactly as written, default included. When an
-    ///     endpoint is in a macro expansion or another file, a declaration is rebuilt from the JSON
-    ///     without the default: <c>tagUsed</c> or the type, <c>...</c> for a pack, and the name. An
-    ///     unnamed parameter is kept with an empty name. The parameter clang invents for each <c>auto</c>
-    ///     parameter of an abbreviated function template (<c>x:auto</c> for <c>Numeric auto x</c>, marked
-    ///     <c>isImplicit</c>) is not written in a template header, so it is not a template parameter.
+    ///     <para>
+    ///         The JSON does not say whether <c>typename</c> or <c>class</c> was written for a constrained
+    ///         parameter, nor name its concept, so the declaration is the source text of the node's
+    ///         <c>range</c>, which covers the parameter exactly as written, default included. When an
+    ///         endpoint is in a macro expansion or another file, a declaration is rebuilt from the JSON (see
+    ///         <see cref="RebuildTemplateParamDeclaration"/>) with the default clang reports (see
+    ///         <see cref="ReadReportedTemplateParamDefault"/>), so a parameter a macro writes
+    ///         (<c>FMT_ENABLE_IF(...)</c>, which declares <c>std::enable_if_t&lt;...&gt; = 0</c>) keeps its default
+    ///         and a template template parameter keeps its parameter list. An unnamed parameter is kept with an
+    ///         empty name. The parameter clang invents for each <c>auto</c> parameter of an abbreviated function
+    ///         template (<c>x:auto</c> for <c>Numeric auto x</c>, marked <c>isImplicit</c>) is not written in a
+    ///         template header, so it is not a template parameter.
+    ///     </para>
+    ///     <para>
+    ///         A default written on an earlier declaration of the template (<c>template &lt;class Flag = bool&gt;
+    ///         class table;</c> before the definition) is inherited by the later one, where clang marks it
+    ///         <c>inherited from</c> the parameter that declares it. The parameter is shown with that default, as
+    ///         written there when that declaration was read (see <see cref="_templateParamDefaults"/>), else as
+    ///         clang reports it, so the definition shows every default its uses rely on.
+    ///     </para>
     /// </remarks>
     /// <param name="node">The JSON node to read.</param>
     /// <param name="templateParam">Receives the parameter when the node is a template parameter.</param>
@@ -4825,15 +5071,79 @@ internal sealed partial class ClangAstParser
 
         var name = GetName(node) ?? string.Empty;
         var isPack = GetBoolProperty(node, "isParameterPack");
-        var declaration = ReadRangeSourceText(node) ?? (kind switch
+        var hasDefault = node.TryGetProperty("defaultArg", out var defaultArg);
+        var inheritedFrom = hasDefault &&
+            defaultArg.TryGetProperty("inherited from", out var origin) &&
+            origin.TryGetProperty("id", out var originId)
+                ? originId.GetString()
+                : null;
+
+        // The declaration as written, with its own default; else rebuilt, with the default clang reports
+        var written = ReadRangeSourceText(node, requireJoinable: true);
+        var defaultText = written != null ? ReadWrittenTemplateParamDefault(node) : null;
+        if (hasDefault && inheritedFrom == null)
         {
-            "TemplateTypeParmDecl" => $"{(node.TryGetProperty("tagUsed", out var tag) ? tag.GetString() : "typename")}{(isPack ? "..." : string.Empty)} {name}",
-            "NonTypeTemplateParmDecl" => $"{ReadType(node)}{(isPack ? "..." : string.Empty)} {name}",
-            _ => $"template <...> class{(isPack ? "..." : string.Empty)} {name}",
-        }).TrimEnd();
+            defaultText ??= ReadReportedTemplateParamDefault(node, kind);
+        }
+
+        var declaration = written ?? RebuildTemplateParamDeclaration(node, kind, name, isPack);
+        if (written == null && inheritedFrom == null && defaultText != null)
+        {
+            declaration += $" = {defaultText}";
+        }
+
+        // An inherited default is written on the earlier declaration that declares it, not here
+        if (inheritedFrom != null)
+        {
+            defaultText = _templateParamDefaults.GetValueOrDefault(inheritedFrom) ?? ReadReportedTemplateParamDefault(node, kind);
+            declaration += $" = {defaultText}";
+        }
+
+        // Record the default for the later declarations that inherit it
+        if (defaultText != null && node.TryGetProperty("id", out var id) && id.GetString() is { } nodeId)
+        {
+            _templateParamDefaults[nodeId] = defaultText;
+        }
 
         templateParam = new CppTemplateParam(name) { Declaration = declaration, IsPack = isPack };
         return true;
+    }
+
+    /// <summary>
+    ///     Rebuilds the declaration of a template parameter from the JSON, without its default, for a parameter whose
+    ///     text cannot be read from the header (it is written by a macro or in another file).
+    /// </summary>
+    /// <remarks>
+    ///     A type parameter is its <c>tagUsed</c> (<c>typename</c> when absent, as for a constrained one), a non-type
+    ///     parameter its type, and a template template parameter <c>template &lt;...&gt; class</c> with its own
+    ///     parameters, each read like any other (see <see cref="CollectTemplateParams"/>), so
+    ///     <c>template &lt;typename U, typename V&gt; class Pair</c> is kept whole; then <c>...</c> for a pack and the
+    ///     name. Never throws.
+    /// </remarks>
+    /// <param name="node">The template parameter JSON node.</param>
+    /// <param name="kind">The node kind.</param>
+    /// <param name="name">The parameter name; empty for an unnamed parameter.</param>
+    /// <param name="isPack">Whether the parameter is a pack.</param>
+    /// <returns>The declaration, such as <c>typename T</c> or <c>int... Ns</c>.</returns>
+    private string RebuildTemplateParamDeclaration(JsonElement node, string kind, string name, bool isPack)
+    {
+        var ellipsis = isPack ? "..." : string.Empty;
+        var declaration = kind switch
+        {
+            "TemplateTypeParmDecl" => $"{(node.TryGetProperty("tagUsed", out var tag) ? tag.GetString() : "typename")}{ellipsis} {name}",
+            "NonTypeTemplateParmDecl" => $"{ReadType(node)}{ellipsis} {name}",
+            _ => $"template <{string.Join(", ", ReadTemplateTemplateParams(node).Select(p => p.Declaration))}> class{ellipsis} {name}",
+        };
+        return declaration.TrimEnd();
+    }
+
+    /// <summary>Reads the parameters of a template template parameter, or <c>...</c> when clang reports none.</summary>
+    /// <param name="node">The <c>TemplateTemplateParmDecl</c> JSON node.</param>
+    /// <returns>The nested parameters.</returns>
+    private List<CppTemplateParam> ReadTemplateTemplateParams(JsonElement node)
+    {
+        var nested = node.TryGetProperty(InnerProperty, out var inner) ? CollectTemplateParams(inner) : [];
+        return nested.Count > 0 ? nested : [new CppTemplateParam(string.Empty) { Declaration = "..." }];
     }
 
     /// <summary>
@@ -4842,7 +5152,26 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="node">The JSON node.</param>
     /// <returns>The text, or <see langword="null"/> when an endpoint is in a macro expansion or another file, or the header cannot be read.</returns>
-    private string? ReadRangeSourceText(JsonElement node)
+    private string? ReadRangeSourceText(JsonElement node) => ReadRangeSourceText(node, requireJoinable: false);
+
+    /// <summary>
+    ///     Returns the source text of a node's <c>range</c>, from its first token through its last,
+    ///     with whitespace runs collapsed to one space, optionally only when its lines can be joined.
+    /// </summary>
+    /// <remarks>
+    ///     Text shown as one line of a declaration, such as a template parameter, is read only when joining its lines
+    ///     keeps its meaning (see <see cref="CanJoinDefaultArgumentLines"/>): a line comment, a preprocessor directive
+    ///     line such as an <c>#if</c> inside a default, a literal that spans lines, or a line continuation gives
+    ///     <see langword="null"/>, so the caller falls back to what clang reports. Text only searched, such as a whole
+    ///     declaration, need not be joinable.
+    /// </remarks>
+    /// <param name="node">The JSON node.</param>
+    /// <param name="requireJoinable">Whether text over several lines must be joinable to be read.</param>
+    /// <returns>
+    ///     The text, or <see langword="null"/> when an endpoint is in a macro expansion or another file, the header
+    ///     cannot be read, or <paramref name="requireJoinable"/> is set and the lines cannot be joined.
+    /// </returns>
+    private string? ReadRangeSourceText(JsonElement node, bool requireJoinable)
     {
         if (!node.TryGetProperty("range", out var range) ||
             !range.TryGetProperty("begin", out var begin) ||
@@ -4856,8 +5185,15 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var text = SliceSource(source, beginOffset, endOffset + endLength);
-        return string.IsNullOrWhiteSpace(text) ? null : WhitespaceRunRegex().Replace(text.Trim(), " ");
+        var endExclusive = endOffset + endLength;
+        var text = SliceSource(source, beginOffset, endExclusive);
+        if (string.IsNullOrWhiteSpace(text) ||
+            (requireJoinable && text.Contains('\n', StringComparison.Ordinal) && !CanJoinDefaultArgumentLines(source, beginOffset, endExclusive)))
+        {
+            return null;
+        }
+
+        return WhitespaceRunRegex().Replace(text.Trim(), " ");
     }
 
     /// <summary>
@@ -4987,6 +5323,14 @@ internal sealed partial class ClangAstParser
     ///     Reads the byte offset and token length of one clang source-location endpoint, preferring
     ///     the macro expansion location (where the macro is written) over the spelling location.
     /// </summary>
+    /// <remarks>
+    ///     A <c>&gt;</c> that closes a template argument list written as part of a <c>&gt;&gt;</c> token
+    ///     (<c>typename A = Box&lt;int&gt;&gt;</c>) is split from it by clang, which records the split token like a
+    ///     macro expansion: its spelling location is in <c>&lt;scratch space&gt;</c> and its expansion location is the
+    ///     <c>&gt;&gt;</c> in the header, measured as two bytes, in clang 18 and 22 alike. A macro is always used by
+    ///     its name, so an expansion location at a <c>&gt;</c> is such a split token: it is reported as the one
+    ///     <c>&gt;</c> byte it stands for, written in the header, rather than as a macro.
+    /// </remarks>
     /// <param name="endpoint">A <c>loc</c>, <c>range.begin</c>, or <c>range.end</c> JSON object.</param>
     /// <param name="offset">Receives the byte offset of the token in its file.</param>
     /// <param name="tokenLength">Receives the token length in bytes.</param>
@@ -5018,7 +5362,19 @@ internal sealed partial class ClangAstParser
 
         offset = offsetEl.GetInt32();
         tokenLength = tokLenEl.GetInt32();
-        return offset >= 0 && tokenLength >= 0;
+        if (offset < 0 || tokenLength < 0)
+        {
+            return false;
+        }
+
+        // A '>' split from a '>>' token is one byte written in the header, not a macro use
+        if (fromMacro && ReadSourceBytes(_currentFile) is { } source && offset < source.Length && source[offset] == (byte)'>')
+        {
+            fromMacro = false;
+            tokenLength = 1;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -5771,16 +6127,35 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var text = SliceSource(source, beginOffset, endExclusive)?.Trim();
+        return ReadJoinedSourceText(source, beginOffset, endExclusive);
+    }
+
+    /// <summary>
+    ///     Reads a slice of a header that a signature shows on one line, such as a default argument: trimmed, with
+    ///     each line break and the indentation around it replaced by one space.
+    /// </summary>
+    /// <remarks>
+    ///     A slice that cannot be joined without changing its meaning (see <see cref="CanJoinDefaultArgumentLines"/>:
+    ///     a line comment, a preprocessor directive line, a literal that spans lines, or a line continuation) is not
+    ///     read. Other spacing, including inside string literals, stays as written. Pure and never throws for
+    ///     in-range offsets.
+    /// </remarks>
+    /// <param name="source">The header bytes.</param>
+    /// <param name="start">The offset of the first byte of the slice.</param>
+    /// <param name="endExclusive">The offset just after the last byte of the slice.</param>
+    /// <returns>The text on one line, or <see langword="null"/> when it is empty or cannot be joined.</returns>
+    private static string? ReadJoinedSourceText(byte[] source, int start, int endExclusive)
+    {
+        var text = SliceSource(source, start, endExclusive)?.Trim();
         if (string.IsNullOrEmpty(text))
         {
             return null;
         }
 
-        // Put a multi-line default on one line, unless joining its lines would change its meaning
+        // Put a multi-line slice on one line, unless joining its lines would change its meaning
         if (text.Contains('\n', StringComparison.Ordinal))
         {
-            if (!CanJoinDefaultArgumentLines(source, beginOffset, endExclusive))
+            if (!CanJoinDefaultArgumentLines(source, start, endExclusive))
             {
                 return null;
             }

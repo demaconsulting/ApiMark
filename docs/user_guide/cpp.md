@@ -201,7 +201,10 @@ constructs.
 - **Template parameters** — every class, function, alias, variable, and concept template shows its template
   header as declared (`typename` or `class`, constraints such as `std::integral T`, non-type parameters such as
   `std::size_t N`, template template parameters, packs, and defaults) and a *Template Parameters* table with
-  each named parameter's `@tparam` description. A requires-clause after the template parameters is shown on the
+  each named parameter's `@tparam` description. A default given on an earlier declaration of the template (a forward
+  declaration) is shown on the definition, and a parameter a macro writes keeps its default (the `= 0` of an
+  `enable_if`-style macro) and its parameter list, as the compiler reports them. A requires-clause after the template
+  parameters is shown on the
   header line as written (`template <typename T> requires std::copyable<T>`), for function, class, alias, and
   variable templates. An abbreviated function template (`void abbreviated(Numeric auto x)`) has no template header
   and no *Template Parameters* rows for its `auto` parameters, as declared
@@ -242,12 +245,12 @@ constructs.
   C-style variadic `...`, parameter packs (`Args &&... args`), the qualifiers after the parameter list (`const`,
   `&&`, `noexcept`), `static`, `virtual`, `explicit` and `explicit(condition)` (C++20) as written on constructors and
   conversion functions (an inherited constructor keeps the base constructor's), `inline`, `constexpr`, and `consteval`
-  where they are written (a defaulted constructor that is only implicitly `constexpr` is not shown `constexpr`), the
+  where they are declared, also by a macro such as `FMT_CONSTEXPR` (a defaulted constructor that is only implicitly
+  `constexpr` is not shown `constexpr`, and neither is a keyword in an inactive `#if` branch), the
   `this` of a C++23 explicit object parameter (`auto && get(this Self &&self)`), a placeholder return type as declared
   (`auto`, `decltype(auto)`, `const auto &`, and `auto operator<=>(const Widget &) const = default`, not the type the
   compiler deduces), a trailing requires-clause (`void sink(T value) requires (sizeof(T) > 1)`), `override`, `final`,
-  `= 0`, `= delete`, and `= default`. A `static` free function shows `static`. An `explicit`, `constexpr`, or
-  `consteval` that a macro produces
+  `= 0`, `= delete`, and `= default`. A `static` free function shows `static`. An `explicit` that a macro produces
   (`#define MY_EXPLICIT explicit`) is not shown. An explicit specialization of a function template is shown with
   `template <>` and its template arguments after the name
   (`constexpr const int & max_of<int>(const int &a, const int &b) noexcept`), on the page of the template's
@@ -276,7 +279,10 @@ constructs.
   shown as `/* ... */`)
 - **Class template specializations** — explicit (`template <> struct traits<int>`) and partial
   (`template <typename T> struct traits<T*>`) specializations at namespace scope, and those of a member class template
-  in a class (documented as nested classes), each on its own page next to the primary template; implicit and explicit
+  in a class (documented as nested classes), each on its own page next to the primary template and named with its
+  template arguments as written, except that an argument of an explicit specialization qualified by a macro
+  (`formatter<MY_NAMESPACE::stopwatch>`) or an alias is named as the compiler resolves it (`formatter<ns::stopwatch>`);
+  implicit and explicit
   instantiations (`template struct traits<long>;`) are not documented, and neither is a specialization written with a
   qualified name outside its namespace (`template <> struct std::hash<W>`)
 - **Using-declarations** — `using Base::member;` in a class documents the named base methods and fields as

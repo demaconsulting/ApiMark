@@ -548,6 +548,31 @@ public field `value` with its own comment. Tested by
 **Unnamed template parameters kept**: Verifies that `UnnamedTag` has the unnamed parameters `typename` and
 `int = 0`. Tested by `ClangAstParser_Parse_UnnamedTemplateParameters_AreKept`.
 
+**Template parameter defaults ending in split angle brackets**: Verifies, in an inline header, that defaults closing
+on the first `>` of a `>>` token are kept as written: `typename A = box<int>`, `typename A = box<box<box<int>>>`,
+`typename A = box<T>` with no space before `struct`, `typename A = box<decltype(1 >> 2)>` with a real shift,
+`int /* = 9 */ N = (1 > 2)` with a comment before the name, and `char C = '>'` and
+`typename A = box<decltype(">>")>` with literals. Regression test for defaults that were dropped (`typename A`), as
+for the JSON library's `basic_json`. Tested by
+`ClangAstParser_Parse_TemplateParameterDefaultsEndingInSplitAngles_RecordedAsWritten`.
+
+**Template parameter defaults on an earlier declaration**: Verifies, in an inline header, that a class template
+defined without defaults shows those of its forward declaration as written
+(`template <typename K, typename V> class Map = pair_map`, `class Flag = bool`, `int N = 3`,
+`typename A = alloc<Flag>`), that a default a macro writes on the forward declaration is shown as clang reports it
+(`typename T = long`), and that a default with an `#if` inside it, on a forward declaration or a definition, is shown
+as clang reports it (`int M = 2`), as is one with a line continuation (`int M = /* ... */`), while a line comment
+after a default does not affect it (`typename T = int`). Regression test for defaults lost on definitions
+(`table<>` relied on them) and for directives joined into one line. Tested by
+`ClangAstParser_Parse_TemplateParameterDefaultsOnEarlierDeclaration_ShownOnDefinition`.
+
+**Macro-written template parameters**: Verifies, in an inline header, that a non-type parameter an
+`FMT_ENABLE_IF`-style macro writes ends with `enable_if_t<(sizeof(To) >= sizeof(From)), int> = 0`, that a template
+template parameter a macro writes is `template <typename U, typename V> class Pair`, and that defaults a macro names
+or follows are kept (`typename T = long`, `typename U = int`). Regression test for parameters rebuilt without their
+default and as `template <...> class Pair`. Tested by
+`ClangAstParser_Parse_MacroWrittenTemplateParameters_KeepDefaultsAndParameterLists`.
+
 **Framework guard method omitted**: Verifies that `MacroTestClass` has no `*_ONLY_ONE_*` member while
 `Setup`, declared by the same test-method-initialize macro use, is returned with the comment above
 the macro use. Tested by `ClangAstParser_Parse_MacroFrameworkGuardMethod_IsOmitted`.
@@ -749,6 +774,23 @@ brackets, fall back to clang's arguments: `ComparisonSelector<fixtures::Comparis
 `ComparisonSelector<ComparisonTypeBox < int>`. Tested by
 `ClangAstParser_Parse_ComparisonTemplateArgumentSpecializations_NamedAsWritten`.
 
+**Preprocessor-split specialization heads**: Verifies, in an inline header, that the partial specialization
+`holder<T, N, true>`, whose base clause is chosen by an `#if`/`#else` continued over two lines after a line comment
+holding a quote and a `>`, and the explicit specialization `holder<int, 2, false>`, whose `final` sits in an
+`#ifdef` after a block comment and with a comment over two lines on the directive, are named with all their
+arguments. Regression test for Boost's `empty_value<T, N, true>`, named `empty_value<T>`. Tested by
+`ClangAstParser_Parse_PreprocessorSplitSpecializationHeads_NamedWithAllArguments`.
+
+**Macro-qualified specialization arguments**: Verifies, in an inline header, that explicit specializations whose
+arguments are qualified by a macro are named as clang resolves them (`formatter<spec::stopwatch>`,
+`pair_of<int, spec::inner::lap>`, `with_default<spec::stopwatch>` with its comment dropped and its default argument
+left out, and `formatter<spec::pair_of<spec::stopwatch, int>>` for a nested argument), one qualified by a namespace
+alias too (`with_default<spec::inner::lap>`), while `formatter<inner::lap>`, the expression argument
+`flag<(sizeof(inner::lap) > 0)>`, and the literal argument `letter<':'>` stay as written; and that a variable template
+specialization (`size_v<spec::stopwatch>`) and a function template specialization (`<spec::stopwatch>`) are resolved
+the same way. Regression test for `formatter<SPDLOG_NAMESPACE::stopwatch>`. Tested by
+`ClangAstParser_Parse_MacroQualifiedSpecializationArguments_NamedAsClangResolves`.
+
 **Comparison template-argument variable specializations**: Verifies that the variable template `comparison_selected`
 has three specializations: `comparison_selected<ComparisonBox<(1 > 2)>>`, named as written, and the explicit and
 partial specializations whose template-ids are written with spaces around their angle brackets, which fall back to
@@ -897,6 +939,14 @@ defined in its class is not `inline`, `max_of` is `constexpr`, the free `deduced
 `__attribute__`, and a `[[deprecated("use constexpr auto")]]` whose argument names keywords, that an `inline` a macro
 produces is seen, and that `auto` in a comment does not count. Tested by
 `ClangAstParser_Parse_FunctionHeadsWithAttributesAndMacros_ReadAsWritten`.
+
+**Macro-produced specifiers**: Verifies, in a C++20 inline header, that a function declared through a macro that
+expands to `constexpr` is `constexpr` (also after another macro that expands to `inline`), one declared through a
+macro that expands to `consteval` is `consteval` and not `constexpr`, one after a macro that expands to nothing is
+neither, a `constexpr` in an inactive `#if` branch of an `inline` function's head is not taken, a defaulted
+constructor is not `constexpr`, and a variable declared through the `constexpr` macro is `constexpr`. Regression test
+for `FMT_CONSTEXPR` functions shown without `constexpr`. Tested by
+`ClangAstParser_Parse_MacroProducedSpecifiers_ReturnedAsDeclared`.
 
 **Declaration specifiers as written**: Verifies, in a C++20 inline header, that a `static inline` data member is
 `inline` and a `static constexpr` one is not (clang reports it inline), that `mutable`, `thread_local`, and
