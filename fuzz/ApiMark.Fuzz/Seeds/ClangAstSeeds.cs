@@ -151,10 +151,13 @@ internal static class ClangAstSeeds
         "\"range\":{\"begin\":{\"offset\":7,\"col\":8,\"tokLen\":3},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}," +
         "\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[" +
         "{\"id\":\"0x12\",\"kind\":\"BinaryOperator\",\"range\":{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1}," +
+        // textlint:disable-next-line
         "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"opcode\":\"+\"," +
         "\"inner\":[{\"id\":\"0x13\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1}," +
+        // textlint:disable-next-line
         "\"end\":{\"offset\":15,\"col\":16,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"1\"}," +
         "{\"id\":\"0x14\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":19,\"col\":20,\"tokLen\":1}," +
+        // textlint:disable-next-line
         "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"2\"}]}]}]}]}";
 
     /// <summary>
