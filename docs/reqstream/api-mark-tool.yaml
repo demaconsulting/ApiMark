@@ -123,7 +123,7 @@ sections:
         title: ApiMarkTool shall, for the dotnet and cpp subcommands, write the content of the UTF-8 Markdown file of each --namespace-doc NAMESPACE=PATH, resolved against the current folder, as the text of that namespace's page with its shallowest heading one level below the page heading (the type level in a single file), use its first prose paragraph as the namespace's description in the namespace tables, warn with the code APIMARK002 without changing the exit code when the namespace has no page, and fail with exit code 1 when the value is malformed or maps a namespace twice, when the file does not exist or is not valid UTF-8, when the namespace also has a NamespaceDoc class or a doc comment, or for the vhdl subcommand.
         tags: [system]
         justification: |
-          A namespace overview with sections and examples reads best as a Markdown document. A file and a
+          The text of a namespace can be written as a Markdown document. A file and a
           NamespaceDoc class (or a Doxygen comment on the namespace) are equal ways to write that text, so
           users choose per namespace; one namespace documented both ways is a configuration error that
           must not be resolved silently, and a file for a namespace with no page must not be dropped

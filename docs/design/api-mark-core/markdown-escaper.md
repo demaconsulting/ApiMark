@@ -216,6 +216,10 @@ itself is unchanged: its callers pass doc comments, which hold no HTML blocks.
 **HeadingSyntaxKind** (internal enum) and **HeadingSyntaxLine** (internal record struct): the
 result type of `FindHeadingSyntax`.
 
+**IsTopLevelThematicBreak(line)** (internal static): whether a line outside any container block
+is a thematic break: `IndentColumns` below four and `IsThematicBreak`. `MarkdownFragment` uses it
+so its summary skips thematic breaks the way the scanner does; pure.
+
 ### Error Handling
 
 - `Escape`, `EscapeCompact`, `CodeSpan`, `EscapeHeadingSyntax`, and `FindHeadingSyntax` throw

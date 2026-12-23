@@ -26,8 +26,8 @@ sections:
               line "Warning {code}: {message}", does not mark the run as failed, and throws ArgumentNullException for a
               null code or message.
             justification: |
-              Advice such as a long inline description must never fail a build, but a build system must
-              be able to recognize it and let the user silence it by its code. One shared format keeps
+              Advice such as a long inline description must not fail a build by itself, but a build system
+              must be able to recognize it and let the user silence it by its code. One shared format keeps
               every coded warning recognizable by the MSBuild task.
             tests:
               - IContext_WriteWarning_WritesCodedWarningLine

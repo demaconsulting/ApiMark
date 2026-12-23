@@ -1016,6 +1016,16 @@ public static class MarkdownEscaper
         return line[(position + run)..].IsWhiteSpace() ? position : -1;
     }
 
+    /// <summary>
+    ///     Determines whether a line outside any container block is a thematic break: indented by
+    ///     fewer than four columns and holding three or more of one of <c>*</c>, <c>-</c>, or
+    ///     <c>_</c>, with only spaces or tabs between and around them.
+    /// </summary>
+    /// <param name="line">The text line.</param>
+    /// <returns><see langword="true"/> when the line is a thematic break.</returns>
+    internal static bool IsTopLevelThematicBreak(string line) =>
+        IndentColumns(line) < 4 && IsThematicBreak(line);
+
     /// <summary>Determines whether <paramref name="line"/> is a thematic break.</summary>
     /// <param name="line">A line indented by fewer than four columns.</param>
     /// <returns>

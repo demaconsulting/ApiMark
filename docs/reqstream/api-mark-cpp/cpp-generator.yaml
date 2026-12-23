@@ -331,8 +331,7 @@ sections:
               prose paragraph as its description in api.md, treating a blank text as no text.
             justification: |
               A namespace text can be written in a Markdown file instead of a Doxygen comment on the
-              namespace; both are supported ways to document a namespace, and the file suits a long overview
-              with sections and examples.
+              namespace; both are supported ways to document a namespace.
             children:
               - ApiMarkCpp-CppEmitter-NamespaceDescriptionFromFile
               - ApiMarkCpp-CppEmitterGradualDisclosure-WriteNamespaceFile

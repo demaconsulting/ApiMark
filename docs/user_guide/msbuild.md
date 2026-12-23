@@ -1,5 +1,7 @@
 # MSBuild Integration
 
+<!-- cspell:ignore warnaserror -->
+
 The `DemaConsulting.ApiMark.MSBuild` NuGet package adds an MSBuild task that runs
 automatically after every build, generating API reference documentation in Markdown
 alongside the compiled output.
@@ -75,13 +77,16 @@ namespace in C++; each namespace uses one of them:
 
 ## Warnings
 
-ApiMark reports advice as MSBuild warnings with an `APIMARK` code. A warning never fails the build, and the standard
-`NoWarn` property silences it:
+ApiMark reports advice as MSBuild warnings with an `APIMARK` code:
 
 | Code | Meaning |
 | --- | --- |
 | `APIMARK001` | `ApiMarkLibraryDescription` is over 20 lines or 2,000 characters |
 | `APIMARK002` | An `ApiMarkNamespaceDocs` item names a namespace that has no page; the file is ignored |
+
+An `APIMARK` warning does not fail the build unless you promote it to an error, as you can any MSBuild warning, for
+example by listing its code in `WarningsAsErrors` or by building with `-warnaserror`. The standard `NoWarn` property
+silences it:
 
 ```xml
 <PropertyGroup>

@@ -551,6 +551,60 @@ public sealed class MarkdownFragmentTests
     }
 
     /// <summary>
+    ///     Validates that a thematic break before the first prose paragraph is skipped, whatever its
+    ///     marker and spacing, so it never becomes the summary.
+    /// </summary>
+    /// <param name="markdown">The document starting with a thematic break.</param>
+    [Theory]
+    [InlineData("***\n\nReal intro.")]
+    [InlineData("___\n\nReal intro.")]
+    [InlineData("- - -\n\nReal intro.")]
+    [InlineData("# Title\n\n---\n\nReal intro.")]
+    [InlineData("  * * * *\nReal intro.")]
+    public void MarkdownFragment_Summary_ThematicBreakBeforeProse_Skipped(string markdown)
+    {
+        // Arrange
+        var fragment = MarkdownFragment.Parse(markdown);
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Equal("Real intro.", summary);
+    }
+
+    /// <summary>Validates that a thematic break directly after a paragraph ends the paragraph.</summary>
+    [Fact]
+    public void MarkdownFragment_Summary_ParagraphFollowedByThematicBreak_EndsAtBreak()
+    {
+        // Arrange
+        var fragment = MarkdownFragment.Parse("First part\n***\nSecond part.");
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Equal("First part", summary);
+    }
+
+    /// <summary>
+    ///     Validates that YAML front matter of key-value lines, which reads as a thematic break and a
+    ///     setext heading, does not become the summary.
+    /// </summary>
+    [Fact]
+    public void MarkdownFragment_Summary_FrontMatterBeforeProse_Skipped()
+    {
+        // Arrange
+        var fragment = MarkdownFragment.Parse("---\ntitle: Widgets\n---\n\nReal intro.");
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Equal("Real intro.", summary);
+    }
+
+    /// <summary>
     ///     Validates that a document with only headings, code, and tables, or no text at all, has no
     ///     summary.
     /// </summary>
@@ -560,6 +614,7 @@ public sealed class MarkdownFragmentTests
     [InlineData("# Only a heading")]
     [InlineData("# Code\n\n```\nx\n```\n\n| A |\n| - |")]
     [InlineData("```\nunclosed fence\n\nstill code")]
+    [InlineData("***\n\n___")]
     public void MarkdownFragment_Summary_NoProse_ReturnsNull(string markdown)
     {
         // Arrange

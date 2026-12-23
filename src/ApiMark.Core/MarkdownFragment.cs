@@ -59,9 +59,12 @@ public sealed class MarkdownFragment
     /// <remarks>
     ///     An index table shows it as the one-line description of the document, the way it shows the
     ///     summary of a documentation comment. The first prose paragraph is the first run of non-blank
-    ///     text lines that is not a heading, a fenced or indented code block, or a block whose first
-    ///     line starts with <c>|</c> (a table) or <c>&lt;</c> (raw HTML). Its lines are trimmed and
-    ///     joined by single spaces; the inline Markdown in it is kept as written.
+    ///     text lines that is not a heading, a thematic break (<c>***</c>, <c>---</c>, or <c>___</c>),
+    ///     a fenced or indented code block, or a block whose first line starts with <c>|</c> (a table)
+    ///     or <c>&lt;</c> (raw HTML); a thematic break also ends a paragraph. Its lines are trimmed and
+    ///     joined by single spaces; the inline Markdown in it is kept as written. YAML front matter is
+    ///     not recognized: its <c>---</c> lines read as a thematic break and a setext underline, so
+    ///     front matter of <c>key: value</c> lines without blank lines is a heading, not the summary.
     /// </remarks>
     public string? Summary { get; }
 
@@ -296,6 +299,17 @@ public sealed class MarkdownFragment
                     }
 
                     fence = opening;
+                    continue;
+                }
+
+                // A thematic break (***, ---, ___) ends a paragraph and is not prose itself
+                if (!skipRun && MarkdownEscaper.IsTopLevelThematicBreak(line))
+                {
+                    if (paragraph.Count > 0)
+                    {
+                        return string.Join(' ', paragraph);
+                    }
+
                     continue;
                 }
 

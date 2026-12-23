@@ -88,9 +88,14 @@ comment, written below a page title through the file writer, gives the exact pag
 **Summary is the first prose paragraph**: Verifies that `Summary` is the first paragraph after the headings with its
 lines trimmed and joined by single spaces and its inline Markdown kept; that fenced code (with a heading-like line
 inside), tilde fences, indented code, a table, and an HTML block before it are skipped; that a paragraph ends at an
-opening fence right after it; that a document with no prose (empty, only a heading, only code and a table, or an
-unclosed fence) has no summary (boundary); and that non-ASCII text survives a byte order mark and CRLF line endings.
-These scenarios are tested by `MarkdownFragment_Summary_FirstProseParagraph_OnOneLine`,
+opening fence right after it; that a thematic break (`***`, `___`, `- - -`, `---` after a heading, or an indented
+`* * * *`) before it is skipped and one right after a paragraph ends it; that YAML front matter of a `key: value` line
+before it is not the summary; that a document with no prose (empty, only a heading, only code and a table, an
+unclosed fence, or only thematic breaks) has no summary (boundary); and that non-ASCII text survives a byte order mark
+and CRLF line endings. These scenarios are tested by `MarkdownFragment_Summary_FirstProseParagraph_OnOneLine`,
 `MarkdownFragment_Summary_SkipsFencesIndentedCodeTablesAndHtml`,
-`MarkdownFragment_Summary_ParagraphFollowedByFence_EndsAtFence`, `MarkdownFragment_Summary_NoProse_ReturnsNull`, and
+`MarkdownFragment_Summary_ParagraphFollowedByFence_EndsAtFence`,
+`MarkdownFragment_Summary_ThematicBreakBeforeProse_Skipped`,
+`MarkdownFragment_Summary_ParagraphFollowedByThematicBreak_EndsAtBreak`,
+`MarkdownFragment_Summary_FrontMatterBeforeProse_Skipped`, `MarkdownFragment_Summary_NoProse_ReturnsNull`, and
 `MarkdownFragment_Summary_NonAsciiWithBomAndCrLf_Preserved`.

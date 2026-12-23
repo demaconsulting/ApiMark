@@ -81,10 +81,14 @@ every heading at 6.
 **Summary** (public property): the first prose paragraph of the text blocks, for an index table cell. The text blocks
 are read in order, line by line: a blank line ends a run of lines; a fenced code block (a run of at least three
 backticks or tildes after at most three spaces, up to a closing run of the same character at least as long, or to the
-end) is skipped and ends a paragraph before it; a run whose first line is indented by four spaces or a tab (indented
-code) or starts with `|` (a table) or `<` (raw HTML) is skipped. The first remaining run is the paragraph; its lines
-are trimmed and joined by single spaces, and its inline Markdown is kept, because the table cell renders it. Headings
-are never part of it, since they are separate blocks. The table writer escapes `|` in the cell.
+end) is skipped and ends a paragraph before it; a thematic break (a line of three or more of one of `*`, `-`, or `_`,
+with only spaces or tabs, indented by fewer than four columns; `MarkdownEscaper.IsTopLevelThematicBreak`) is skipped
+and ends a paragraph before it; a run whose first line is indented by four spaces or a tab (indented code) or starts
+with `|` (a table) or `<` (raw HTML) is skipped. The first remaining run is the paragraph; its lines are trimmed and
+joined by single spaces, and its inline Markdown is kept, because the table cell renders it. Headings are never part
+of it, since they are separate blocks. The table writer escapes `|` in the cell. YAML front matter is not recognized:
+its opening `---` is a thematic break and its closing `---` a setext underline, so front matter of `key: value` lines
+without blank lines becomes a heading, not the summary.
 
 Because the headings go through `WriteHeading`, a writer that numbers the page's heading ids sees them like every other
 heading: `CompactHeadingMarkdownWriter` registers each with its `PageAnchorAllocator`, so a compact member entry whose
@@ -108,7 +112,8 @@ on their lines is escaped like quoted text.
 
 ### Dependencies
 
-- **MarkdownEscaper** (ApiMarkCore) — the internal `FindHeadingSyntax` scanner.
+- **MarkdownEscaper** (ApiMarkCore) — the internal `FindHeadingSyntax` scanner and `IsTopLevelThematicBreak`
+  classifier.
 - **IMarkdownWriter** (ApiMarkCore) — the page writer the blocks are written to.
 
 ### Callers
