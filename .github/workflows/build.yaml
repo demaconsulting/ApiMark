@@ -155,7 +155,7 @@ jobs:
           JOB_ID="build-${OS_SHORT}"
           dotnet versionmark --capture --job-id "${JOB_ID}" \
             --output "artifacts/versionmark-${JOB_ID}.json" -- \
-            dotnet git dotnet-sonarscanner versionmark
+            dotnet git dotnet-sonarscanner versionmark sbommark
           echo "✓ Tool versions captured"
 
       # === CAPTURE OTS SELF-VALIDATION RESULTS ===
@@ -167,6 +167,11 @@ jobs:
           dotnet versionmark
           --validate
           --results artifacts/versionmark-self-validation-${{ matrix.os }}.trx
+      - name: Run SbomMark self-validation
+        run: >
+          dotnet sbommark
+          --validate
+          --results artifacts/sbommark-self-validation-${{ matrix.os }}.trx
 
       # === BUILD AND TEST ===
       # This section builds and tests the project.
@@ -223,6 +228,17 @@ jobs:
           --configuration Release
           --property:PackageVersion="$VERSION"
           --output test/packages
+      # Fails the job when the SBOMs that SbomMark embedded do not describe the files of a package,
+      # or lack an NTIA 2021 minimum element
+      - name: Verify Package SBOMs
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          for package in DemaConsulting.ApiMark.MSBuild DemaConsulting.ApiMark.Tool; do
+            dotnet sbommark verify "test/packages/${package}.${VERSION}.nupkg"
+            dotnet sbommark check "test/packages/${package}.${VERSION}.nupkg" --profile ntia-2021
+          done
       # Runs on pwsh, not bash: Git Bash on Windows enables SeBackupPrivilege, which the test
       # process inherits, so ACL-based tests no longer see the access they deny.
       - name: Test

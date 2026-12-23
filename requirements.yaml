@@ -81,6 +81,7 @@ includes:
   - docs/reqstream/ots/tools/reqstream.yaml
   - docs/reqstream/ots/tools/reviewmark.yaml
   - docs/reqstream/ots/tools/sarifmark.yaml
+  - docs/reqstream/ots/tools/sbommark.yaml
   - docs/reqstream/ots/tools/sharpfuzz.yaml
   - docs/reqstream/ots/tools/sonarmark.yaml
   - docs/reqstream/ots/tools/sonarscanner.yaml
