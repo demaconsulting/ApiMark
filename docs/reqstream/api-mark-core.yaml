@@ -221,14 +221,15 @@ sections:
           - ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText
           - ApiMarkCore_MarkdownEscaping_TableThroughFileWriter_WritesOneCellPerColumn
       - id: ApiMarkCore-MarkdownFragment-ProvideEmbeddedMarkdown
-        title: ApiMark Core shall provide one way to embed a user-written Markdown document in a generated page below a given heading level, keeping the relative levels of the document's own headings up to level 6, keeping its code blocks, raw HTML, and links as written, and showing heading syntax inside its block quotes and list items as text.
+        title: ApiMark Core shall provide one way to embed a user-written Markdown document in a generated page below a given heading level, keeping the relative levels of the document's own headings up to level 6, keeping its code blocks, raw HTML, and links as written, showing heading syntax inside its block quotes and list items as text, and giving its first prose paragraph as a one-line summary.
         tags: [system]
         justification: |
           The landing text of api.md can be a whole Markdown document, such as a package README
           whose headings start at #. Written as it is, its # heading would be a second page title and
           its sections would swallow the generated tables. Every language emitter needs the same,
           tested rules, and the document's headings must reach the page's anchor numbering like every
-          other heading, so single-file anchors stay unique.
+          other heading, so single-file anchors stay unique. A namespace page's text can be such a
+          document too, and the index tables need its first paragraph as the namespace's description.
         children:
           - ApiMarkCore-MarkdownFragment-DemoteHeadings
           - ApiMarkCore-MarkdownFragment-ClampHeadingLevels
@@ -239,6 +240,7 @@ sections:
           - ApiMarkCore-MarkdownFragment-NormalizeText
           - ApiMarkCore-MarkdownFragment-ReportEmptyDocument
           - ApiMarkCore-MarkdownFragment-RejectInvalidArguments
+          - ApiMarkCore-MarkdownFragment-ProvideSummary
         tests:
           - ApiMarkCore_EmbeddedMarkdown_ReadmeThroughFileWriter_NestsBelowPageHeading
       - id: ApiMarkCore-ProvideEmitterContract

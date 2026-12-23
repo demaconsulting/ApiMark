@@ -272,6 +272,22 @@ sections:
               - ApiMarkTask_Cpp_LibraryDescriptionFile_ForwardedToTool
               - ApiMarkTask_BuildArguments_InlineAndFileDescription_BothForwardedEmptyFileOmitted
               - ApiMarkTask_BuildArguments_LibraryDescriptionFileStartingWithAt_Escaped
+          - id: ApiMarkMsbuild-ApiMarkTask-ForwardNamespaceDocItems
+            title: ApiMarkTask shall forward each ApiMarkNamespaceDocs item with Namespace metadata to the tool as a --namespace-doc argument of the form Namespace=FullPath, with the namespace trimmed, in item order, for .NET and C++ builds, and forward none when there are no items.
+            justification: |
+              The item's full path does not depend on the tool's working folder, so an Include relative to
+              the project, as MSBuild resolves it, reaches the tool unchanged. Every other check of the
+              mapping is left to the tool, so the thin task and the command line behave the same.
+            tests:
+              - ApiMarkTask_DotNet_NamespaceDocItems_ForwardedAsNamespaceEqualsFullPath
+              - ApiMarkTask_Cpp_NamespaceDocItems_ForwardedToTool
+          - id: ApiMarkMsbuild-ApiMarkTask-RejectNamespaceDocItemWithoutNamespace
+            title: ApiMarkTask shall fail the build, before the tool runs, with an error naming each ApiMarkNamespaceDocs item that has no Namespace metadata.
+            justification: |
+              Without its namespace the file cannot be used, and only the task can name the item in
+              MSBuild terms.
+            tests:
+              - ApiMarkTask_Execute_NamespaceDocItemWithoutNamespace_FailsWithError
           - id: ApiMarkMsbuild-ApiMarkTask-LogCodedToolWarnings
             title: ApiMarkTask shall log each tool output line of the form "Warning APIMARK<digits>:" as an MSBuild warning with that code and the text after the prefix, once per task run however many output items repeat it, and shall keep logging every other output line, including a "Warning:" line without a code, as a message.
             justification: |

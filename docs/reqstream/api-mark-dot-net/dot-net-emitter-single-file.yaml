@@ -81,6 +81,14 @@ sections:
             tests:
               - DotNetEmitterSingleFile_Emit_LandingTextWithHeadings_AtNamespaceLevel
               - DotNetEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-WriteNamespaceFile
+            title: DotNetEmitterSingleFile shall write a namespace's Markdown text after its namespace heading with its shallowest heading at the type level, two levels below the top heading, writing its headings through the page writer so that with compact members no entry anchor repeats a heading id.
+            justification: |
+              The sections of a namespace text belong beside the namespace's types, below the namespace
+              heading; with compact members every id of the page must stay unique.
+            tests:
+              - DotNetEmitterSingleFile_Emit_NamespaceFileWithHeadings_AtTypeLevel
+              - DotNetEmitterSingleFile_Emit_CompactMembersNamespaceHeadingCollidesWithEntry_AnchorsUnique
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocSummary
             title: DotNetEmitterSingleFile shall emit the NamespaceDoc XML summary as a paragraph following the namespace heading.
             justification: |

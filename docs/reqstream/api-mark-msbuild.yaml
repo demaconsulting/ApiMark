@@ -30,6 +30,8 @@ sections:
           - ApiMarkMsbuild-ApiMarkTask-ForwardApiHeaders
           - ApiMarkMsbuild-ApiMarkTask-ForwardLibraryDescription
           - ApiMarkMsbuild-ApiMarkTask-ForwardLibraryDescriptionFile
+          - ApiMarkMsbuild-ApiMarkTask-ForwardNamespaceDocItems
+          - ApiMarkMsbuild-ApiMarkTask-RejectNamespaceDocItemWithoutNamespace
           - ApiMarkMsbuild-ApiMarkTask-ForwardClangPath
           - ApiMarkMsbuild-ApiMarkTask-ForwardClangTimeoutMs
           - ApiMarkMsbuild-ApiMarkTask-AutoPopulateIncludePaths
@@ -145,6 +147,21 @@ sections:
           - ApiMarkTool-WarnLongInlineDescription
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_LongInlineDescription_WarnsWithCodeAndNoWarnSuppresses
+      - id: ApiMarkMsbuild-NamespaceDocItems
+        title: ApiMarkMsbuild shall use the Markdown file of each ApiMarkNamespaceDocs item, relative to the project folder, as the text of the namespace named by its Namespace metadata, list the files for the Visual Studio up-to-date check of SDK projects, report the tool's APIMARK002 warning for a namespace without a page as an MSBuild warning, and fail the build for an item without Namespace metadata.
+        tags: [system]
+        justification: |
+          A project can keep its namespace overviews as Markdown files next to the code, as an equal
+          alternative to NamespaceDoc classes. Items fit a list of files and let MSBuild resolve relative
+          paths and wildcards; an item that does not say which namespace it documents cannot be used and
+          must not be ignored silently.
+        children:
+          - ApiMarkMsbuild-ApiMarkTask-ForwardNamespaceDocItems
+          - ApiMarkMsbuild-ApiMarkTask-RejectNamespaceDocItemWithoutNamespace
+          - ApiMarkMsbuild-ApiMarkTask-LogCodedToolWarnings
+          - ApiMarkTool-ReadNamespaceTextFromFiles
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_NamespaceDocItems_WriteNamespaceText
       - id: ApiMarkMsbuild-PackageSbomCompleteness
         title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
         tags: [system]

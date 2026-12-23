@@ -21,6 +21,9 @@ sections:
           - ApiMarkCpp-CppGenerator-IncludeDeprecatedApisWhenRequested
           - ApiMarkCpp-CppGenerator-RenderDoxygenDocComments
           - ApiMarkCpp-CppGenerator-ApiMdListsAllNamespacesWithTypeCount
+          - ApiMarkCpp-CppGenerator-UseNamespaceDocFiles
+          - ApiMarkCpp-CppGenerator-RejectNamespaceDocWithDocComment
+          - ApiMarkCpp-CppGenerator-WarnNamespaceDocWithoutPage
           - ApiMarkCpp-CppGenerator-GroupOperatorOverloadsOnSinglePage
           - ApiMarkCpp-CppGenerator-ShowDirectInheritanceInTypeSignature
           - ApiMarkCpp-CppGenerator-RenderEnumDeclarationsAndValues

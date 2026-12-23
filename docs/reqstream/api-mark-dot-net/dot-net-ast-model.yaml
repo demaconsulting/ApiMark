@@ -52,3 +52,10 @@ sections:
               - NamespaceDescription_WithIds_ReturnsCarrierText
               - NamespaceDescription_GetExampleParts_PropagatesLanguage
               - NamespaceDescription_GetSeeAlso_ReadsCarrierReferences
+          - id: ApiMarkDotNet-DotNetAstModel-HoldNamespaceFiles
+            title: DotNetAstModel shall hold the parsed Markdown namespace texts by namespace, separately from the NamespaceDoc descriptions, for the emitters to read.
+            justification: |
+              The emitters write a namespace's Markdown text in place of a NamespaceDoc class's text and use
+              its first paragraph in the index tables, so the parsed text must reach them with the model.
+            tests:
+              - DotNetGenerator_Parse_NamespaceDocs_ValidTextInModelBlankIgnored

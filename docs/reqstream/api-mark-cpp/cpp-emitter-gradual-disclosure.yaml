@@ -38,6 +38,7 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-ReservedPageNames
               - ApiMarkCpp-CppEmitterGradualDisclosure-IndexUsesConfiguredTitle
               - ApiMarkCpp-CppEmitterGradualDisclosure-NestLandingTextHeadings
+              - ApiMarkCpp-CppEmitterGradualDisclosure-WriteNamespaceFile
               - ApiMarkCpp-CppEmitterGradualDisclosure-CompleteEveryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderNamesLiterally
             tests: [CppEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage]
@@ -367,3 +368,10 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded
               - CppEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-WriteNamespaceFile
+            title: CppEmitterGradualDisclosure shall write a namespace's Markdown text on its namespace page in place of its doc comment, with its shallowest heading at level 2, before the headed declaration tables, and shall use its first prose paragraph as the namespace's description on the api index page.
+            justification: |
+              A namespace text written as a Markdown document may start at #; written as it is, it would add
+              a second page title. The tables that follow already have headings of their own.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_NamespaceFile_WrittenOnPageAndSummaryInIndex

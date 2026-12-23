@@ -119,6 +119,38 @@ sections:
           - Program_Main_InlineDescription20Lines_NoWarning
           - Program_Main_InlineDescription2001Chars_Warns
           - Program_Main_InlineDescription2000Chars_NoWarning
+      - id: ApiMarkTool-ReadNamespaceTextFromFiles
+        title: ApiMarkTool shall, for the dotnet and cpp subcommands, write the content of the UTF-8 Markdown file of each --namespace-doc NAMESPACE=PATH, resolved against the current folder, as the text of that namespace's page with its shallowest heading one level below the page heading (the type level in a single file), use its first prose paragraph as the namespace's description in the namespace tables, warn with the code APIMARK002 without changing the exit code when the namespace has no page, and fail with exit code 1 when the value is malformed or maps a namespace twice, when the file does not exist or is not valid UTF-8, when the namespace also has a NamespaceDoc class or a doc comment, or for the vhdl subcommand.
+        tags: [system]
+        justification: |
+          A namespace overview with sections and examples reads best as a Markdown document. A file and a
+          NamespaceDoc class (or a Doxygen comment on the namespace) are equal ways to write that text, so
+          users choose per namespace; one namespace documented both ways is a configuration error that
+          must not be resolved silently, and a file for a namespace with no page must not be dropped
+          without notice.
+        children:
+          - ApiMarkTool-Cli-Context-ParseNamespaceDocs
+          - ApiMarkTool-Program-ReadNamespaceDocFiles
+          - ApiMarkTool-Program-RejectNamespaceDocsForVhdl
+          - ApiMarkCore-MarkdownFragment-ProvideSummary
+          - ApiMarkDotNet-DotNetGenerator-AcceptNamespaceDocs
+          - ApiMarkDotNet-DotNetGenerator-RejectNamespaceDocWithCarrier
+          - ApiMarkDotNet-DotNetGenerator-WarnNamespaceDocWithoutPage
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-WriteNamespaceFile
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-NamespaceFileSummaryInTables
+          - ApiMarkDotNet-DotNetEmitterSingleFile-WriteNamespaceFile
+          - ApiMarkCpp-CppGenerator-UseNamespaceDocFiles
+          - ApiMarkCpp-CppGenerator-RejectNamespaceDocWithDocComment
+          - ApiMarkCpp-CppGenerator-WarnNamespaceDocWithoutPage
+        tests:
+          - Program_Main_NamespaceDoc_SingleFile_WritesTextBelowNamespaceHeading
+          - Program_Main_NamespaceDoc_SummaryInIndexTable
+          - Program_Main_NamespaceDoc_UnknownNamespace_WarnsApimark002ExitsZero
+          - Program_Main_NamespaceDoc_WithCarrier_ReturnsNonZeroNamingNamespace
+          - Program_Main_NamespaceDocMissingOrInvalidFile_ReturnsNonZeroNamingNamespaceAndFile
+          - Program_Main_NamespaceDocMalformedOrRepeated_ReturnsNonZero
+          - Program_Main_NamespaceDoc_Vhdl_ReturnsNonZero
+          - Program_Main_CppNamespaceDoc_WritesNamespaceText
       - id: ApiMarkTool-ReportExpectedErrors
         title: ApiMarkTool shall report an expected failure, such as an invalid argument or a file that cannot be written, as an `Error:` message with exit code 1 instead of crashing.
         tags: [system]

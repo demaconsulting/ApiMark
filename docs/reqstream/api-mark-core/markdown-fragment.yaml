@@ -94,3 +94,16 @@ sections:
               - MarkdownFragment_Parse_Null_Throws
               - MarkdownFragment_Write_NullWriter_Throws
               - MarkdownFragment_Write_TopLevelBelowOne_Throws
+          - id: ApiMarkCore-MarkdownFragment-ProvideSummary
+            title: MarkdownFragment shall give as the document's summary its first prose paragraph, the first run of non-blank text lines that is not a heading, fenced or indented code, or a block starting with a pipe or an angle bracket, with its lines trimmed and joined by single spaces and its inline Markdown kept, and no summary when the document has no such paragraph.
+            justification: |
+              An index table lists each namespace with a one-line description. For a namespace whose text
+              is a Markdown document, that description is the document's opening prose, the way the
+              summary of a documentation comment is used; headings, code, tables, and HTML would break the
+              table cell or say nothing about the namespace.
+            tests:
+              - MarkdownFragment_Summary_FirstProseParagraph_OnOneLine
+              - MarkdownFragment_Summary_SkipsFencesIndentedCodeTablesAndHtml
+              - MarkdownFragment_Summary_ParagraphFollowedByFence_EndsAtFence
+              - MarkdownFragment_Summary_NoProse_ReturnsNull
+              - MarkdownFragment_Summary_NonAsciiWithBomAndCrLf_Preserved
