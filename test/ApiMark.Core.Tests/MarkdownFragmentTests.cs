@@ -1,3 +1,4 @@
+// cspell:ignore FEFF Überblick Grüße
 using System.Text;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;

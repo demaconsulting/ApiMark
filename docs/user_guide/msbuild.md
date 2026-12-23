@@ -26,9 +26,10 @@ Set `ApiMarkLanguage` explicitly to override automatic detection.
 | `ApiMarkKeepStalePages` | `false` | Set to `true` to keep pages of removed items (`--keep-stale-pages`) |
 | `ApiMarkLanguage` | _(inferred)_ | Override language detection: `dotnet` or `cpp` |
 | `ApiMarkPackDocs` | `false` | Include the `api/` folder in the NuGet package (C# only) |
-| `ApiMarkLibraryDescription` | _(unset)_ | Landing text at the top of `api.md`, passed as `--library-description` |
-| `ApiMarkLibraryDescriptionFile` | _(unset)_ | Markdown file with the landing text, such as `README.md` (see *Landing Text*) |
 | `DisableApiMark` | _(unset)_ | Set to `true` to disable generation entirely |
+
+`ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` set the text at the top of `api.md` (see *Landing
+Text*).
 
 ## Landing Text
 
@@ -60,7 +61,7 @@ ApiMark reports advice as MSBuild warnings with an `APIMARK` code. A warning nev
 
 | Code | Meaning |
 | --- | --- |
-| `APIMARK001` | `ApiMarkLibraryDescription` is longer than 20 lines or 2,000 characters; consider `ApiMarkLibraryDescriptionFile` |
+| `APIMARK001` | `ApiMarkLibraryDescription` is over 20 lines or 2,000 characters |
 
 ```xml
 <PropertyGroup>

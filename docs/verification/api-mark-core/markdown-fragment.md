@@ -36,8 +36,8 @@ target past 6 writes every heading at 6. Tested by `MarkdownFragment_Write_DeepH
 `MarkdownFragment_Write_TopLevelPastSix_ClampedAtSix`.
 
 **Setext headings**: Verifies that `===` is level 1 and `---` level 2, that a two-line setext heading is joined with a
-space, that a trailing `#` run keeps a backslash, and that `---` after a blank line or right after an ATX heading stays a
-thematic break. Tested by `MarkdownFragment_Write_SetextEqualsAndDash_BecomeLevels1And2`,
+space, that a trailing `#` run keeps a backslash, and that `---` after a blank line or right after an ATX heading stays
+a thematic break. Tested by `MarkdownFragment_Write_SetextEqualsAndDash_BecomeLevels1And2`,
 `MarkdownFragment_Write_MultiLineSetext_JoinedWithSpaces`, `MarkdownFragment_Write_SetextTextEndingWithHash_KeepsHash`,
 `MarkdownFragment_Write_DashesAfterBlankLine_ThematicBreakKept`, and
 `MarkdownFragment_Write_DashesAfterAtxHeading_ThematicBreakKept`.

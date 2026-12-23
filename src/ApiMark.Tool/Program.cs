@@ -1,3 +1,4 @@
+// cspell:ignore FEFF
 using System.Reflection;
 using System.Text;
 using System.Text.Json;

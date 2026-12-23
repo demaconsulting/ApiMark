@@ -1,3 +1,4 @@
+// cspell:ignore FEFF Überblick Grüße
 using System.Text.RegularExpressions;
 using ApiMark.DotNet.Fixtures;
 using ApiMark.Tool;
@@ -2737,7 +2738,7 @@ public class ProgramTests
         // Arrange
         using var workspace = new VhdlWorkspace();
         workspace.WriteSource("counter");
-        using var landing = new LandingFile("# Cores\n\nSynthesizable cores.\n");
+        using var landing = new LandingFile("# Cores\n\nReusable cores.\n");
 
         // Act
         var exitCode = workspace.Run("--library-description-file", landing.FilePath);
@@ -2745,7 +2746,7 @@ public class ProgramTests
         // Assert: ## Cores between the title and the Entities section
         Assert.Equal(0, exitCode);
         var api = File.ReadAllText(workspace.OutputPath("api.md"));
-        Assert.Contains("\n## Cores\n\nSynthesizable cores.\n\n## Entities\n", api, StringComparison.Ordinal);
+        Assert.Contains("\n## Cores\n\nReusable cores.\n\n## Entities\n", api, StringComparison.Ordinal);
     }
 
     /// <summary>

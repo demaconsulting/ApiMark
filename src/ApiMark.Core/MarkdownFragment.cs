@@ -1,3 +1,4 @@
+// cspell:ignore FEFF
 using System.Text;
 
 namespace ApiMark.Core;

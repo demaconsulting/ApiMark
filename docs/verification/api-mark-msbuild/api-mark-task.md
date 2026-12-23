@@ -103,7 +103,7 @@ links, short 8.3 names, and case is verified in the tool, through `OutputManifes
 - For .NET and C++ builds, `ApiMarkLibraryDescriptionFile` is forwarded as `--library-description-file`, unchanged
   with a leading `@` escaped, also together with `ApiMarkLibraryDescription`, and omitted when empty.
 - A tool output line `Warning APIMARK<digits>: <message>` is logged as an MSBuild warning with that code and
-  message, once per `Execute` however many output items repeat it; an uncoded `Warning:` line stays a message.
+  message, once per `Execute` however many output items repeat it; a `Warning:` line without a code stays a message.
 - For C++ builds, `ApiMarkClangPath` is forwarded as `--clang-path` when set.
 - For C++ builds, `ApiMarkClangTimeoutMs` is forwarded as `--clang-timeout-ms` when set.
 - For C++ builds, each non-empty, trimmed `;`-separated entry of `ApiMarkClangArgs` is forwarded as its own
@@ -572,8 +572,8 @@ escaped. These scenarios are tested by `ApiMarkTask_DotNet_LibraryDescriptionFil
 `ApiMarkTask_BuildArguments_LibraryDescriptionFileStartingWithAt_Escaped`.
 
 **Coded tool warnings**: Verifies that `Warning APIMARK001: <message>` is logged as one MSBuild warning with code
-`APIMARK001` and the message without the prefix, that an uncoded `Warning:` line stays a message, and that two
+`APIMARK001` and the message without the prefix, that a `Warning:` line without a code stays a message, and that two
 output items whose runs both write the same coded line give one warning per `Execute` (two runs of the task give
 two). These scenarios are tested by `ApiMarkTask_LogToolOutputLine_CodedWarning_LoggedAsWarningWithCode`,
-`ApiMarkTask_LogToolOutputLine_UncodedWarningLine_LoggedAsMessage`, and
+`ApiMarkTask_LogToolOutputLine_WarningLineWithoutCode_LoggedAsMessage`, and
 `ApiMarkTask_Execute_SameCodedWarningFromEachOutput_LoggedOnce`.

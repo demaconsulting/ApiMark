@@ -273,14 +273,14 @@ sections:
               - ApiMarkTask_BuildArguments_InlineAndFileDescription_BothForwardedEmptyFileOmitted
               - ApiMarkTask_BuildArguments_LibraryDescriptionFileStartingWithAt_Escaped
           - id: ApiMarkMsbuild-ApiMarkTask-LogCodedToolWarnings
-            title: ApiMarkTask shall log each tool output line of the form "Warning APIMARK<digits>:" as an MSBuild warning with that code and the text after the prefix, once per task run however many output items repeat it, and shall keep logging every other output line, including an uncoded "Warning:" line, as a message.
+            title: ApiMarkTask shall log each tool output line of the form "Warning APIMARK<digits>:" as an MSBuild warning with that code and the text after the prefix, once per task run however many output items repeat it, and shall keep logging every other output line, including a "Warning:" line without a code, as a message.
             justification: |
               A warning with a code is counted in the build summary and can be silenced with NoWarn; a
               message is invisible at the default verbosity. With several ApiMarkOutput items the tool runs
               once per item, and the same advice repeated would be noise.
             tests:
               - ApiMarkTask_LogToolOutputLine_CodedWarning_LoggedAsWarningWithCode
-              - ApiMarkTask_LogToolOutputLine_UncodedWarningLine_LoggedAsMessage
+              - ApiMarkTask_LogToolOutputLine_WarningLineWithoutCode_LoggedAsMessage
               - ApiMarkTask_Execute_SameCodedWarningFromEachOutput_LoggedOnce
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardClangPath
             title: ApiMarkTask shall forward the ApiMarkClangPath property to the tool as the --clang-path argument for C++ builds when set.

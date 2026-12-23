@@ -156,7 +156,8 @@ sections:
               - Program_Main_InlineDescriptionCrLf20Lines_NoWarning
               - Program_Main_InlineDescription2001Chars_Warns
               - Program_Main_InlineDescription2000Chars_NoWarning
-              - Program_Main_LibraryDescriptionFileLong_NoWarning          - id: ApiMarkTool-Program-RejectTitleWithNoTitle
+              - Program_Main_LibraryDescriptionFileLong_NoWarning
+          - id: ApiMarkTool-Program-RejectTitleWithNoTitle
             title: Program shall reject --title combined with --no-title, in either output format, with an error message naming both options and exit code 1 before any output is generated.
             justification: |
               One option replaces the top heading and the other removes it. Silently preferring

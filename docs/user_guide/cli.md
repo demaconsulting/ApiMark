@@ -221,7 +221,7 @@ can silence them (see the *MSBuild* guide).
 
 | Code | Meaning |
 | --- | --- |
-| `APIMARK001` | The inline `--library-description` is longer than 20 lines or 2,000 characters; consider `--library-description-file` |
+| `APIMARK001` | The inline `--library-description` is over 20 lines or 2,000 characters |
 
 The lines and characters are counted after CRLF line endings become LF and trailing line endings are removed; exactly
 20 lines or 2,000 characters do not warn, and a description file is never counted.

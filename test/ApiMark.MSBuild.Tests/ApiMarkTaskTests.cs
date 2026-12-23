@@ -2036,11 +2036,11 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
-    ///     Validates that an uncoded <c>Warning:</c> line, such as the page-list warning, stays an
+    ///     Validates that a <c>Warning:</c> line without a code, such as the page-list warning, stays an
     ///     informational message as before.
     /// </summary>
     [Fact]
-    public void ApiMarkTask_LogToolOutputLine_UncodedWarningLine_LoggedAsMessage()
+    public void ApiMarkTask_LogToolOutputLine_WarningLineWithoutCode_LoggedAsMessage()
     {
         // Arrange
         var buildEngine = Substitute.For<IBuildEngine>();

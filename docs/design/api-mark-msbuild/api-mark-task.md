@@ -351,8 +351,8 @@ before this method existed, except a coded warning: a line matching
 `CodedWarningPattern` (`Warning APIMARK<digits>: <message>`) is logged with
 `Log.LogWarning(subcategory: null, warningCode: <code>, ..., message: <message>)`, so MSBuild's `NoWarn`
 (mapped to `MSBuildWarningsAsMessages` by the common targets) suppresses it. Each distinct coded line is logged
-once per `Execute`, so `ApiMarkOutput` items whose runs repeat the same advice give one warning. An uncoded
-`Warning:` line (for example the page-list warning) stays a message.
+once per `Execute`, so `ApiMarkOutput` items whose runs repeat the same advice give one warning. A `Warning:`
+line without a code (for example the page-list warning) stays a message.
 
 - *Rationale*: `ApiMark.MSBuild` (`netstandard2.0`) and `ApiMark.Tool`
   (`net10.0`) are separate, out-of-process assemblies with no shared project

@@ -38,7 +38,7 @@ apimark dotnet [options]
 | `--external-link <Assembly=path>` | Link a referenced assembly's types to its ApiMark documentation (see below) |
 | `--reference-paths <path>` | Path to a referenced assembly DLL (repeatable; see below) |
 | `--library-description <text>` | Optional description for the `api.md` introduction paragraph (see below) |
-| `--library-description-file <path>` | Read that description from a UTF-8 Markdown file, such as the README (see below) |
+| `--library-description-file <path>` | Read that description from a Markdown file (see below) |
 | `--enforce-docs <value>` | Enable documentation-coverage enforcement (default: disabled; see below) |
 | `--enforce-docs-severity <value>` | Severity when undocumented items are found (default: `Warning`; see below) |
 

@@ -21,7 +21,10 @@ sections:
               parsing message content.
             tests: [IContext_WriteError_CapturesMessage_InErrors]
           - id: ApiMarkCore-IContext-DefineWriteWarningMethod
-            title: IContext shall provide a WriteWarning method that writes a coded warning as the single informational line "Warning {code}: {message}", does not mark the run as failed, and throws ArgumentNullException for a null code or message.
+            title: >-
+              IContext shall provide a WriteWarning method that writes a coded warning as the single informational
+              line "Warning {code}: {message}", does not mark the run as failed, and throws ArgumentNullException for a
+              null code or message.
             justification: |
               Advice such as a long inline description must never fail a build, but a build system must
               be able to recognize it and let the user silence it by its code. One shared format keeps
