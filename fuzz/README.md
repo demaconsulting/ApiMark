@@ -292,6 +292,11 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   third `clang-ast` campaign after 160,170 executions. Fixed: such a value is not a literal the walk can show. A named
   unit test of `ClangAstParser` covers it. Repro: `clang-ast/regression-literal-value-of-unexpected-type.seed` (512
   bytes).
+- ApiMark `ClangAstParser`: an owned namespace whose `inner` was not an array (such as `5`) made the read of its doc
+  comment (`ReadOwnDoc`, which runs for every documented declaration) throw `InvalidOperationException`; the fix of the
+  tree shape above had skipped such an `inner` in the walk but not here. Found by review of the findings above. Fixed:
+  such an `inner` holds no doc comment. A named unit test of `ClangAstParser` covers it. Repro:
+  `clang-ast/regression-namespace-inner-of-unexpected-type.seed` (213 bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).

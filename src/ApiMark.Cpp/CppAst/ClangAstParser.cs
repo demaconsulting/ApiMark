@@ -2372,10 +2372,16 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>Returns the doc comment clang attaches to a declaration (its first <c>FullComment</c> child).</summary>
+    /// <remarks>
+    ///     A node that is not an object, or an <c>inner</c> that is not an array, holds no comment; clang always prints
+    ///     an object with an array, but the walk must not fail on another shape.
+    /// </remarks>
     /// <param name="node">The declaration JSON node.</param>
     /// <returns>The doc comment, or <see langword="null"/> when it has none.</returns>
     private static CppDocComment? ReadOwnDoc(JsonElement node) =>
-        node.TryGetProperty(InnerProperty, out var inner)
+        node.ValueKind == JsonValueKind.Object &&
+        node.TryGetProperty(InnerProperty, out var inner) &&
+        inner.ValueKind == JsonValueKind.Array
             ? inner.EnumerateArray()
                 .Where(child => GetKind(child) == FullCommentKind)
                 .Select(ParseFullComment)

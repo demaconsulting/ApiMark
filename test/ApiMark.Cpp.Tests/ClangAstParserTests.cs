@@ -7675,6 +7675,42 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that the <c>inner</c> of an owned namespace that is not an array, which clang never prints, is
+    ///     skipped when the doc comment of the namespace is read, instead of failing the conversion: the namespace holds
+    ///     no declaration the walk can read, and the struct after it is still converted.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by review of the <c>clang-ast</c> fuzz findings
+    ///     (<c>fuzz/corpus/clang-ast/regression-namespace-inner-of-unexpected-type.seed</c>): the doc comment of a
+    ///     declaration was read with <see cref="JsonElement.EnumerateArray"/> on its <c>inner</c>, which throws
+    ///     <see cref="InvalidOperationException"/> for a value of another type.
+    /// </remarks>
+    /// <param name="inner">The JSON text of the <c>inner</c> value of the namespace.</param>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("\"x\"")]
+    [InlineData("{}")]
+    [InlineData("true")]
+    public void ClangAstParser_WalkTranslationUnit_NamespaceInnerOfUnexpectedType_IsSkipped(string inner)
+    {
+        // Arrange: an owned namespace with the unexpected inner, then an owned struct
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkNamespaceInnerTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"NamespaceDecl\",\"loc\":{{\"offset\":10,\"file\":{JsonSerializer.Serialize(header)},\"line\":1,\"col\":11,\"tokLen\":2}}," +
+            $"\"name\":\"ns\",\"inner\":{inner}}}," +
+            "{\"id\":\"0x20\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":30,\"line\":2,\"col\":8,\"tokLen\":6},\"name\":\"Widget\"," +
+            "\"tagUsed\":\"struct\",\"completeDefinition\":true}]}";
+        var options = new CppGeneratorOptions { LibraryName = "NamespaceInner", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the struct after the namespace is converted
+        Assert.Equal("Widget", Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes)).Name);
+    }
+
+    /// <summary>
     ///     Validates that a class template specialization whose name offset is past the end of the header bytes is
     ///     converted as for a header that cannot be read, instead of failing: the name is not known to be qualified, so
     ///     the specialization is documented, and so is one whose offset is within the header.

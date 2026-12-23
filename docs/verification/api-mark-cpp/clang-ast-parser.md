@@ -1209,6 +1209,12 @@ an object and a struct whose `inner` also holds a number and a string are both c
 regression test for a defect found by the first `clang-ast` fuzz campaign, whose inputs are kept as seeds of the fuzz
 corpus. Tested by `ClangAstParser_WalkTranslationUnit_TreeOfUnexpectedShape_IsSkipped`.
 
+**Namespace `inner` of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang,
+that an owned namespace whose `inner` is a number, a string, an object, or `true` gives no doc comment and no
+declaration instead of failing, and that the struct after it is still converted. A regression test for a defect found by
+review of the `clang-ast` fuzz findings, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_NamespaceInnerOfUnexpectedType_IsSkipped`.
+
 **Specialization name offset past the end of the header**: Verifies, on synthetic clang output converted without
 running clang with the 15-byte header `struct Box {};` in memory, that an explicit specialization whose name offset is
 100, 16, 15, or 7 is converted instead of failing (an offset past the end is treated like a header that cannot be read).
