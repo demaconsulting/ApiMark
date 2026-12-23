@@ -27,42 +27,17 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 
 ## Features
 
-- 📄 **Compact Markdown Output** - AI-friendly API reference from source code
-- 🔍 **Gradual Disclosure** - Index → namespace → type → member detail
-- 🗂️ **Multiple Output Formats** - Gradual-disclosure (file-per-type) or single `api.md` via `--format`, with
-  `--depth`, `--title`, and `--no-title` to embed the single file in a larger document and `--compact-members` to
-  keep members out of its table of contents
-- 🧹 **Stale Page Removal** - pages of removed or renamed items (or of the other format) are deleted on the next run;
-  files ApiMark did not write, or pages edited since, are never touched, every page and page list is replaced in one
-  step (a page whose generation fails keeps its earlier content), a link at a page path is replaced rather than
-  written through, a link at a page list path is left in place and never read or written through, pages are never
-  written, and stale pages and page lists never read or deleted, through a link inside the
-  folder, runs that share a folder with different `--manifest-key` values keep each other's pages, and
-  `--keep-stale-pages` turns the removal off
-- 💡 **Example Code Blocks** - `<example><code>` (C#), and `@code`/`@endcode` (Doxygen) and Markdown fenced or indented
-  blocks (C++), rendered in output
-- 🔷 **C#/.NET Support** - Mono.Cecil + XML documentation comments, inherited-member listings, C# 14 extension
-  members grouped by receiver, caller-relevant attributes in signatures (`[NotNullWhen(true)]`, `[DllImport]`),
-  cross-assembly `<inheritdoc/>` and `<see cref>` links
-- 📝 **Documentation Coverage Enforcement** - opt-in `--enforce-docs` warns or fails the build on undocumented API
-  surface (.NET, C++, VHDL)
-- ➕ **C++ Support** - `clang -ast-dump=json` + Doxygen-style comments, including test classes and methods
-  declared with unit-test framework macros such as `TEST_CLASS`/`TEST_METHOD`; `@throws`, `@retval`, `@see`,
-  `@warning`, `@pre`, and the other Doxygen commands are rendered as sections
-- 🔶 **VHDL Support** - Entities, packages, and subprograms from a built-in VHDL-2008 parser + `--!` doc comments,
-  including `@test` lists for test benches, `@file` descriptions, and documented architecture internals
-- 🔧 **MSBuild Integration** - Auto-documents `.csproj` and `.vcxproj` builds
-- 📘 **README as Landing Text** - `--library-description-file` / `ApiMarkLibraryDescriptionFile` put a Markdown file,
-  such as the package README, at the top of `api.md`, its headings nested below the page title
-- 🗂️ **Namespace Text** - Write a namespace's overview in a `NamespaceDoc` class or a doc comment, or in a Markdown
-  file with `--namespace-doc` / `ApiMarkNamespaceDocs`
-- 🖥️ **CLI Tool** - `apimark` dotnet tool covering all languages
-- 🤖 **AI-Optimized** - Minimal noise, explicit navigation links
-- 🌐 **Multi-Platform** - Windows, Linux, and macOS on .NET 10 and 11
-- ✅ **Self-Validation** - Built-in qualification tests that generate and check sample API docs end to end, for
-  regulated environments
-- 💡 **Built-in Help** - `apimark help` serves help topics with runnable examples, search, and JSON output for AI
-  agents
+- 🤖 **Built for AI Agents** - Compact Markdown that spares an agent's context
+- 🔍 **Only the Context Needed** - Agents open just the type or member they need
+- 📄 **Fits Your Docs** - Browse page by page, or embed one reference in your manual
+- 🧰 **One Tool, Three Languages** - Document .NET, C++, and VHDL code the same way
+- 🔧 **Drops into Your Build** - Add one package and MSBuild keeps the docs current
+- 🖥️ **Command-Line Tool** - Generate docs from any build system or CI pipeline
+- 💡 **Self-Explaining** - Built-in help with runnable examples for AI agents
+- 🔄 **Always in Sync** - Docs regenerate from source and stale pages clean up
+- 📝 **Enforced Coverage** - Opt-in checks warn or fail CI on undocumented APIs
+- 🌐 **Works Everywhere** - Runs on Windows, Linux, and macOS
+- ✅ **Ready for Regulated Work** - Self-validation produces qualification evidence
 
 ## Platform Support
 
