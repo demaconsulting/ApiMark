@@ -386,12 +386,12 @@ sections:
             tests:
               - XmlDocReader_GetSummary_UnresolvedExplicitInterfaceCref_RendersCSharpInterfaceName
           - id: ApiMarkDotNet-XmlDocReader-UnresolvedCrefTypeParameterNumbering
-            title: XmlDocReader shall name the type parameters of a cref that cannot be resolved to the documented assembly with placeholders numbered across every enclosing generic type, outermost first, and then the method, so that each identifier position has one name shared by the declaring type's label, the method's type arguments, the parameters, and a conversion target, and shall show a constructed nested generic type as Outer<A>.Inner<B>.
+            title: XmlDocReader shall name the type parameters of a cref that cannot be resolved to the documented assembly with placeholders numbered across every enclosing generic type, outermost first, and then the method, so that each identifier position has one name shared by the declaring type's label, the method's type arguments, the parameters, and a conversion target, and shall show a constructed nested generic type as `Outer<A>.Inner<B>`.
             justification: |
               An identifier names a type parameter only by its position, and that position
               counts the type parameters of every enclosing type before those of the nested
               type and then the method's own. Counting only the innermost type mislabels a
-              conversion of Outer<T>.Inner<U> to U as a conversion to T, and numbering the type and the method separately shows Box<T>.Map<T>(T, T)
+              conversion of `Outer<T>.Inner<U>` to `U` as a conversion to `T`, and numbering the type and the method separately shows `Box<T>.Map<T>(T, T)`
               for two different parameters. A single sequence (T for a lone parameter,
               otherwise T1..Tn) gives every position a distinct name the whole label agrees on.
               The identifier writes a constructed nested type with each type's own arguments

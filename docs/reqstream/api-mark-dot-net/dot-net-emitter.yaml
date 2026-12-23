@@ -499,8 +499,8 @@ sections:
             justification: |
               Documentation is looked up by member ID; an ID that differs from the compiler's (for
               example by including a custom modifier on an in parameter, or by listing all type
-              arguments of Outer<T>.Inner<U> after Inner instead of each after its own type, as in
-              Outer{`0}.Inner{`1}) silently loses the member's summary and parameter descriptions.
+              arguments of `Outer<T>.Inner<U>` after Inner instead of each after its own type, as in
+              ``Outer{`0}.Inner{`1}``) silently loses the member's summary and parameter descriptions.
               Every conversion operator of a generic type nested in a generic type takes such a
               parameter. An explicit interface implementation's ID names the interface as the compiler
               writes it (M:Ns.C.Ns#IFoo{System#Int32}#Bar); any other form leaves every explicit member

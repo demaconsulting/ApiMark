@@ -30,8 +30,8 @@ sections:
               Developer-authored summaries, remarks, parameter descriptions, returns,
               exceptions, examples, and example code blocks belong in the published API
               reference and are available from the XML documentation file produced by
-              the C# compiler. The <example> element may contain a mix of prose and
-              <code> blocks; both are rendered in the output.
+              the C# compiler. The `<example>` element may contain a mix of prose and
+              `<code>` blocks; both are rendered in the output.
             tests:
               - DotNetGenerator_ReadXmlComments_SummaryAndRemarks_AppearInMarkdown
               - DotNetGenerator_Generate_ConstructorWithXmlSummary_WritesSummaryToMemberPage
