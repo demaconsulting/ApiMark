@@ -1285,6 +1285,9 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   (`WalkTranslationUnit`, `WalkNodes`, `BuildClass`, `UpdateCurrentFile`); parsing
   continues. Other places of the walk still read nested values without a type check; see
   the fuzz testing guide for the open class.
+- A class template specialization whose name offset is past the end of the header bytes
+  is treated like one in a header that cannot be read (`IsQualifiedDeclaratorName`): its
+  name is not known to be qualified, so it is documented; parsing continues.
 
 ### External Interfaces
 

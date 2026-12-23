@@ -2481,6 +2481,10 @@ internal sealed partial class ClangAstParser
     ///     Returns whether a declaration's name is written with a qualifier (the source text right
     ///     before the name ends in <c>::</c>).
     /// </summary>
+    /// <remarks>
+    ///     A name offset past the end of the header bytes (a location that does not fit the header) is treated like a
+    ///     header that cannot be read: the name is not known to be qualified.
+    /// </remarks>
     /// <param name="node">The declaration JSON node.</param>
     /// <returns><see langword="true"/> when the name is qualified.</returns>
     private bool IsQualifiedDeclaratorName(JsonElement node)
@@ -2488,7 +2492,8 @@ internal sealed partial class ClangAstParser
         if (!node.TryGetProperty("loc", out var loc) ||
             !TryGetEndpoint(loc, out var nameOffset, out _, out var fromMacro) ||
             fromMacro ||
-            ReadSourceBytes(_currentFile) is not { } source)
+            ReadSourceBytes(_currentFile) is not { } source ||
+            nameOffset > source.Length)
         {
             return false;
         }

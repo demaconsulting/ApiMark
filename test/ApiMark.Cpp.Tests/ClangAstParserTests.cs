@@ -7674,6 +7674,44 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a class template specialization whose name offset is past the end of the header bytes is
+    ///     converted as for a header that cannot be read, instead of failing: the name is not known to be qualified, so
+    ///     the specialization is documented, and so is one whose offset is within the header.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-name-offset-past-end-of-header.seed</c>): the check for a qualified
+    ///     declarator name read the header byte before the name offset without a bounds check and threw
+    ///     <see cref="IndexOutOfRangeException"/>.
+    /// </remarks>
+    /// <param name="offset">The name offset of the specialization in the 15-byte header <c>struct Box {};</c>.</param>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(16)]
+    [InlineData(15)]
+    [InlineData(7)]
+    public void ClangAstParser_WalkTranslationUnit_SpecializationNameOffsetPastEndOfHeader_IsTolerated(int offset)
+    {
+        // Arrange: the selected header in memory, and an explicit specialization named at the offset
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkNameOffsetTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"ClassTemplateSpecializationDecl\",\"loc\":{{\"offset\":{offset},\"file\":{JsonSerializer.Serialize(header)}," +
+            "\"line\":1,\"col\":8,\"tokLen\":3},\"name\":\"Box\",\"tagUsed\":\"struct\",\"completeDefinition\":true}]}";
+        var options = new CppGeneratorOptions { LibraryName = "NameOffset", PublicIncludeRoots = [root] };
+        var sources = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            [header] = System.Text.Encoding.UTF8.GetBytes("struct Box {};\n"),
+        };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, sources);
+
+        // Assert: the specialization is converted
+        Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes));
+    }
+
+    /// <summary>
     ///     Validates that a member of a class template whose location <c>offset</c> is not a number, which clang
     ///     never prints, is ignored when the members of the template definition are matched with the members of its
     ///     instantiations: the conversion succeeds and the class whose using-declaration started the match is

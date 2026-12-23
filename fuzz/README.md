@@ -275,6 +275,12 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   `InvalidOperationException`. Found by the same survey run. Fixed: such a part holds no declaration the walk can read
   and is skipped. A named unit test of `ClangAstParser` covers it. Repro: `clang-ast/regression-root-of-unexpected-type.seed`
   (21 bytes) and `regression-inner-element-of-unexpected-type.seed` (53 bytes).
+- ApiMark `ClangAstParser`: a class template specialization whose name offset was past the end of the header bytes made
+  the check for a qualified declarator name (`IsQualifiedDeclaratorName`) read outside the header and throw
+  `IndexOutOfRangeException`: a location that does not fit the header must never index outside it. Found by the second
+  `clang-ast` campaign after 71,605 executions. Fixed: such an offset is treated like a header that cannot be read. A
+  named unit test of `ClangAstParser` covers it. Repro: `clang-ast/regression-name-offset-past-end-of-header.seed` (266
+  bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).
