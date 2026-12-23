@@ -27,9 +27,9 @@ sections:
               SbomMark shall verify that the SBOMs embedded in a package describe the files of the package,
               and fail on a conformance finding of the profile it checks.
             justification: |
-              CI runs 'sbommark verify' and 'sbommark check --profile ntia-2021' on each package it packs,
-              so a package whose SBOMs do not match its files, or lack an NTIA minimum element, fails the
-              build. The self-validation proves that verification passes for a matching package, detects a
+              CI runs 'sbommark verify' and 'sbommark check --profile ntia-2021' on each package it
+              uploads for publishing, so a package whose SBOMs do not match its files, or lack an NTIA
+              minimum element, fails the build and is never published. The self-validation proves that verification passes for a matching package, detects a
               modified or removed file, and that the check fails on a finding and passes a clean document.
             tags: [ots]
             tests:

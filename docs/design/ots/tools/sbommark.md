@@ -42,5 +42,7 @@ release build passes) and the supplier defaults to the package authors. The defa
 
 The `sbommark` command is a dotnet tool pinned in `.config/dotnet-tools.json`, the same version as the MSBuild
 extension. The CI build job runs `dotnet sbommark --validate --results artifacts/sbommark-self-validation-{os}.trx`
-and, after packing the two packages into `test/packages`, runs `dotnet sbommark verify` and
-`dotnet sbommark check --profile ntia-2021` on each of them; either command fails the job on a finding.
+and, after the final `dotnet pack` into `packages/` (the folder the job uploads and the release workflow publishes),
+runs `dotnet sbommark verify` and `dotnet sbommark check --profile ntia-2021` on every package there, both of which
+must exist; a missing package or a finding fails the job before the upload, so only verified packages are
+published.

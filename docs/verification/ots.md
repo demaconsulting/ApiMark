@@ -13,7 +13,8 @@ documents:
   rendered by SysML2Tools, and the analysis task recorded by SonarScanner,
   which has no self-validation.
 - **Package checks**: SbomMark also verifies the SBOMs it embedded against the files of each package and checks
-  them against the NTIA 2021 profile (`sbommark verify` and `sbommark check`) in the CI build job.
+  them against the NTIA 2021 profile (`sbommark verify` and `sbommark check`) in the CI build job, on the packages
+  that the job uploads for publishing.
 - **Test run**: xUnit is verified by the ApiMark tests it runs; if it did not work, no test could pass.
 - **Corpus replay**: SharpFuzz and LibFuzzer are verified by the replay tests of the committed fuzz corpus
   (`test/ApiMark.Fuzz.Tests`), which run every seed, including the inputs of earlier findings, through the fuzz
