@@ -1289,10 +1289,7 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   class that is not an array, and an element of an `inner` array that is not an object
   (`WalkTranslationUnit`, `WalkNodes`, `BuildClass`, `UpdateCurrentFile`), and the
   `inner` of a declaration whose doc comment is read that is not an array gives no doc
-  comment (`ReadOwnDoc`); parsing
-  continues. Some other nested reads of the walk do not yet check their JSON type; a value
-  of an unexpected type there is still reported as an `InvalidOperationException`, a known
-  open item.
+  comment (`ReadOwnDoc`); parsing continues.
 - A class template specialization whose name offset is past the end of the header bytes
   is treated like one in a header that cannot be read (`IsQualifiedDeclaratorName`): its
   name is not known to be qualified, so it is documented; parsing continues.
@@ -1302,6 +1299,18 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   their helpers, `ParseParameter`, `ReadDefaultArgumentText`, through `GetStringProperty`
   and `TryGetFirstInner`), so the value is left out or shown as `/* ... */`; parsing
   continues.
+- Open item, not handled: the walk's other nested reads (about 60) do not check their JSON
+  type. They include an `inner` read as an array or as an object (such as in
+  `CollectTemplateParams`, `ParseFreeFunction`, and `BuildEnum`), a nested object such as a
+  `range` (`ReadDeclarationHead`), and string properties read outside the shared helpers
+  (such as `tagUsed` and `access`). Changing a single value of an owned declaration to an
+  unexpected JSON kind can reach these reads — for example, a class template or a function
+  whose `inner` is an object, an enum whose `inner` is a number, or a function whose
+  `range` is a number. The conversion then fails with an undocumented
+  `InvalidOperationException` from System.Text.Json instead of skipping the value. The
+  scheduled `clang-ast` fuzz campaign (`fuzz.yaml`) is expected to report findings in this
+  class until a follow-up adds a type-checked accessor layer for every nested read of the
+  walk; filing a follow-up issue for it is recommended.
 
 ### External Interfaces
 

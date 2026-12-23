@@ -50,7 +50,8 @@ run must unset it too.
     by ApiMark.Cpp; accepted only when the validity check rejected the input), and the decode failures and file-system
     failures of `clang-json`, accepted by the same rule. Everything else is a defect: a value of an unexpected JSON
     type, a missing property, a new node kind, and offsets that do not fit the header must be skipped or degraded,
-    because the shape of clang's output changes between versions.
+    because the shape of clang's output changes between versions. The walk does not yet meet this for every value of an
+    unexpected JSON type; see the open class under Findings.
   - Oracles: the input is read first with the reader options of the parser (a wrapped JSON error on an input that this
     validity check accepts is a defect, and so is success on an input that it rejects). Every source location of the
     result, on every class, member, field, nested class, enum, type alias, using-declaration, function, concept, and
@@ -325,16 +326,23 @@ priority (`nice -n 10`):
 - `clang-ast`: the first runs found the defects listed above, after 599, 71,605, and 160,170 executions. A 4-minute
   survey run between them (libFuzzer `-fork=2 -ignore_crashes=1`) collected 57 crash inputs, all of the shape class
   fixed above, and a second survey after those fixes ran 548,758 executions without a crash. The first clean campaign,
-  from the committed seeds and with every fix above: 447,585 executions (about 1,486 per second), `ft:` from 10,038 to
-  19,146, a working corpus from 44 to 1,273 inputs, a steady `rss:` of 121 MB, and no crash, hang, or out-of-memory
-  input. Every working-corpus input replays cleanly on Windows.
+  from the committed seeds and with every campaign fix above (the namespace `inner` and boolean-flag fixes came
+  later): 447,585 executions (about 1,486 per second), `ft:` from 10,038 to 19,146, a working corpus from 44 to 1,273
+  inputs, a steady `rss:` of 121 MB, and no crash, hang, or out-of-memory input. Every working-corpus input replays
+  cleanly on Windows.
 - `clang-json`, as a check of the changed parser: 77,191 executions in 1 minute, `ft:` from 2,837 to 3,592, no crash.
 
-Open class: the walk of `ClangAstParser` still reads some nested values (about 60 reads of `inner` and of nested
-objects such as `range`, outside the paths fixed above) without checking their JSON type. The fuzzer reaches them less
-often now; when it does, the input is a defect of the same class as the fixes above, to be fixed the same way (treat the
-value as not printed). A central fix, a type-checked accessor for every nested read of the walk, is proposed as a
-follow-up rather than made here.
+Open class: the walk of `ClangAstParser` still reads about 60 nested values without checking their JSON type. They
+include an `inner` read as an array or as an object (such as in `CollectTemplateParams`, `ParseFreeFunction`, and
+`BuildEnum`), a nested object such as a `range` (`ReadDeclarationHead`), and string properties read outside the shared
+helpers (such as `tagUsed` and `access`). Changing a single value of an owned declaration to an unexpected JSON kind
+reaches these reads. Examples are a class template or a function whose `inner` is an object, an enum whose `inner` is a
+number, and a function whose `range` is a number. The walk then fails with an undocumented `InvalidOperationException`
+from System.Text.Json, which the oracle reports as a defect. The clean campaign above is a sampling result and does not
+show that the class is closed. The scheduled campaign of `fuzz.yaml` is expected to report findings in this class until
+the follow-up lands. Each finding is a defect of the same class as the fixes above, to be fixed the same way (treat the
+value as not printed). The central fix is a type-checked accessor layer for every nested read of the walk. It is larger
+than the local fixes above and is left to a follow-up; filing a follow-up issue for it is recommended.
 
 ## Dictionary
 
