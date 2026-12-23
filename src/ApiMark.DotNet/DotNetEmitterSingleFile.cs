@@ -146,10 +146,16 @@ internal sealed class DotNetEmitterSingleFile
         {
             writer.WriteHeading(depth + 1, EscapeMarkdownHeading(GetNamespaceDisplayName(namespaceName)));
 
-            // Emit the namespace documentation when one was supplied via the NamespaceDoc
-            // convention — summary, then remarks, then structured example parts, mirroring
-            // the type-level rendering in WriteSingleFileTypeSections
-            if (_model.NamespaceDescriptions.TryGetValue(namespaceName, out var nsDescription))
+            // Emit the namespace documentation: the namespace's Markdown file, with its shallowest
+            // heading at the type level so its sections are siblings of the types (see
+            // MarkdownFragment), or the text of its NamespaceDoc class — summary, then remarks, then
+            // structured example parts, mirroring the type-level rendering in
+            // WriteSingleFileTypeSections. A namespace never has both (DotNetGenerator rejects that)
+            if (_model.NamespaceFiles.TryGetValue(namespaceName, out var namespaceFile))
+            {
+                namespaceFile.Write(writer, depth + 2);
+            }
+            else if (_model.NamespaceDescriptions.TryGetValue(namespaceName, out var nsDescription))
             {
                 WriteNamespaceDescription(writer, nsDescription, _model.XmlDocs);
             }

@@ -105,7 +105,10 @@ distance, up to level 6. Code blocks and HTML are kept, headings in quotes
 and lists stay text, and links are kept as written, so use absolute URLs.
 An inline text over 20 lines or 2,000 characters prints
 `Warning APIMARK001`, which suggests the file and never changes the exit
-code.
+code. For `dotnet` and `cpp`, --namespace-doc NS=PATH reads the text of a
+namespace page the same way; its headings start at level 2, or at the type
+level in a single file. A namespace that has no page prints
+`Warning APIMARK002`.
 
 ## Order
 

@@ -2205,6 +2205,111 @@ public class ApiMarkTaskTests
         Assert.Equal("@@docs/README.md", args[args.IndexOf("--library-description-file") + 1]);
     }
 
+    /// <summary>Creates a substitute namespace doc item with the given full path and Namespace metadata.</summary>
+    /// <param name="itemSpec">The item's Include.</param>
+    /// <param name="fullPath">The item's FullPath metadata.</param>
+    /// <param name="namespaceName">The item's Namespace metadata; empty for none.</param>
+    /// <returns>The item.</returns>
+    private static ITaskItem NamespaceDocItem(string itemSpec, string fullPath, string namespaceName)
+    {
+        var item = Substitute.For<ITaskItem>();
+        item.ItemSpec.Returns(itemSpec);
+        item.GetMetadata("FullPath").Returns(fullPath);
+        item.GetMetadata("Namespace").Returns(namespaceName);
+        return item;
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> forwards each
+    ///     <see cref="ApiMarkTask.ApiMarkNamespaceDocs"/> item as <c>--namespace-doc Namespace=FullPath</c>
+    ///     for a <c>dotnet</c> invocation, in item order, with the namespace trimmed and the full path
+    ///     kept as given (spaces and <c>=</c> included).
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_DotNet_NamespaceDocItems_ForwardedAsNamespaceEqualsFullPath()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "api.dll",
+            ApiMarkXmlDocPath = "api.xml",
+            ApiMarkNamespaceDocs =
+            [
+                NamespaceDocItem("docs/ns/Foo.md", "/proj/docs/ns/Foo.md", "Foo"),
+                NamespaceDocItem("docs/my ns/a=b.md", "/proj/docs/my ns/a=b.md", " Foo.Bar "),
+            ],
+        };
+
+        // Act
+        var args = task.BuildArguments("dotnet").ToList();
+
+        // Assert: one flag per item, each followed by Namespace=FullPath
+        var values = args.Select((a, i) => (a, i)).Where(p => p.a == "--namespace-doc").Select(p => args[p.i + 1]).ToList();
+        Assert.Equal(["Foo=/proj/docs/ns/Foo.md", "Foo.Bar=/proj/docs/my ns/a=b.md"], values);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> forwards namespace doc items for a
+    ///     <c>cpp</c> invocation, with a C++ qualified namespace, and none when there are no items.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Cpp_NamespaceDocItems_ForwardedToTool()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".vcxproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkIncludePaths = "/include",
+            ApiMarkNamespaceDocs = [NamespaceDocItem("ns.md", "/proj/ns.md", "mylib::io")],
+        };
+        var none = new ApiMarkTask { ProjectExtension = ".vcxproj", ToolDllPath = "dummy.dll", ApiMarkIncludePaths = "/include" };
+
+        // Act
+        var args = task.BuildArguments("cpp").ToList();
+        var noneArgs = none.BuildArguments("cpp");
+
+        // Assert
+        Assert.Equal("mylib::io=/proj/ns.md", args[args.IndexOf("--namespace-doc") + 1]);
+        Assert.DoesNotContain("--namespace-doc", noneArgs);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc item without <c>Namespace</c> metadata fails the build with an
+    ///     error naming the item, before the tool runs.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_NamespaceDocItemWithoutNamespace_FailsWithError()
+    {
+        // Arrange: a tool path that does not exist, so a run of the tool would be a different error
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var task = new ApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ToolDllPath = "does-not-exist.dll",
+            ApiMarkAssemblyPath = "api.dll",
+            ApiMarkXmlDocPath = "api.xml",
+            ApiMarkNamespaceDocs =
+            [
+                NamespaceDocItem("docs/ok.md", "/proj/docs/ok.md", "Ok"),
+                NamespaceDocItem("docs/missing.md", "/proj/docs/missing.md", "  "),
+            ],
+        };
+
+        // Act
+        var result = task.Execute();
+
+        // Assert: one error naming the item and the metadata; the tool was never looked for
+        Assert.False(result);
+        buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(a =>
+            a.Message.Contains("ApiMarkNamespaceDocs item 'docs/missing.md' has no Namespace metadata", StringComparison.Ordinal)));
+        buildEngine.DidNotReceive().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(a =>
+            a.Message.Contains("ApiMark.Tool not found", StringComparison.Ordinal)));
+    }
+
     /// <summary>
     ///     Validates that <see cref="ApiMarkTask.LogToolOutputLine"/> never elevates an
     ///     <c>[Undocumented]</c> line when <see cref="ApiMarkTask.ApiMarkEnforceDocs"/> is not

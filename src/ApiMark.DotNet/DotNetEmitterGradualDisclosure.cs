@@ -187,9 +187,7 @@ internal sealed class DotNetEmitterGradualDisclosure
             var folderPath = GetNamespaceFolderPath(nsName, _model.RootNamespaces);
             var link = $"{folderPath}.md";
             var typeCount = _model.ByNamespace.TryGetValue(nsName, out var nsTypes) ? nsTypes.Count : 0;
-            var description = _model.NamespaceDescriptions.TryGetValue(nsName, out var desc)
-                ? NamespaceTableDescription(desc, _model.XmlDocs, rootLinkContext)
-                : DotNetEmitter.NoDescriptionPlaceholder;
+            var description = NamespaceRowDescription(nsName, _model.NamespaceDescriptions, _model.NamespaceFiles, _model.XmlDocs, rootLinkContext);
             return new[] { $"[{EscapeMarkdownHeading(GetNamespaceDisplayName(nsName))}]({link})", typeCount.ToString(), BuildKeyTypesCell(nsName, folderPath), description };
         });
 
@@ -235,6 +233,7 @@ internal sealed class DotNetEmitterGradualDisclosure
                     _model.ByNamespace,
                     _model.RootNamespaces,
                     _model.NamespaceDescriptions,
+                    _model.NamespaceFiles,
                     _model.XmlDocs,
                     _model.Resolver));
         }
@@ -290,6 +289,35 @@ internal sealed class DotNetEmitterGradualDisclosure
             .Take(KeyTypeCount)
             .Select(t => $"[{EscapeMarkdownHeading(BuildTypeDisplayName(t))}]({namespaceFolderPath}/{GetTypeFileName(t)}.md)");
         return string.Join(", ", keyTypes);
+    }
+
+    /// <summary>
+    ///     Computes the description cell value of a namespace row in an index table: the first prose
+    ///     paragraph of the namespace's Markdown file, or the description of its <c>NamespaceDoc</c>
+    ///     class (see <see cref="NamespaceTableDescription"/>), otherwise the
+    ///     <see cref="DotNetEmitter.NoDescriptionPlaceholder"/>.
+    /// </summary>
+    /// <param name="namespaceName">The namespace of the row.</param>
+    /// <param name="descriptions">The namespace descriptions from <c>NamespaceDoc</c> classes.</param>
+    /// <param name="files">The namespace texts from Markdown files.</param>
+    /// <param name="xmlDocs">Documentation index used to fetch a <c>NamespaceDoc</c> class's text.</param>
+    /// <param name="linkContext">Cross-reference linking context scoped to the table's containing page.</param>
+    /// <returns>The single-line description cell value.</returns>
+    private static string NamespaceRowDescription(
+        string namespaceName,
+        IReadOnlyDictionary<string, NamespaceDescription> descriptions,
+        IReadOnlyDictionary<string, MarkdownFragment> files,
+        XmlDocReader xmlDocs,
+        CrefLinkContext linkContext)
+    {
+        if (files.TryGetValue(namespaceName, out var file))
+        {
+            return file.Summary ?? DotNetEmitter.NoDescriptionPlaceholder;
+        }
+
+        return descriptions.TryGetValue(namespaceName, out var description)
+            ? NamespaceTableDescription(description, xmlDocs, linkContext)
+            : DotNetEmitter.NoDescriptionPlaceholder;
     }
 
     /// <summary>
@@ -386,10 +414,16 @@ internal sealed class DotNetEmitterGradualDisclosure
         // link context scoped there is correct for both.
         var namespacePageLinkContext = BuildCrefLinkContext(subFolder);
 
-        // Emit the namespace documentation when one was supplied via the NamespaceDoc
-        // convention — summary, then remarks, then structured example parts, mirroring the
-        // type-level rendering used elsewhere
-        if (ctx.NamespaceDescriptions.TryGetValue(namespaceName, out var nsDescription))
+        // Emit the namespace documentation: the namespace's Markdown file, with its headings below
+        // the page heading (see MarkdownFragment), or the text of its NamespaceDoc class — summary,
+        // then remarks, then structured example parts, mirroring the type-level rendering used
+        // elsewhere. A namespace never has both (DotNetGenerator rejects that)
+        var fileHeadings = 0;
+        if (ctx.NamespaceFiles.TryGetValue(namespaceName, out var namespaceFile))
+        {
+            fileHeadings = namespaceFile.Write(nsWriter, 2);
+        }
+        else if (ctx.NamespaceDescriptions.TryGetValue(namespaceName, out var nsDescription))
         {
             var summary = nsDescription.GetSummary(ctx.XmlDocs, namespacePageLinkContext);
             if (!string.IsNullOrEmpty(summary))
@@ -420,11 +454,17 @@ internal sealed class DotNetEmitterGradualDisclosure
                 var childFolderPath = GetNamespaceFolderPath(child, ctx.RootNamespaces);
                 SplitPath(childFolderPath, out _, out var childShortName);
                 var link = $"{shortName}/{childShortName}.md";
-                var childDesc = ctx.NamespaceDescriptions.TryGetValue(child, out var desc)
-                    ? NamespaceTableDescription(desc, ctx.XmlDocs, namespacePageLinkContext)
-                    : DotNetEmitter.NoDescriptionPlaceholder;
+                var childDesc = NamespaceRowDescription(child, ctx.NamespaceDescriptions, ctx.NamespaceFiles, ctx.XmlDocs, namespacePageLinkContext);
                 return new[] { $"[{EscapeMarkdownHeading(child)}]({link})", childDesc };
             });
+
+            // After a namespace text with headings, each table gets a heading of its own, so it is
+            // not read as part of the text's last section
+            if (fileHeadings > 0)
+            {
+                nsWriter.WriteHeading(2, "Namespaces");
+            }
+
             nsWriter.WriteTable(childNsHeaders, childNsRows);
         }
 
@@ -444,6 +484,11 @@ internal sealed class DotNetEmitterGradualDisclosure
             var link = $"{shortName}/{GetTypeFileName(t)}.md";
             return new[] { $"[{typeDisplayName}]({link})", summary };
         });
+        if (fileHeadings > 0)
+        {
+            nsWriter.WriteHeading(2, "Types");
+        }
+
         nsWriter.WriteTable(typeHeaders, typeRows);
 
         foreach (var type in nsTypes)

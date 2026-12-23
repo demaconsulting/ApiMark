@@ -24,6 +24,12 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     private const int MaxBaseTypeDepth = 256;
 
     /// <summary>
+    ///     The code of the warning for a namespace doc file whose namespace is not in the documented
+    ///     API; the C++ generator uses the same code for the same warning.
+    /// </summary>
+    internal const string UnknownNamespaceDocWarningCode = "APIMARK002";
+
+    /// <summary>
     ///     A substitution that leaves every generic parameter unchanged, used for the member whose base
     ///     member is being looked for (its types are already in its own type's frame).
     /// </summary>
@@ -88,9 +94,10 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     The entrypoint <c>api.md</c> lists all namespaces — both root and child — with a
     ///         direct type count column, followed by a file naming and path convention appendix. Each namespace page lists only its immediate child
     ///         namespaces and types, enabling gradual disclosure for AI consumers. Namespace-level
-    ///         documentation is sourced from the <c>NamespaceDoc</c> convention: an
-    ///         <c>internal static class NamespaceDoc</c> in a namespace carries the namespace
-    ///         summary and is excluded from type listings.
+    ///         documentation comes from either of two equal sources: the <c>NamespaceDoc</c>
+    ///         convention, an <c>internal static class NamespaceDoc</c> in a namespace that carries the
+    ///         namespace summary and is excluded from type listings, or a Markdown text in
+    ///         <see cref="DotNetGeneratorOptions.NamespaceDocs"/>. A namespace may use one of them.
     ///     </para>
     /// </remarks>
     /// <param name="context">
@@ -103,6 +110,10 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
     ///     invoke <see cref="IApiEmitter.Emit"/> to write output.
     /// </returns>
     /// <exception cref="FileNotFoundException">Thrown when the assembly file or XML documentation file does not exist.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when a namespace has both a <c>NamespaceDoc</c> class and a text in
+    ///     <see cref="DotNetGeneratorOptions.NamespaceDocs"/>.
+    /// </exception>
     public IApiEmitter Parse(IContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -263,6 +274,10 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                 var allNamespaces = byNamespace.Keys.OrderBy(n => n, StringComparer.Ordinal).ToList();
                 context.WriteLine($"Found {visibleTypes.Count} types across {allNamespaces.Count} namespace(s).");
 
+                // Namespace texts from Markdown files, checked against the namespaces that get a page
+                // and the NamespaceDoc classes, before any name is registered
+                var namespaceFiles = BuildNamespaceFiles(context, byNamespace, namespaceDescriptions);
+
                 // Root namespaces: those not prefixed by any other namespace present in the assembly
                 var rootNamespaces = ComputeRootNamespaces(allNamespaces);
 
@@ -293,6 +308,7 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
                     byNamespace,
                     rootNamespaces,
                     namespaceDescriptions,
+                    namespaceFiles,
                     resolver,
                     _options,
                     crefTargets,
@@ -657,6 +673,61 @@ public sealed class DotNetGenerator : IApiGenerator, IDocumentationCoverageCapab
             .FirstOrDefault(id => xmlDocs.GetSeeAlso(id).Count > 0);
 
         return new NamespaceDescription(summaryMemberId, remarksMemberId, exampleMemberId, seeAlsoMemberId);
+    }
+
+    /// <summary>
+    ///     Parses the namespace texts of <see cref="DotNetGeneratorOptions.NamespaceDocs"/> for the
+    ///     namespaces that get a page.
+    /// </summary>
+    /// <remarks>
+    ///     A blank text counts as no text. A namespace without a page gets warning
+    ///     <see cref="UnknownNamespaceDocWarningCode"/> and its text is ignored, so a misspelled name or
+    ///     a namespace removed by the visibility or exclude options is reported but never fails the run.
+    ///     A namespace that also has a <c>NamespaceDoc</c> class is an error: both are full ways to write
+    ///     the namespace text, and silently preferring one would hide the other's edits.
+    /// </remarks>
+    /// <param name="context">Receives the warnings.</param>
+    /// <param name="byNamespace">The visible types by namespace; its keys are the namespaces that get a page.</param>
+    /// <param name="carriers">The namespace descriptions of the <c>NamespaceDoc</c> classes, by namespace.</param>
+    /// <returns>The parsed texts by namespace, ordinal; texts with no content are left out.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when a namespace has both a text and a <c>NamespaceDoc</c> class; the message names the namespace.</exception>
+    private IReadOnlyDictionary<string, MarkdownFragment> BuildNamespaceFiles(
+        IContext context,
+        IReadOnlyDictionary<string, IReadOnlyList<TypeDefinition>> byNamespace,
+        IReadOnlyDictionary<string, NamespaceDescription> carriers)
+    {
+        var files = new Dictionary<string, MarkdownFragment>(StringComparer.Ordinal);
+        foreach (var (namespaceName, markdown) in _options.NamespaceDocs.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(markdown))
+            {
+                continue;
+            }
+
+            if (!byNamespace.ContainsKey(namespaceName))
+            {
+                context.WriteWarning(
+                    UnknownNamespaceDocWarningCode,
+                    $"The namespace doc file for '{namespaceName}' is ignored: the namespace is not in the documented API " +
+                    "(check the name, and the visibility and exclude options).");
+                continue;
+            }
+
+            if (carriers.ContainsKey(namespaceName))
+            {
+                throw new InvalidOperationException(
+                    $"Namespace '{namespaceName}' is documented both by a NamespaceDoc class and by a namespace doc file " +
+                    "(--namespace-doc, MSBuild ApiMarkNamespaceDocs); keep one of them.");
+            }
+
+            var fragment = MarkdownFragment.Parse(markdown);
+            if (!fragment.IsEmpty)
+            {
+                files[namespaceName] = fragment;
+            }
+        }
+
+        return files;
     }
 
     /// <summary>
@@ -1906,4 +1977,21 @@ public sealed class DotNetGeneratorOptions
     ///     the assembly attribute).
     /// </summary>
     public string? LibraryDescription { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the namespace overview texts read from Markdown files, keyed by namespace name
+    ///     (for example <c>Foo.Bar</c>). Defaults to empty (no namespace files).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Each value is a Markdown document written on the namespace's page in place of the text a
+    ///         <c>NamespaceDoc</c> class would give, with its headings below the page heading (see
+    ///         <see cref="MarkdownFragment"/>); its first prose paragraph is the namespace's description
+    ///         in the index tables. A file and a <c>NamespaceDoc</c> class are two equal ways to write the
+    ///         same text, so a namespace documented by both is an error. A namespace with no page (not in
+    ///         the documented API) gets warning <c>APIMARK002</c> and its text is ignored. A blank value
+    ///         counts as no text. Keys are compared ordinally.
+    ///     </para>
+    /// </remarks>
+    public IReadOnlyDictionary<string, string> NamespaceDocs { get; set; } = new Dictionary<string, string>();
 }

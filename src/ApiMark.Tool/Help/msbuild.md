@@ -36,6 +36,16 @@ examples:
         <ApiMarkEnforceDocs>Public</ApiMarkEnforceDocs>
         <ApiMarkEnforceDocsSeverity>Error</ApiMarkEnforceDocsSeverity>
       </PropertyGroup>
+  - name: namespace-docs
+    kind: snippet
+    language: xml
+    save-as: namespace-docs.xml
+    description: Take the text of two namespace pages from Markdown files.
+    content: |
+      <ItemGroup>
+        <ApiMarkNamespaceDocs Include="docs/ns/MyLib.md" Namespace="MyLib" />
+        <ApiMarkNamespaceDocs Include="docs/ns/MyLib.Io.md" Namespace="MyLib.Io" />
+      </ItemGroup>
 ---
 The package DemaConsulting.ApiMark.MSBuild runs a copy of {{tool}} that it
 carries after each successful build of the project, so no tool install is
@@ -65,6 +75,9 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
   folder; not together with ApiMarkLibraryDescription. Visual Studio
   rebuilds a .csproj when only this file changed; a .vcxproj needs a
   rebuild.
+- ApiMarkNamespaceDocs items: A Markdown file (Include) for the namespace
+  in the required Namespace metadata, as --namespace-doc (snippet:
+  [[#namespace-docs]]).
 - ApiMarkEnforceDocs and ApiMarkEnforceDocsSeverity: As the matching
   options (more in [[doc-coverage]]).
 - DisableApiMark: true turns generation off.
@@ -73,8 +86,9 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
   and the temporary .fs-HEX.tmp files of a killed build.
 
 An ApiMarkLibraryDescription longer than 20 lines or 2,000 characters
-gives warning APIMARK001, which suggests the file instead; add APIMARK001
-to NoWarn to silence it.
+gives warning APIMARK001, which suggests the file instead, and a namespace
+file for a namespace without a page gives APIMARK002; add the code to
+NoWarn to silence it.
 
 ## .NET projects
 

@@ -1282,6 +1282,88 @@ public class PackageIntegrationTests
     }
 
     /// <summary>
+    ///     Validates that <c>ApiMarkNamespaceDocs</c> items declared in a consuming project write the
+    ///     text of their Markdown files on the namespace page, resolved against the project directory,
+    ///     list the files for the Visual Studio up-to-date check, give MSBuild warning <c>APIMARK002</c>
+    ///     for a namespace without a page, and that an item without <c>Namespace</c> metadata fails the
+    ///     build.
+    /// </summary>
+    /// <remarks>
+    ///     The file sits in a folder whose name has a space and a non-ASCII letter, and the build runs from
+    ///     a different working folder. Its <c>#</c> heading must come out as <c>##</c> below the namespace
+    ///     page title, and its first paragraph is the namespace's description in <c>api.md</c>.
+    /// </remarks>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_DotNetProject_NamespaceDocItems_WriteNamespaceText()
+    {
+        // Arrange: skip when the package is absent
+        var packagesDir = SkipIfPackageAbsent();
+        const string docsFolder = "ns docs ü";
+
+        RunInIsolation(packagesDir, "DotNet/SampleLib", "SampleLib.csproj", workDir =>
+        {
+            var outputDir = Path.Join(workDir, "api");
+            Directory.CreateDirectory(Path.Join(workDir, docsFolder));
+            File.WriteAllText(Path.Join(workDir, docsFolder, "SampleLib.md"), "# Samples\n\nThe sample types.\n\n## Use\n\nCall them.\n");
+            File.WriteAllText(Path.Join(workDir, docsFolder, "Missing.md"), "Nothing documents this.\n");
+            var projectPath = Path.Join(workDir, "SampleLib.csproj");
+            var project = File.ReadAllText(projectPath);
+            File.WriteAllText(
+                projectPath,
+                project.Replace(
+                    "</Project>",
+                    $"""
+                      <ItemGroup>
+                        <ApiMarkNamespaceDocs Include="{docsFolder}/SampleLib.md" Namespace="SampleLib" />
+                        <ApiMarkNamespaceDocs Include="{docsFolder}/Missing.md" Namespace="SampleLib.Missing" />
+                      </ItemGroup>
+                    </Project>
+                    """));
+            var otherDir = Path.Join(workDir, "elsewhere");
+            Directory.CreateDirectory(otherDir);
+            var buildArguments = $"build ../SampleLib.csproj --configuration Release -p:ApiMarkOutputDir=\"{outputDir}\"";
+
+            // Act: build from another folder
+            var first = RunProcess("dotnet", buildArguments, otherDir, IsolatedNuGetEnv(workDir));
+
+            // Assert: the text on the namespace page, its summary in api.md, and the coded warning
+            Assert.True(
+                first.ExitCode == 0,
+                $"dotnet build failed (exit {first.ExitCode}).\nstdout:\n{first.Output}\nstderr:\n{first.Error}");
+            var page = File.ReadAllText(Path.Join(outputDir, "SampleLib.md"));
+            Assert.Contains("\n## Samples\n\nThe sample types.\n\n### Use\n\nCall them.\n\n## Types\n", page, StringComparison.Ordinal);
+            Assert.Contains("| The sample types. |", File.ReadAllText(Path.Join(outputDir, "api.md")), StringComparison.Ordinal);
+            Assert.Contains("warning APIMARK002", first.Output, StringComparison.Ordinal);
+            Assert.Contains("'SampleLib.Missing'", first.Output, StringComparison.Ordinal);
+
+            // Act: list the Visual Studio up-to-date check inputs
+            var items = RunProcess("dotnet", "msbuild SampleLib.csproj -getItem:UpToDateCheckInput", workDir, IsolatedNuGetEnv(workDir));
+
+            // Assert: both namespace files are among them
+            Assert.True(
+                items.ExitCode == 0,
+                $"dotnet msbuild -getItem failed (exit {items.ExitCode}).\nstdout:\n{items.Output}\nstderr:\n{items.Error}");
+            using (var document = JsonDocument.Parse(items.Output.Trim()))
+            {
+                var identities = document.RootElement.GetProperty("Items").GetProperty("UpToDateCheckInput")
+                    .EnumerateArray()
+                    .Select(item => item.GetProperty("Identity").GetString() ?? string.Empty)
+                    .ToList();
+                Assert.Contains(identities, identity => identity.EndsWith("SampleLib.md", StringComparison.Ordinal));
+                Assert.Contains(identities, identity => identity.EndsWith("Missing.md", StringComparison.Ordinal));
+            }
+
+            // Act: drop the Namespace metadata of the second item and build again
+            File.WriteAllText(projectPath, File.ReadAllText(projectPath).Replace(" Namespace=\"SampleLib.Missing\"", string.Empty));
+            var second = RunProcess("dotnet", buildArguments, otherDir, IsolatedNuGetEnv(workDir));
+
+            // Assert: the build fails, naming the item
+            Assert.True(second.ExitCode != 0, $"dotnet build unexpectedly succeeded.\nstdout:\n{second.Output}");
+            Assert.Contains("has no Namespace metadata", second.Output + second.Error, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
     ///     Reads the ATX heading lines of the single-file <c>api.md</c> under <paramref name="outputDir"/>.
     /// </summary>
     /// <param name="outputDir">The ApiMark output directory of a completed single-file build.</param>

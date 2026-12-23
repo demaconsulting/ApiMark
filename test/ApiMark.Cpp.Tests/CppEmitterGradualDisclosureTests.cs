@@ -162,6 +162,38 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.DoesNotContain(new HeadingOperation(2, "Namespaces"), operations);
     }
 
+    /// <summary>
+    ///     Validates that a namespace doc file is written on the namespace page in place of the doc
+    ///     comment, with its headings demoted to start at level 2 and its code fence unchanged, before
+    ///     the headed declaration tables, and that its first prose paragraph is the api index description.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NamespaceFile_WrittenOnPageAndSummaryInIndex()
+    {
+        // Arrange: the file replaces the namespace's doc comment ("A test library.")
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildRichData();
+        nsDecls["testlib"].File = MarkdownFragment.Parse("# Overview\n\nThe *test* library.\n\n# Build\n\n```sh\n# make\n```");
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: page heading, then the text, then the Types section
+        var page = factory.GetWriter("", "testlib").Operations;
+        MarkdownOperation[] expected =
+        [
+            new HeadingOperation(2, "Overview"),
+            new ParagraphOperation("The *test* library."),
+            new HeadingOperation(2, "Build"),
+            new ParagraphOperation("```sh\n# make\n```"),
+            new HeadingOperation(2, "Types"),
+        ];
+        Assert.Equal(expected, page.Skip(1).Take(expected.Length));
+        Assert.DoesNotContain(page.OfType<ParagraphOperation>(), p => p.Text.Contains("A test library.", StringComparison.Ordinal));
+        var row = factory.GetWriter("", "api").Operations.OfType<TableOperation>().First().Rows.Single();
+        Assert.Equal("The *test* library.", row[^1]);
+    }
+
     /// <summary>Validates that the gradual-disclosure emitter creates a namespace page.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_MinimalData_CreatesNamespacePage()

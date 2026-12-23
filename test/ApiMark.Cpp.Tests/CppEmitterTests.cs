@@ -1511,6 +1511,25 @@ public class CppEmitterTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="CppEmitter.GetNamespaceDescription"/> gives the first prose paragraph
+    ///     of a namespace's Markdown file, the summary of its doc comment otherwise, and the placeholder
+    ///     when neither has text.
+    /// </summary>
+    [Fact]
+    public void CppEmitter_GetNamespaceDescription_FileOrDocComment_UsesFileSummaryFirst()
+    {
+        // Arrange
+        var withFile = new CppEmitter.NamespaceDeclarations("demo") { File = MarkdownFragment.Parse("# Demo\n\nFrom the file.") };
+        var withDoc = new CppEmitter.NamespaceDeclarations("demo", new CppDocComment("From the comment.", null, [], null));
+        var fileWithoutProse = new CppEmitter.NamespaceDeclarations("demo") { File = MarkdownFragment.Parse("# Only a heading") };
+
+        // Act / Assert
+        Assert.Equal("From the file.", CppEmitter.GetNamespaceDescription(withFile));
+        Assert.Equal("From the comment.", CppEmitter.GetNamespaceDescription(withDoc));
+        Assert.Equal(CppEmitter.NoDescriptionPlaceholder, CppEmitter.GetNamespaceDescription(fileWithoutProse));
+    }
+
+    /// <summary>
     ///     Validates that <see cref="CppEmitter.BuildInlineNamespaceNote"/> names the enclosing namespace of an inline
     ///     namespace (or the global namespace) and writes nothing for a namespace that is not inline.
     /// </summary>

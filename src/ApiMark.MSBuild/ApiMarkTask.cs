@@ -288,6 +288,18 @@ public class ApiMarkTask : Task
     /// </remarks>
     public string? ApiMarkLibraryDescriptionFile { get; set; }
 
+    /// <summary>Gets or sets the namespace doc files: Markdown files that give the text of namespace pages.</summary>
+    /// <remarks>
+    ///     Used for both the <c>dotnet</c> and <c>cpp</c> languages. Maps to the <c>ApiMarkNamespaceDocs</c>
+    ///     item group. Each item's <c>Include</c> is the Markdown file and its required <c>Namespace</c>
+    ///     metadata the namespace it documents (<c>Foo.Bar</c> for .NET, <c>foo::bar</c> for C++). Each is
+    ///     forwarded as <c>--namespace-doc Namespace=FullPath</c>, so a relative <c>Include</c> is relative
+    ///     to the project, as MSBuild resolves it. An item without <c>Namespace</c> fails the build in
+    ///     <see cref="Execute"/>; every other check (a namespace given twice, a missing file, a namespace
+    ///     also documented another way) is left to the tool.
+    /// </remarks>
+    public Microsoft.Build.Framework.ITaskItem[]? ApiMarkNamespaceDocs { get; set; }
+
     /// <summary>Gets or sets semicolon-separated preprocessor definitions for the Clang parser.</summary>
     /// <remarks>
     ///     Used for the <c>cpp</c> language only. Maps to <c>$(ApiMarkDefines)</c>.
@@ -518,6 +530,7 @@ public class ApiMarkTask : Task
         // value overrides the assembly's compiled AssemblyDescriptionAttribute
         AppendOptionalArg(args, "--library-description", ApiMarkLibraryDescription);
         AppendOptionalArg(args, "--library-description-file", ApiMarkLibraryDescriptionFile);
+        AppendNamespaceDocArgs(args);
 
         // Forward documentation-coverage enforcement options — shared with cpp (see
         // AppendCppArguments); mirrors how ApiMarkExclude is dotnet-only
@@ -547,9 +560,10 @@ public class ApiMarkTask : Task
         // Library name (defaults to project name via .targets)
         AppendOptionalArg(args, "--library-name", ApiMarkLibraryName);
 
-        // Optional library description, inline or from a Markdown file
+        // Optional library description, inline or from a Markdown file, and namespace doc files
         AppendOptionalArg(args, "--library-description", ApiMarkLibraryDescription);
         AppendOptionalArg(args, "--library-description-file", ApiMarkLibraryDescriptionFile);
+        AppendNamespaceDocArgs(args);
 
         // Preprocessor defines — semicolons converted to commas
         if (!string.IsNullOrEmpty(ApiMarkDefines))
@@ -573,6 +587,53 @@ public class ApiMarkTask : Task
         // as dotnet, mirroring AppendDotNetArguments's block.
         AppendOptionalArg(args, "--enforce-docs", ApiMarkEnforceDocs);
         AppendOptionalArg(args, "--enforce-docs-severity", ApiMarkEnforceDocsSeverity);
+    }
+
+    /// <summary>
+    ///     Appends one <c>--namespace-doc Namespace=FullPath</c> pair to <paramref name="args"/> for each
+    ///     <see cref="ApiMarkNamespaceDocs"/> item that has <c>Namespace</c> metadata, in item order.
+    /// </summary>
+    /// <remarks>
+    ///     The namespace is trimmed; the path is the item's <c>FullPath</c>, so it does not depend on the
+    ///     tool's working directory. An item without <c>Namespace</c> is skipped here;
+    ///     <see cref="Execute"/> fails the build for it before the tool runs.
+    /// </remarks>
+    /// <param name="args">The argument list being built.</param>
+    private void AppendNamespaceDocArgs(List<string> args)
+    {
+        foreach (var item in ApiMarkNamespaceDocs ?? Array.Empty<Microsoft.Build.Framework.ITaskItem>())
+        {
+            var namespaceName = item.GetMetadata("Namespace")?.Trim();
+            if (string.IsNullOrEmpty(namespaceName))
+            {
+                continue;
+            }
+
+            args.Add("--namespace-doc");
+            args.Add(EscapeLeadingAt($"{namespaceName}={item.GetMetadata("FullPath")}"));
+        }
+    }
+
+    /// <summary>
+    ///     Logs an error for each <see cref="ApiMarkNamespaceDocs"/> item without <c>Namespace</c>
+    ///     metadata, naming the item.
+    /// </summary>
+    /// <returns><see langword="true"/> when every item has a namespace.</returns>
+    private bool ValidateNamespaceDocItems()
+    {
+        var valid = true;
+        foreach (var item in ApiMarkNamespaceDocs ?? Array.Empty<Microsoft.Build.Framework.ITaskItem>())
+        {
+            if (string.IsNullOrWhiteSpace(item.GetMetadata("Namespace")))
+            {
+                Log.LogError(
+                    $"ApiMark: ApiMarkNamespaceDocs item '{item.ItemSpec}' has no Namespace metadata; " +
+                    "set Namespace to the namespace the file documents.");
+                valid = false;
+            }
+        }
+
+        return valid;
     }
 
     /// <summary>
@@ -1010,6 +1071,12 @@ public class ApiMarkTask : Task
         if (language == DotNetLanguage)
         {
             LogVersionMismatchWarning();
+        }
+
+        // A namespace doc item must name its namespace; only the task can name the item in MSBuild terms
+        if (!ValidateNamespaceDocItems())
+        {
+            return false;
         }
 
         // Verify the bundled tool DLL exists before attempting to spawn it

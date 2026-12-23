@@ -136,6 +136,8 @@ include folder is documented, and each folder must exist (example:
 - --library-name NAME: The top heading; default: the output folder.
 - --library-description TEXT: The text at the top of api.md.
 - --library-description-file PATH: The same, from a Markdown file.
+- --namespace-doc NS=PATH: The text of namespace NS (`a::b`) from a Markdown
+  file, in place of a Doxygen comment on it; repeatable.
 - --defines A,B: Preprocessor definitions, such as `MYLIB_API=,NDEBUG`.
 - --cpp-standard STD: The language standard; default c++17.
 - --visibility VALUE: Public (default), PublicAndProtected, or All.

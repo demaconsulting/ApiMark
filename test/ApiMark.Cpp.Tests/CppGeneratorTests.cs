@@ -1,4 +1,4 @@
-// cspell:ignore deletedmembersclass
+// cspell:ignore deletedmembersclass docd
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.Cpp;
@@ -245,6 +245,105 @@ public class CppGeneratorTests : IClassFixture<CppGeneratorFixture>
 
         // Assert: the header is documented
         Assert.Contains(factory.Writers.Keys, k => k.EndsWith("Widget", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Writes a header with a documented namespace (<c>docd</c>) and an undocumented nested
+    ///     namespace (<c>plain::inner</c>) into <paramref name="scratch"/> and returns its include folder.
+    /// </summary>
+    /// <param name="scratch">The scratch folder.</param>
+    /// <returns>The include folder.</returns>
+    private static string WriteNamespaceDocHeader(ScratchDirectory scratch)
+    {
+        var include = scratch.CreateFolder("include");
+        scratch.WriteText(
+            "include/ns/widgets.h",
+            "#pragma once\n/// The documented namespace.\nnamespace docd {\n/// A widget.\nclass Widget {};\n}\n" +
+            "namespace plain::inner {\n/// A gadget.\nclass Gadget {};\n}\n");
+        return include;
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file for a namespace without a doc comment is written on its
+    ///     page with its headings demoted, and its first paragraph is the description in <c>api.md</c>.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Generate_NamespaceDoc_WrittenOnPageAndInIndex()
+    {
+        // Arrange
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Ns",
+            PublicIncludeRoots = [WriteNamespaceDocHeader(scratch)],
+            NamespaceDocs = new Dictionary<string, string> { ["plain::inner"] = "# Inner\n\nThe gadgets.\n\n## Use\n\nCall them." },
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var context = new InMemoryContext();
+
+        // Act
+        new CppGenerator(options).Parse(context).Emit(factory, new EmitConfig(), context);
+
+        // Assert: the text below the page heading, and the summary in the index row
+        var page = factory.Writers.Single(w => w.Key.EndsWith("plain.inner", StringComparison.Ordinal)).Value.Operations;
+        Assert.Contains(new HeadingOperation(2, "Inner"), page);
+        Assert.Contains(new ParagraphOperation("The gadgets."), page);
+        Assert.Contains(new HeadingOperation(3, "Use"), page);
+        var row = factory.GetWriter("", "api").Operations.OfType<TableOperation>().First().Rows
+            .Single(r => r[0].Contains("plain::inner", StringComparison.Ordinal));
+        Assert.Equal("The gadgets.", row[^1]);
+        Assert.DoesNotContain(context.Lines, l => l.StartsWith("Warning", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file for a namespace that has a Doxygen doc comment fails the
+    ///     parse with an error naming the namespace.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Parse_NamespaceDocAndDocComment_ThrowsNamingNamespace()
+    {
+        // Arrange
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Ns",
+            PublicIncludeRoots = [WriteNamespaceDocHeader(scratch)],
+            NamespaceDocs = new Dictionary<string, string> { ["docd"] = "Text." },
+        };
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => new CppGenerator(options).Parse(new InMemoryContext()));
+
+        // Assert
+        Assert.Contains("'docd'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("doc comment", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file for a namespace with no page, including the .NET-style
+    ///     spelling of a C++ namespace, gives warning <c>APIMARK002</c> and is ignored.
+    /// </summary>
+    [Fact]
+    public void CppGenerator_Parse_NamespaceDocForUndocumentedNamespace_WarnsApimark002()
+    {
+        // Arrange: plain has no declarations of its own, and plain.inner is not a C++ qualified name
+        using var scratch = ScratchDirectory.Create("ApiMarkCppGeneratorTests_");
+        var options = new CppGeneratorOptions
+        {
+            LibraryName = "Ns",
+            PublicIncludeRoots = [WriteNamespaceDocHeader(scratch)],
+            NamespaceDocs = new Dictionary<string, string> { ["plain"] = "Text.", ["plain.inner"] = "Text." },
+        };
+        var context = new InMemoryContext();
+
+        // Act
+        new CppGenerator(options).Parse(context);
+
+        // Assert: one coded warning per name
+        var warnings = context.Lines.Where(l => l.StartsWith("Warning APIMARK002: ", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains(warnings, w => w.Contains("'plain'", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.Contains("'plain.inner'", StringComparison.Ordinal));
     }
 
     /// <summary>

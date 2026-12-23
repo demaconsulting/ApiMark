@@ -1100,11 +1100,20 @@ internal sealed class CppEmitterGradualDisclosure
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
-        // The namespace's own documentation, when it has a doc comment
-        CppEmitter.WriteDocumentation(
-            writer,
-            nsDecls.Doc,
-            CreateLayout(2, cppResolver, string.Empty, externalTypes, nsDecls.QualifiedName) with { WritePlaceholder = false });
+        // The namespace's own documentation: its Markdown file, with its headings below the page
+        // heading (see MarkdownFragment), or its doc comment. A namespace never has both (CppGenerator
+        // rejects that); the tables below all have headings of their own
+        if (nsDecls.File is { } namespaceFile)
+        {
+            namespaceFile.Write(writer, 2);
+        }
+        else
+        {
+            CppEmitter.WriteDocumentation(
+                writer,
+                nsDecls.Doc,
+                CreateLayout(2, cppResolver, string.Empty, externalTypes, nsDecls.QualifiedName) with { WritePlaceholder = false });
+        }
 
         // Type table — one row per owned class or struct, sorted alphabetically with each
         // specialization right after its primary template

@@ -73,9 +73,12 @@ namespaces it found.
 - --library-description TEXT: The text at the top of api.md.
 - --library-description-file PATH: Read that text from a UTF-8 Markdown file,
   such as the README; its headings move below the top heading.
+- --namespace-doc NS=PATH: The text of namespace NS from a UTF-8 Markdown
+  file; a NamespaceDoc class is the other way, and NS may use only one.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
---exclude, --reference-paths, and --external-link may be repeated. The
+--exclude, --reference-paths, --external-link, and --namespace-doc may be
+repeated. The
 value of --external-link always has the form ASSEMBLY=PATH; a PATH alone is
 an argument error. PATH is relative to the output folder or an http(s)
 address of the reference that {{tool}} wrote for ASSEMBLY, and the DLL of

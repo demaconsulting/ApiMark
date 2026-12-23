@@ -155,6 +155,79 @@ public partial class DotNetGeneratorTests
             "Expected root-level namespace page for ApiMark.DotNet.Fixtures");
     }
 
+    /// <summary>
+    ///     Validates that a namespace doc file for a namespace that also has a <c>NamespaceDoc</c> class
+    ///     fails the parse with an error naming the namespace, before any page is written.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Parse_NamespaceDocAndCarrier_ThrowsNamingNamespace()
+    {
+        // Arrange: ApiMark.DotNet.Fixtures has a NamespaceDoc class
+        var options = BuildOptions();
+        options.NamespaceDocs = new Dictionary<string, string> { ["ApiMark.DotNet.Fixtures"] = "Text." };
+        var generator = new DotNetGenerator(options);
+
+        // Act
+        var exception = Assert.Throws<InvalidOperationException>(() => generator.Parse(new InMemoryContext()));
+
+        // Assert
+        Assert.Contains("'ApiMark.DotNet.Fixtures'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("NamespaceDoc class", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file for a namespace that is not in the assembly, or whose
+    ///     types are all excluded, gives warning <c>APIMARK002</c> and is ignored without failing.
+    /// </summary>
+    /// <param name="namespaceName">The namespace the file is mapped to.</param>
+    /// <param name="exclude">An exclude pattern, or an empty string for none.</param>
+    [Theory]
+    [InlineData("No.Such.Namespace", "")]
+    [InlineData("ApiMark.DotNet.Fixtures.Inner", "ApiMark.DotNet.Fixtures.Inner")]
+    public void DotNetGenerator_Parse_NamespaceDocForUndocumentedNamespace_WarnsApimark002(string namespaceName, string exclude)
+    {
+        // Arrange
+        var options = BuildOptions(excludePatterns: exclude.Length == 0 ? [] : [exclude]);
+        options.NamespaceDocs = new Dictionary<string, string> { [namespaceName] = "# Text\n\nMore." };
+        var context = new InMemoryContext();
+
+        // Act
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(context);
+
+        // Assert: one coded warning naming the namespace; no text reaches the model
+        var warning = Assert.Single(context.Lines, l => l.StartsWith("Warning APIMARK002: ", StringComparison.Ordinal));
+        Assert.Contains($"'{namespaceName}'", warning, StringComparison.Ordinal);
+        Assert.Empty(emitter.Model.NamespaceFiles);
+        Assert.Empty(context.Errors);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc text reaches the model for a documented namespace without a
+    ///     <c>NamespaceDoc</c> class, and that a blank text counts as no text, even for a namespace that
+    ///     has a <c>NamespaceDoc</c> class.
+    /// </summary>
+    [Fact]
+    public void DotNetGenerator_Parse_NamespaceDocs_ValidTextInModelBlankIgnored()
+    {
+        // Arrange
+        var options = BuildOptions();
+        options.NamespaceDocs = new Dictionary<string, string>
+        {
+            ["ApiMark.DotNet.Fixtures.Inner"] = "Inner text.",
+            ["ApiMark.DotNet.Fixtures"] = " \n\t",
+        };
+        var context = new InMemoryContext();
+
+        // Act
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(context);
+
+        // Assert
+        var file = Assert.Single(emitter.Model.NamespaceFiles);
+        Assert.Equal("ApiMark.DotNet.Fixtures.Inner", file.Key);
+        Assert.Equal("Inner text.", file.Value.Summary);
+        Assert.DoesNotContain(context.Lines, l => l.StartsWith("Warning", StringComparison.Ordinal));
+    }
+
     /// <summary>Validates that a valid assembly produces a type page for <c>SampleClass</c>.</summary>
     [Fact]
     public void DotNetGenerator_Generate_ValidAssembly_CreatesTypePageForSampleClass()

@@ -39,6 +39,15 @@
   </ItemGroup>
 
   <!--
+    The namespace doc files (ApiMarkNamespaceDocs items: Include is the Markdown file, Namespace its
+    namespace) are inputs too, for the same reason; the items the project declares are already
+    evaluated when this file is imported.
+  -->
+  <ItemGroup Condition="'$(DisableApiMark)' != 'true'">
+    <UpToDateCheckInput Include="@(ApiMarkNamespaceDocs)" />
+  </ItemGroup>
+
+  <!--
     Generation runs once per build: in a single-target project, or in the inner build of the
     first target framework only (the outer build has no TargetFramework). The tool deletes the
     pages of its previous run that it does not write again, so running it once per build also
@@ -131,6 +140,7 @@
       ApiMarkLibraryName="$(ApiMarkLibraryName)"
       ApiMarkLibraryDescription="$(ApiMarkLibraryDescription)"
       ApiMarkLibraryDescriptionFile="$(ApiMarkLibraryDescriptionFile)"
+      ApiMarkNamespaceDocs="@(ApiMarkNamespaceDocs)"
       ApiMarkDefines="$(ApiMarkDefines)"
       ApiMarkCppStandard="$(ApiMarkCppStandard)"
       ApiMarkClangPath="$(ApiMarkClangPath)"

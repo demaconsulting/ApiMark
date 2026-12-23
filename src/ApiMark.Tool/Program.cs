@@ -234,6 +234,14 @@ internal static class Program
             return;
         }
 
+        // Reject namespace doc files for VHDL, which has no namespaces, so a mapping is never
+        // silently dropped
+        if (context.Language == VhdlLanguageId && context.NamespaceDocs.Length > 0)
+        {
+            context.WriteError("Error: --namespace-doc is not supported for the vhdl subcommand; VHDL has no namespaces.");
+            return;
+        }
+
         // Enforce the single-file format depth constraint: the single-file emitter writes member
         // headings at depth+3 (assembly at depth, namespace at depth+1, type at depth+2, member
         // at depth+3), so depth > 3 would produce H7+ headings which CommonMark does not support.
@@ -259,11 +267,13 @@ internal static class Program
 
         try
         {
-            // Read the landing text first, so a missing or unreadable file fails before any page is
-            // written; then construct the generator and parse symbols. Documentation coverage (when
-            // requested) must be checked before Emit, which disposes the parsed assembly
+            // Read the landing text and the namespace doc files first, so a missing or unreadable file
+            // fails before any page is written; then construct the generator and parse symbols.
+            // Documentation coverage (when requested) must be checked before Emit, which disposes the
+            // parsed assembly
             var landingText = ReadLandingText(context);
-            var generator = CreateGenerator(context, landingText);
+            var namespaceDocs = ReadNamespaceDocs(context);
+            var generator = CreateGenerator(context, landingText, namespaceDocs);
             var emitter = generator.Parse(context);
 
             if (!string.IsNullOrEmpty(context.EnforceDocs) && generator is IDocumentationCoverageCapable coverageCapable)
@@ -541,12 +551,70 @@ internal static class Program
             return context.LibraryDescription;
         }
 
+        return ReadMarkdownFile(context, context.LibraryDescriptionFile, "Library description file", string.Empty);
+    }
+
+    /// <summary>
+    ///     Reads the namespace doc files of <c>--namespace-doc</c> into the namespace texts given to the
+    ///     generator.
+    /// </summary>
+    /// <param name="context">The parsed options.</param>
+    /// <returns>
+    ///     The text of each file by namespace (ordinal); a file that holds only white space is left out,
+    ///     as no text.
+    /// </returns>
+    /// <remarks>
+    ///     Each entry is split at its first <c>=</c>; <see cref="Context"/> already rejected malformed
+    ///     entries and namespaces given twice. The files are read like the
+    ///     <c>--library-description-file</c> (see <see cref="ReadMarkdownFile"/>).
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">Thrown when a file does not exist; the message names the namespace and the path.</exception>
+    /// <exception cref="InvalidDataException">Thrown when a file is not valid UTF-8.</exception>
+    /// <exception cref="IOException">Thrown when a file cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when a file may not be read.</exception>
+    private static Dictionary<string, string> ReadNamespaceDocs(Context context)
+    {
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in context.NamespaceDocs)
+        {
+            var separator = entry.IndexOf('=');
+            var namespaceName = entry.Substring(0, separator).Trim();
+            var path = entry.Substring(separator + 1).Trim();
+            var text = ReadMarkdownFile(context, path, "Namespace doc file", $" for namespace '{namespaceName}'");
+            if (text is not null)
+            {
+                texts[namespaceName] = text;
+            }
+        }
+
+        return texts;
+    }
+
+    /// <summary>
+    ///     Reads a UTF-8 Markdown file the operator named on the command line.
+    /// </summary>
+    /// <param name="context">The parsed options; its scope resolves a relative path.</param>
+    /// <param name="path">The path as given.</param>
+    /// <param name="kind">What the file is, for the messages (for example <c>Library description file</c>).</param>
+    /// <param name="qualifier">Text after the quoted path in the messages (for example <c> for namespace 'N'</c>); may be empty.</param>
+    /// <returns>The text without a leading byte order mark, or <see langword="null"/> when the file holds only white space.</returns>
+    /// <remarks>
+    ///     The file is an input the operator names, so it is read with plain .NET I/O (see the
+    ///     FileScope design). A relative path is resolved against the current directory through the
+    ///     run's scope, as <c>--output</c> is. The file must be UTF-8; a leading byte order mark is
+    ///     removed, and line endings are left for the Markdown writer to convert.
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">Thrown when the file does not exist; the message names the path as given and in full.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the file is not valid UTF-8.</exception>
+    /// <exception cref="IOException">Thrown when the file cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the file may not be read.</exception>
+    private static string? ReadMarkdownFile(Context context, string path, string kind, string qualifier)
+    {
         // Resolve the path the way --output is resolved, and name both forms in the errors
-        var path = context.LibraryDescriptionFile;
         var fullPath = context.Scope.Resolve(path);
         if (!File.Exists(fullPath))
         {
-            throw new FileNotFoundException($"Library description file '{path}' was not found ('{fullPath}').", fullPath);
+            throw new FileNotFoundException($"{kind} '{path}'{qualifier} was not found ('{fullPath}').", fullPath);
         }
 
         // Decode strictly, so a file in another encoding fails instead of writing replacement characters
@@ -558,10 +626,10 @@ internal static class Program
         }
         catch (DecoderFallbackException)
         {
-            throw new InvalidDataException($"Library description file '{path}' is not valid UTF-8 ('{fullPath}').");
+            throw new InvalidDataException($"{kind} '{path}'{qualifier} is not valid UTF-8 ('{fullPath}').");
         }
 
-        // Remove the byte order mark; a file with no text is no landing text at all
+        // Remove the byte order mark; a file with no text is no text at all
         text = text.TrimStart('\uFEFF');
         return string.IsNullOrWhiteSpace(text) ? null : text;
     }
@@ -599,6 +667,10 @@ internal static class Program
     ///     The library description (landing text of <c>api.md</c>) from <see cref="ReadLandingText"/>,
     ///     or <see langword="null"/> when none was given.
     /// </param>
+    /// <param name="namespaceDocs">
+    ///     The namespace texts from <see cref="ReadNamespaceDocs"/>, by namespace; given to the .NET and
+    ///     C++ generators (the VHDL subcommand rejects <c>--namespace-doc</c> before this is called).
+    /// </param>
     /// <returns>A configured generator ready for <c>Parse</c> to be called.</returns>
     /// <exception cref="ArgumentException">
     ///     Thrown when <see cref="Context.Visibility"/> is not a recognized
@@ -608,7 +680,7 @@ internal static class Program
     ///     Thrown when <see cref="Context.Language"/> identifies an unrecognized or
     ///     not-yet-implemented language subcommand.
     /// </exception>
-    private static IApiGenerator CreateGenerator(Context context, string? landingText)
+    private static IApiGenerator CreateGenerator(Context context, string? landingText, IReadOnlyDictionary<string, string> namespaceDocs)
     {
         // Resolve the visibility: an explicit --visibility wins; otherwise dotnet defaults to
         // PublicAndProtected (protected members are part of the inheritance API surface) while
@@ -664,6 +736,7 @@ internal static class Program
                 // Restores parity with cpp/vhdl: the dotnet backend previously silently
                 // ignored --library-description / ApiMarkLibraryDescription.
                 LibraryDescription = landingText,
+                NamespaceDocs = namespaceDocs,
             }),
 
             // Construct a CppGenerator from the cpp-specific options; cast visibility via its
@@ -685,6 +758,7 @@ internal static class Program
                 // --clang-arg values go to clang verbatim, after the arguments derived above
                 AdditionalCompilerArguments = context.ClangArgs,
                 EnforceDocsVisibility = cppEnforceDocsVisibility,
+                NamespaceDocs = namespaceDocs,
             }),
 
             // Construct a VhdlGenerator from the vhdl-specific options

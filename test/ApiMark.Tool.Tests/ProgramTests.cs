@@ -1,4 +1,4 @@
-// cspell:ignore FEFF Überblick Grüße
+// cspell:ignore FEFF Überblick Grüße Namensraum
 using System.Text.RegularExpressions;
 using ApiMark.DotNet.Fixtures;
 using ApiMark.Tool;
@@ -435,14 +435,14 @@ public class ProgramTests
     }
 
     /// <summary>Invokes the private <c>Program.CreateGenerator</c> method for a parsed context.</summary>
-    /// <param name="context">The parsed context; its inline library description is passed as the landing text.</param>
+    /// <param name="context">The parsed context; its inline library description is passed as the landing text, with no namespace texts.</param>
     /// <returns>The constructed generator.</returns>
     private static object CreateGeneratorViaReflection(Context context)
     {
         var method = typeof(Program).GetMethod(
             "CreateGenerator",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        return method.Invoke(null, [context, context.LibraryDescription])!;
+        return method.Invoke(null, [context, context.LibraryDescription, new Dictionary<string, string>()])!;
     }
 
     /// <summary>
@@ -2782,6 +2782,220 @@ public class ProgramTests
         Assert.Equal(0, exitCode);
         var api = File.ReadAllText(Path.Join(outputDir, "api.md"));
         Assert.Contains("\n## Demo\n\nA demo library.\n\n## Namespaces\n", api, StringComparison.Ordinal);
+    }
+
+    /// <summary>The fixture namespace without a NamespaceDoc class that the namespace-doc tests document.</summary>
+    private const string InnerNamespace = "ApiMark.DotNet.Fixtures.Inner";
+
+    /// <summary>
+    ///     Validates that <c>--namespace-doc</c> writes the file's text below the namespace heading of
+    ///     single-file output, with its headings demoted to the type level, its byte order mark removed,
+    ///     its CRLF line endings converted, and its non-ASCII text kept; the path has spaces, non-ASCII
+    ///     characters, and an <c>=</c>.
+    /// </summary>
+    [Fact]
+    public void Program_Main_NamespaceDoc_SingleFile_WritesTextBelowNamespaceHeading()
+    {
+        // Arrange: BOM + CRLF + non-ASCII text in a file whose path has spaces, ü, and =
+        var text = "# Überblick\r\n\r\nGrüße aus dem Namensraum.\r\n\r\n## Use\r\n\r\nCall it.\r\n";
+        using var file = new LandingFile(
+            [.. new System.Text.UTF8Encoding(true).GetPreamble(), .. System.Text.Encoding.UTF8.GetBytes(text)],
+            "ns docs ü",
+            "a=b.md");
+
+        // Act
+        var (exitCode, _, error, apiBytes) = RunDotNetFixtureCapturing(
+            "--format", "single-file", "--namespace-doc", $"{InnerNamespace}={file.FilePath}");
+        var api = System.Text.Encoding.UTF8.GetString(apiBytes);
+
+        // Assert: namespace H2, then the text with # at H3 and ## at H4; no BOM or CR in the page
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+        Assert.Contains($"\n## {InnerNamespace}\n\n### Überblick\n\nGrüße aus dem Namensraum.\n\n#### Use\n\nCall it.\n", api, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFEFF', api);
+        Assert.DoesNotContain('\r', api);
+    }
+
+    /// <summary>
+    ///     Validates that the first prose paragraph of a namespace doc file is the namespace's description
+    ///     in the api.md namespace table.
+    /// </summary>
+    [Fact]
+    public void Program_Main_NamespaceDoc_SummaryInIndexTable()
+    {
+        // Arrange
+        using var file = new LandingFile("# Inner\n\nThe inner overview.\n\nMore.\n");
+
+        // Act
+        var (exitCode, _, _, apiBytes) = RunDotNetFixtureCapturing("--namespace-doc", $"{InnerNamespace}={file.FilePath}");
+        var api = System.Text.Encoding.UTF8.GetString(apiBytes);
+
+        // Assert: the Inner row ends with the paragraph
+        Assert.Equal(0, exitCode);
+        var row = Assert.Single(api.Split('\n'), l => l.StartsWith($"| [{InnerNamespace}]", StringComparison.Ordinal));
+        Assert.EndsWith("| The inner overview. |", row, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file for a namespace that is not in the documented API writes
+    ///     the coded warning APIMARK002 and still exits zero.
+    /// </summary>
+    [Fact]
+    public void Program_Main_NamespaceDoc_UnknownNamespace_WarnsApimark002ExitsZero()
+    {
+        // Arrange
+        using var file = new LandingFile("Text.\n");
+
+        // Act
+        var (exitCode, output, error, _) = RunDotNetFixtureCapturing("--namespace-doc", $"No.Such.Namespace={file.FilePath}");
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+        Assert.Contains("Warning APIMARK002: The namespace doc file for 'No.Such.Namespace' is ignored", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file for a namespace that has a NamespaceDoc class fails the run
+    ///     with an error naming the namespace, before any page is written.
+    /// </summary>
+    [Fact]
+    public void Program_Main_NamespaceDoc_WithCarrier_ReturnsNonZeroNamingNamespace()
+    {
+        // Arrange: ApiMark.DotNet.Fixtures has a NamespaceDoc class
+        using var file = new LandingFile("Text.\n");
+
+        // Act
+        var (exitCode, _, error, apiBytes) = RunDotNetFixtureCapturing("--namespace-doc", $"ApiMark.DotNet.Fixtures={file.FilePath}");
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Namespace 'ApiMark.DotNet.Fixtures' is documented both by a NamespaceDoc class and by a namespace doc file", error, StringComparison.Ordinal);
+        Assert.Empty(apiBytes);
+    }
+
+    /// <summary>
+    ///     Validates that an empty namespace doc file counts as no text, so it does not conflict with the
+    ///     namespace's NamespaceDoc class.
+    /// </summary>
+    [Fact]
+    public void Program_Main_NamespaceDocEmptyFile_NoTextAndNoConflict()
+    {
+        // Arrange: only a byte order mark and blank lines
+        using var file = new LandingFile([0xEF, 0xBB, 0xBF, 0x0D, 0x0A, 0x20, 0x0A]);
+
+        // Act
+        var (exitCode, _, error, _) = RunDotNetFixtureCapturing("--namespace-doc", $"ApiMark.DotNet.Fixtures={file.FilePath}");
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+    }
+
+    /// <summary>
+    ///     Validates that a missing or invalid UTF-8 namespace doc file fails the run with a message naming
+    ///     the namespace and the file, before any page is written.
+    /// </summary>
+    [Fact]
+    public void Program_Main_NamespaceDocMissingOrInvalidFile_ReturnsNonZeroNamingNamespaceAndFile()
+    {
+        // Arrange: Latin-1 "café", and a path to a file that does not exist
+        using var invalid = new LandingFile([0x63, 0x61, 0x66, 0xE9, 0x0A]);
+        var missing = Path.Join(invalid.Root, "docs", "missing.md");
+
+        // Act
+        var (missingExit, _, missingError, missingApi) = RunDotNetFixtureCapturing("--namespace-doc", $"{InnerNamespace}={missing}");
+        var (invalidExit, _, invalidError, invalidApi) = RunDotNetFixtureCapturing("--namespace-doc", $"{InnerNamespace}={invalid.FilePath}");
+
+        // Assert
+        Assert.Equal(1, missingExit);
+        Assert.Contains($"Namespace doc file '{missing}' for namespace '{InnerNamespace}' was not found", missingError, StringComparison.Ordinal);
+        Assert.Empty(missingApi);
+        Assert.Equal(1, invalidExit);
+        Assert.Contains($"for namespace '{InnerNamespace}' is not valid UTF-8", invalidError, StringComparison.Ordinal);
+        Assert.Empty(invalidApi);
+    }
+
+    /// <summary>
+    ///     Validates that a malformed or repeated <c>--namespace-doc</c> value fails the run with an
+    ///     argument error.
+    /// </summary>
+    /// <param name="first">The first value.</param>
+    /// <param name="second">The second value, or an empty string for none.</param>
+    /// <param name="expected">Text the error must contain.</param>
+    [Theory]
+    [InlineData("Foo.Bar", "", "requires a Namespace=path value")]
+    [InlineData("=docs/a.md", "", "requires a Namespace=path value")]
+    [InlineData("Foo.Bar=a.md", "Foo.Bar=b.md", "maps namespace 'Foo.Bar' more than once")]
+    public void Program_Main_NamespaceDocMalformedOrRepeated_ReturnsNonZero(string first, string second, string expected)
+    {
+        // Arrange
+        string[] args = second.Length == 0 ? ["--namespace-doc", first] : ["--namespace-doc", first, "--namespace-doc", second];
+
+        // Act
+        var (exitCode, _, error, apiBytes) = RunDotNetFixtureCapturing(args);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains(expected, error, StringComparison.Ordinal);
+        Assert.Empty(apiBytes);
+    }
+
+    /// <summary>
+    ///     Validates that the VHDL subcommand rejects <c>--namespace-doc</c>, since VHDL has no namespaces,
+    ///     so a mapping is never silently dropped.
+    /// </summary>
+    [Fact]
+    public void Program_Main_NamespaceDoc_Vhdl_ReturnsNonZero()
+    {
+        // Arrange
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("counter");
+        using var file = new LandingFile("Text.\n");
+
+        // Act
+        var exitCode = workspace.Run("--namespace-doc", $"work={file.FilePath}");
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("--namespace-doc is not supported for the vhdl subcommand", workspace.Error, StringComparison.Ordinal);
+        Assert.False(workspace.HasFile("api.md"));
+    }
+
+    /// <summary>
+    ///     Validates that the C++ subcommand writes a namespace doc file on the namespace page, with its
+    ///     headings demoted, and its first paragraph in the api.md namespace table.
+    /// </summary>
+    [Fact]
+    public void Program_Main_CppNamespaceDoc_WritesNamespaceText()
+    {
+        // Skip when clang is not available for the host's usual targets
+        if (!IsClangTargetAvailable("x86-64") && !IsClangTargetAvailable("aarch64") && !IsClangTargetAvailable("arm64"))
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: one documented class in a namespace without a doc comment
+        using var file = new LandingFile("# Shapes\n\nThe shape types.\n");
+        var includeDir = Path.Join(file.Root, "include");
+        Directory.CreateDirectory(Path.Join(includeDir, "demo"));
+        File.WriteAllText(Path.Join(includeDir, "demo", "shape.h"), "namespace demo::shapes {\n/// A shape.\nclass Shape {};\n}\n");
+        var outputDir = Path.Join(file.Root, "api");
+
+        // Act
+        var exitCode = Program.Main([
+            "cpp",
+            "--includes", includeDir,
+            "--output", outputDir,
+            "--namespace-doc", $"demo::shapes={file.FilePath}",
+            "--silent",
+        ]);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        var page = File.ReadAllText(Path.Join(outputDir, "demo.shapes.md"));
+        Assert.Contains("\n## Shapes\n\nThe shape types.\n\n## Types\n", page, StringComparison.Ordinal);
+        Assert.Contains("| The shape types. |", File.ReadAllText(Path.Join(outputDir, "api.md")), StringComparison.Ordinal);
     }
 
     /// <summary>

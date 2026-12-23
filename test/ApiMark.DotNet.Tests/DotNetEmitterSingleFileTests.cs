@@ -1,6 +1,7 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.RegularExpressions;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
 using ApiMark.DotNet;
@@ -234,7 +235,7 @@ public class DotNetEmitterSingleFileTests
         var baselineEmitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
         new DotNetEmitterSingleFile(baselineEmitter, baselineEmitter.Model).Emit(baselineFactory, config, new InMemoryContext());
         var entry = baselineFactory.GetWriter("", "api").Operations.OfType<ParagraphOperation>()
-            .Select(p => System.Text.RegularExpressions.Regex.Match(p.Text, "^<a id=\"([^\"]+)\"></a>\\*\\*(.+)\\*\\*$"))
+            .Select(p => Regex.Match(p.Text, "^<a id=\"([^\"]+)\"></a>\\*\\*(.+)\\*\\*$"))
             .First(m => m.Success);
         var entryId = entry.Groups[1].Value;
         var entryText = entry.Groups[2].Value;
@@ -254,6 +255,76 @@ public class DotNetEmitterSingleFileTests
         Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith($"<a id=\"{entryId}\">", StringComparison.Ordinal));
         Assert.Contains(operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith($"<a id=\"{entryId}-", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    ///     Validates that a namespace doc file is written right after its namespace heading with its
+    ///     shallowest heading at the type level (depth+2) and its other headings kept relative to it.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_NamespaceFileWithHeadings_AtTypeLevel()
+    {
+        // Arrange: depth 1 (title H1, namespaces H2, types H3)
+        var options = BuildOptions();
+        options.NamespaceDocs = new Dictionary<string, string>
+        {
+            ["ApiMark.DotNet.Fixtures.Inner"] = "## Overview\n\nInner text.\n\n### Details\n\nMore.",
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: ## → ###, ### → ####, directly after the namespace's own H2
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var namespaceIndex = operations.FindIndex(o => o is HeadingOperation { Level: 2 } h &&
+            h.Text.EndsWith("ApiMark.DotNet.Fixtures.Inner", StringComparison.Ordinal));
+        Assert.True(namespaceIndex > 0);
+        MarkdownOperation[] text =
+        [
+            new HeadingOperation(3, "Overview"),
+            new ParagraphOperation("Inner text."),
+            new HeadingOperation(4, "Details"),
+            new ParagraphOperation("More."),
+        ];
+        Assert.Equal(text, operations.Skip(namespaceIndex + 1).Take(text.Length));
+    }
+
+    /// <summary>
+    ///     Validates that with compact members a namespace-text heading whose id equals a member entry's
+    ///     id is seen by the page's anchor allocator, so the entry is numbered past it.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_CompactMembersNamespaceHeadingCollidesWithEntry_AnchorsUnique()
+    {
+        // Arrange: find the first member entry and its id on a page without namespace text
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+        var baselineFactory = new InMemoryMarkdownWriterFactory();
+        var baselineEmitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        new DotNetEmitterSingleFile(baselineEmitter, baselineEmitter.Model).Emit(baselineFactory, config, new InMemoryContext());
+        var entry = baselineFactory.GetWriter("", "api").Operations.OfType<ParagraphOperation>()
+            .Select(p => Regex.Match(p.Text, "^<a id=\"([^\"]+)\"></a>\\*\\*(.+)\\*\\*$"))
+            .First(m => m.Success);
+        var entryId = entry.Groups[1].Value;
+        var entryText = entry.Groups[2].Value;
+
+        // Arrange: a namespace text whose heading has the same text, so the same id
+        var options = BuildOptions();
+        options.NamespaceDocs = new Dictionary<string, string> { ["ApiMark.DotNet.Fixtures.Inner"] = $"# {entryText}\n\nIntro." };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the namespace heading is a type-level heading, and the entry is numbered past it
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(3, entryText), operations);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith($"<a id=\"{entryId}\">", StringComparison.Ordinal));
+        Assert.Contains(operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith($"<a id=\"{entryId}-", StringComparison.Ordinal));
+    }
+
+    /// <summary>Validates that the NamespaceDoc XML summary is emitted as a paragraph following the namespace heading.</summary>
     [Fact]
     public void DotNetEmitterSingleFile_Emit_NamespaceWithDoc_EmitsNamespaceSummary()
     {

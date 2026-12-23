@@ -193,6 +193,15 @@ internal sealed class Context : IContext, IDisposable
     public string[] ExternalLinks { get; private init; } = [];
 
     /// <summary>
+    ///     Gets the namespace doc files for the <c>dotnet</c> and <c>cpp</c> subcommands, as raw
+    ///     <c>Namespace=path</c> entries collected from repeated <c>--namespace-doc</c> invocations, each
+    ///     for a different namespace. The namespace is the language's qualified name (<c>Foo.Bar</c> for
+    ///     .NET, <c>foo::bar</c> for C++); the path, after the first <c>=</c>, names a UTF-8 Markdown file
+    ///     and is resolved against the current directory. Defaults to an empty array.
+    /// </summary>
+    public string[] NamespaceDocs { get; private init; } = [];
+
+    /// <summary>
     ///     Gets the documentation-coverage enforcement visibility tier for the .NET language
     ///     subcommand. Valid values are <c>Public</c>, <c>PublicAndProtected</c>, and <c>All</c>.
     ///     Defaults to <see langword="null"/> — enforcement is disabled unless this option is
@@ -339,6 +348,7 @@ internal sealed class Context : IContext, IDisposable
             Excludes = [.. parser.Excludes],
             ReferencePaths = [.. parser.ReferencePaths],
             ExternalLinks = [.. parser.ExternalLinks],
+            NamespaceDocs = [.. parser.NamespaceDocs],
             EnforceDocs = parser.EnforceDocs,
             EnforceDocsSeverity = parser.EnforceDocsSeverity,
             LibraryName = parser.LibraryName,
@@ -549,6 +559,7 @@ internal sealed class Context : IContext, IDisposable
             "--exclude",
             "--reference-paths",
             "--external-link",
+            "--namespace-doc",
             "--enforce-docs",
             "--enforce-docs-severity",
             "--library-name",
@@ -697,6 +708,12 @@ internal sealed class Context : IContext, IDisposable
         ///     <c>--external-link</c> invocations.
         /// </summary>
         public List<string> ExternalLinks { get; } = new List<string>();
+
+        /// <summary>
+        ///     Gets the <c>Namespace=path</c> namespace doc entries accumulated by repeated
+        ///     <c>--namespace-doc</c> invocations, each for a different namespace.
+        /// </summary>
+        public List<string> NamespaceDocs { get; } = new List<string>();
 
         /// <summary>
         ///     Gets the documentation-coverage enforcement visibility tier value.
@@ -1083,6 +1100,36 @@ internal sealed class Context : IContext, IDisposable
                             }
 
                             ExternalLinks.Add(entry);
+                        }
+
+                        return index + 1;
+                    }
+
+                case "--namespace-doc":
+                    {
+                        // Each invocation maps one namespace to one Markdown file, split at the first =
+                        // (a path may hold more). Blank values are skipped, as for --external-link;
+                        // malformed entries and a namespace mapped twice fail fast with a clear message
+                        var entry = GetRequiredStringArgument(arg, args, index, "a Namespace=path argument");
+                        if (!string.IsNullOrWhiteSpace(entry))
+                        {
+                            var separator = entry.IndexOf('=');
+                            if (separator <= 0 ||
+                                string.IsNullOrWhiteSpace(entry.Substring(0, separator)) ||
+                                string.IsNullOrWhiteSpace(entry.Substring(separator + 1)))
+                            {
+                                throw new ArgumentException(
+                                    $"--namespace-doc requires a Namespace=path value but got '{entry}'");
+                            }
+
+                            var namespaceName = entry.Substring(0, separator).Trim();
+                            if (NamespaceDocs.Any(e => string.Equals(e.Substring(0, e.IndexOf('=')).Trim(), namespaceName, StringComparison.Ordinal)))
+                            {
+                                throw new ArgumentException(
+                                    $"--namespace-doc maps namespace '{namespaceName}' more than once");
+                            }
+
+                            NamespaceDocs.Add(entry);
                         }
 
                         return index + 1;

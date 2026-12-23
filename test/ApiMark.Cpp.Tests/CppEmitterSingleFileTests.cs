@@ -137,6 +137,37 @@ public class CppEmitterSingleFileTests
         Assert.Contains(paragraphs, p => p.Text.StartsWith($"<a id=\"{entryId}-", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    ///     Validates that a namespace doc file is written right after the namespace heading, in place of
+    ///     the doc comment, with its shallowest heading at the type level (depth+2) and the others kept
+    ///     relative to it and clamped at level 6.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_NamespaceFileWithHeadings_AtTypeLevel()
+    {
+        // Arrange: depth 3 puts the namespaces at H4 and the types at H5
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        nsDecls["testlib"].File = MarkdownFragment.Parse("# Overview\n\nNamespace text.\n\n## Details\n\n### Deeper");
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 3 };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: # → H5, ## → H6, ### clamped at H6, right after the H4 namespace heading
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var namespaceIndex = operations.IndexOf(new HeadingOperation(4, "testlib"));
+        Assert.True(namespaceIndex >= 0);
+        MarkdownOperation[] expected =
+        [
+            new HeadingOperation(5, "Overview"),
+            new ParagraphOperation("Namespace text."),
+            new HeadingOperation(6, "Details"),
+            new HeadingOperation(6, "Deeper"),
+        ];
+        Assert.Equal(expected, operations.Skip(namespaceIndex + 1).Take(expected.Length));
+    }
+
     /// <summary>Validates that the api file contains a library-name heading.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_MinimalData_ApiFileContainsLibraryNameHeading()
