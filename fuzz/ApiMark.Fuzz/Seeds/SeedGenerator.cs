@@ -28,7 +28,7 @@ internal static class SeedGenerator
     /// <exception cref="InvalidOperationException">Thrown when clang cannot be run, fails, or the fixtures are not found.</exception>
     internal static int Generate(string folder, SeedSettings settings)
     {
-        var seeds = ClangJsonSeeds.All(settings).Concat(VhdlSeeds.All(settings)).ToList();
+        var seeds = ClangJsonSeeds.All(settings).Concat(ClangAstSeeds.All(settings)).Concat(VhdlSeeds.All(settings)).ToList();
 
         // Replace the generated seeds of every target, so a renamed or removed seed does not linger. Seeds that
         // were added by hand are kept: regressions (regression-*.seed) and the inputs that the fuzz campaign found

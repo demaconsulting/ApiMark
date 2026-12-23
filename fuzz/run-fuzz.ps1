@@ -56,7 +56,7 @@ function Show-Usage {
     @'
 run-fuzz.ps1 - build, instrument, and run the ApiMark fuzz harness (SharpFuzz + libFuzzer).
 
-  -Target <name|All>    The fuzz target (default All). Names: clang-json, vhdl (-Mode List prints them).
+  -Target <name|All>    The fuzz target (default All). Names: clang-ast, clang-json, vhdl (-Mode List prints them).
   -Mode <mode>          Fuzz (default): fuzz with libFuzzer, then report crash artifacts.
                         Replay: run the committed seeds and any saved crashes once, with no fuzzer (any OS).
                         Build: only build and instrument the harness.   List: print the target names.

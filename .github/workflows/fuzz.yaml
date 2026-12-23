@@ -17,6 +17,7 @@ on:
         default: all
         options:
           - all
+          - clang-ast
           - clang-json
           - vhdl
       duration:
@@ -48,7 +49,7 @@ jobs:
           INPUT_TARGET: ${{ github.event_name == 'schedule' && 'all' || inputs.target }}
           INPUT_DURATION: ${{ github.event_name == 'schedule' && '10' || inputs.duration }}
         run: |
-          $all = @('clang-json', 'vhdl')
+          $all = @('clang-ast', 'clang-json', 'vhdl')
           if (-not $env:INPUT_TARGET) { throw 'No fuzz target was given' }
           $targets = if ($env:INPUT_TARGET -eq 'all') { $all } else { @($env:INPUT_TARGET) }
           if ($targets | Where-Object { $_ -notin $all }) { throw "Unknown fuzz target '$($env:INPUT_TARGET)'" }

@@ -141,7 +141,7 @@ internal static class ClangJsonSeeds
     /// <param name="fixture">The fixture.</param>
     /// <returns>The text of the seed.</returns>
     /// <exception cref="InvalidOperationException">Thrown when clang cannot be run or fails.</exception>
-    private static string FromFixture(string clang, string fixtures, FixtureSeed fixture)
+    internal static string FromFixture(string clang, string fixtures, FixtureSeed fixture)
     {
         var root = Path.GetFullPath(Path.Join(fixtures, fixture.Root));
         var header = Path.Join(root, "fixtures", fixture.Header);
@@ -804,7 +804,7 @@ internal static class ClangJsonSeeds
     /// <param name="PresentedAs">The path the header is given in the seed.</param>
     /// <param name="Standard">The C++ language standard.</param>
     /// <param name="SystemRoot">A system include folder under the fixtures folder, or null for none.</param>
-    private sealed record FixtureSeed(
+    internal sealed record FixtureSeed(
         string Name,
         string Root,
         string Header,
