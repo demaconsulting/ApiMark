@@ -44,6 +44,8 @@
 
 ## Standards and Agent Gaps
 
+- [2026-12-23] README Features bullets grew to 8 lines as feature PRs appended detail; rewritten as one-line benefit
+  blurbs, the standards being silent on feature-list length (README.md)
 - [2026-12-17] PowerShell hashtable keys are case-insensitive, so GraphQL review-thread IDs differing only in case
   collided; arrays of pairs avoided it (thread resolution)
 - [2026-12-21] New hand-written C++ source scanners drew new edge-case review findings each round (#191, #192); reusing
