@@ -1284,8 +1284,9 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   walk can read: a root that is not an object, an `inner` of the root, a namespace, or a
   class that is not an array, and an element of an `inner` array that is not an object
   (`WalkTranslationUnit`, `WalkNodes`, `BuildClass`, `UpdateCurrentFile`); parsing
-  continues. Other places of the walk still read nested values without a type check; see
-  the fuzz testing guide for the open class.
+  continues. Some other nested reads of the walk do not yet check their JSON type; a value
+  of an unexpected type there is still reported as an `InvalidOperationException`, a known
+  open item.
 - A class template specialization whose name offset is past the end of the header bytes
   is treated like one in a header that cannot be read (`IsQualifiedDeclaratorName`): its
   name is not known to be qualified, so it is documented; parsing continues.

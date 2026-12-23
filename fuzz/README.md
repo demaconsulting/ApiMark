@@ -277,8 +277,9 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
 - ApiMark `ClangAstParser`: a root that is not an object (44 of the 57 survey inputs), an `inner` of the root or of a
   class that is not an array, and an element of an `inner` array that is not an object made the walk throw
   `InvalidOperationException`. Found by the same survey run. Fixed: such a part holds no declaration the walk can read
-  and is skipped. A named unit test of `ClangAstParser` covers it. Repro: `clang-ast/regression-root-of-unexpected-type.seed`
-  (21 bytes) and `regression-inner-element-of-unexpected-type.seed` (53 bytes).
+  and is skipped. A named unit test of `ClangAstParser` covers it. Repro:
+  `clang-ast/regression-root-of-unexpected-type.seed` (21 bytes) and `regression-inner-element-of-unexpected-type.seed`
+  (53 bytes).
 - ApiMark `ClangAstParser`: a class template specialization whose name offset was past the end of the header bytes made
   the check for a qualified declarator name (`IsQualifiedDeclaratorName`) read outside the header and throw
   `IndexOutOfRangeException`: a location that does not fit the header must never index outside it. Found by the second
@@ -299,6 +300,26 @@ The first clean campaign of `clang-json` ran for 5 minutes on WSL (Ubuntu on WSL
 the WSL file system), from the committed seeds: 441,350 executions (about 1,470 per second), coverage features (`ft:`)
 from 2,723 to 3,826, a working corpus from 29 to 334 inputs, and no crash, hang, or out-of-memory input. The `cov:`
 counter of libFuzzer is the counter of the driver itself; the size of the covered feature set is `ft:`.
+
+The first campaigns of `vhdl` and `clang-ast` ran in the same setup, 5 minutes each, one after the other, at low
+priority (`nice -n 10`):
+
+- `vhdl`: 246,079 executions (about 817 per second), `ft:` from 13,229 to 29,975, a working corpus from 47 to 1,674
+  inputs, a steady `rss:` of 121 MB, and no crash, hang, or out-of-memory input. Every working-corpus input replays
+  cleanly on Windows.
+- `clang-ast`: the first runs found the defects listed above, after 599, 71,605, and 160,170 executions. A 4-minute
+  survey run between them (libFuzzer `-fork=2 -ignore_crashes=1`) collected 57 crash inputs, all of the shape class
+  fixed above, and a second survey after those fixes ran 548,758 executions without a crash. The first clean campaign,
+  from the committed seeds and with every fix above: 447,585 executions (about 1,486 per second), `ft:` from 10,038 to
+  19,146, a working corpus from 44 to 1,273 inputs, a steady `rss:` of 121 MB, and no crash, hang, or out-of-memory
+  input. Every working-corpus input replays cleanly on Windows.
+- `clang-json`, as a check of the changed parser: 77,191 executions in 1 minute, `ft:` from 2,837 to 3,592, no crash.
+
+Open class: the walk of `ClangAstParser` still reads some nested values (about 60 reads of `inner` and of nested
+objects such as `range`, outside the paths fixed above) without checking their JSON type. The fuzzer reaches them less
+often now; when it does, the input is a defect of the same class as the fixes above, to be fixed the same way (treat the
+value as not printed). A central fix, a type-checked accessor for every nested read of the walk, is proposed as a
+follow-up rather than made here.
 
 ## Dictionary
 
