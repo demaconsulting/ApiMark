@@ -156,13 +156,6 @@ to 5 together with --no-title. Gradual output ignores --compact-members.
 The anchors are inline HTML, so markdownlint rule MD033 must allow the a
 element if the output is linted.
 
-The text of --library-description or --library-description-file is
-Markdown. Its first heading level becomes level 2 on gradual pages and d+1
-in a single file; the other headings keep their distance, up to level 6.
-Code blocks and HTML are kept, headings in quotes and lists stay text, and
-links are kept as written, so use absolute URLs. After text with headings,
-the namespace table of api.md gets a `## Namespaces` heading.
-
 ## Names
 
 File and folder names are legal on Windows and Linux and unique without

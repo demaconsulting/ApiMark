@@ -118,7 +118,7 @@ examples:
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
 `///` or `/** */` with @brief, @param, @return, @throws, @see, and @warning
-(full file: [[#header]]). Install LLVM clang first to generate pages.
+(full file: [[#header]]). Install LLVM clang first.
 
 ```shell
 {{tool}} cpp --includes include --output api
@@ -135,8 +135,7 @@ include folder is documented, and each folder must exist (example:
 - --output DIR: The folder for the pages. Required.
 - --library-name NAME: The top heading; default: the output folder.
 - --library-description TEXT: The text at the top of api.md.
-- --library-description-file PATH: Read that text from a UTF-8 Markdown file,
-  such as the README; its headings move below the top heading.
+- --library-description-file PATH: The same, from a Markdown file.
 - --defines A,B: Preprocessor definitions, such as `MYLIB_API=,NDEBUG`.
 - --cpp-standard STD: The language standard; default c++17.
 - --visibility VALUE: Public (default), PublicAndProtected, or All.
@@ -211,5 +210,4 @@ else APIMARK_CLANG_TIMEOUT_MS, else 120000 ms.
 
 Install clang on the runner too. On Ubuntu, install it with apt-get after
 the steps that set up the tool (steps: [[#ci-clang]], after
-[[getting-started#ci-steps]]). On Windows, install LLVM with its installer,
-which puts clang in `C:\Program Files\LLVM\bin`.
+[[getting-started#ci-steps]]). On Windows, install LLVM with its installer.

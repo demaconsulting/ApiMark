@@ -434,14 +434,14 @@ public class ProgramTests
     }
 
     /// <summary>Invokes the private <c>Program.CreateGenerator</c> method for a parsed context.</summary>
-    /// <param name="context">The parsed context.</param>
+    /// <param name="context">The parsed context; its inline library description is passed as the landing text.</param>
     /// <returns>The constructed generator.</returns>
     private static object CreateGeneratorViaReflection(Context context)
     {
         var method = typeof(Program).GetMethod(
             "CreateGenerator",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        return method.Invoke(null, [context])!;
+        return method.Invoke(null, [context, context.LibraryDescription])!;
     }
 
     /// <summary>
@@ -2462,7 +2462,7 @@ public class ProgramTests
         // Assert: the title stays the only H1; # → ##, ## → ###; the fence is kept; ## Namespaces follows
         Assert.Equal(0, exitCode);
         Assert.Equal(string.Empty, error);
-        Assert.Single(api.Split('\n'), line => line.StartsWith("# ", StringComparison.Ordinal));
+        Assert.Single(api.Split('\n'), line => line.StartsWith("# ", StringComparison.Ordinal) && !line.Contains("shell comment", StringComparison.Ordinal));
         Assert.Contains("\n## Fixture Guide\n\nIntro text.\n\n### Install\n\n```sh\n# a shell comment\n", api, StringComparison.Ordinal);
         Assert.Contains("\n## Namespaces\n\n**Start here:**", api, StringComparison.Ordinal);
         Assert.DoesNotContain("Test fixture assemblies", api, StringComparison.Ordinal);
@@ -2487,7 +2487,7 @@ public class ProgramTests
         Assert.Equal(0, exitCode);
         Assert.Contains("\n## Fixture Guide\n", api, StringComparison.Ordinal);
         Assert.Contains("\n### Install\n", api, StringComparison.Ordinal);
-        Assert.Single(api.Split('\n'), line => line.StartsWith("# ", StringComparison.Ordinal));
+        Assert.Single(api.Split('\n'), line => line.StartsWith("# ", StringComparison.Ordinal) && !line.Contains("shell comment", StringComparison.Ordinal));
     }
 
     /// <summary>

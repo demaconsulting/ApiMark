@@ -48,7 +48,7 @@ public class ApiMarkTask : Task
     ///     contract, like <see cref="UndocumentedLinePrefix"/>.
     /// </summary>
     private static readonly System.Text.RegularExpressions.Regex CodedWarningPattern =
-        new(@"^Warning (APIMARK\d+): (.*)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        new(@"^Warning (APIMARK\d+): (.*)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     /// <summary>
     ///     The coded warning lines already logged by the current <see cref="Execute"/>, so a warning the
     ///     tool repeats for each output item is logged once. Cleared at the start of
