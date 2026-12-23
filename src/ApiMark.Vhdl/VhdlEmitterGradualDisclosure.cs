@@ -74,9 +74,11 @@ internal sealed class VhdlEmitterGradualDisclosure
         using var writer = factory.CreateMarkdown("", "api");
         writer.WriteHeading(1, title ?? $"{_emitter.Options.LibraryName} API Reference");
 
+        // The landing text is Markdown: its headings move below the page title (see MarkdownFragment);
+        // the Entities and Packages tables have headings of their own
         if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))
         {
-            writer.WriteParagraph(_emitter.Options.Description);
+            MarkdownFragment.Parse(_emitter.Options.Description).Write(writer, 2);
         }
 
         if (allEntities.Count > 0)

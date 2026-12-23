@@ -179,10 +179,16 @@ internal sealed class CppEmitterGradualDisclosure
         using var writer = factory.CreateMarkdown("", "api");
         writer.WriteHeading(1, title ?? $"{_emitter.Options.LibraryName} API Reference");
 
-        // Emit optional library description paragraph
-        if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))
+        // The landing text is Markdown: its headings move below the page title (see MarkdownFragment)
+        var landingHeadings = string.IsNullOrWhiteSpace(_emitter.Options.Description)
+            ? 0
+            : MarkdownFragment.Parse(_emitter.Options.Description).Write(writer, 2);
+
+        // After a landing text with headings, the namespace map gets a heading of its own, so it is
+        // not read as part of the text's last section
+        if (landingHeadings > 0)
         {
-            writer.WriteParagraph(_emitter.Options.Description);
+            writer.WriteHeading(2, "Namespaces");
         }
 
         if (namespaces.Count == 0)

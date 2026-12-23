@@ -135,7 +135,56 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.DoesNotContain(paragraphs, p => p.Text.Contains("Test fixture assemblies", StringComparison.Ordinal));
     }
 
-    /// <summary>Validates that the gradual-disclosure emitter creates a namespace page for the fixture namespace.</summary>
+    /// <summary>
+    ///     Validates that the headings of a Markdown landing text move below the api index title, keep
+    ///     their relative levels, and that the namespace map then gets a heading of its own.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded()
+    {
+        // Arrange: a README-style landing text that starts at #
+        var options = BuildOptions();
+        options.LibraryDescription = "# Widgets\n\nIntro.\n\n## Usage\n\nUse it.";
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: one H1 (the title); the text's # and ## become ## and ###; then ## Namespaces
+        // before the Start here line and the namespace table
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Single(operations.OfType<HeadingOperation>(), h => h.Level == 1);
+        Assert.Equal(new HeadingOperation(2, "Widgets"), operations[1]);
+        Assert.Equal(new ParagraphOperation("Intro."), operations[2]);
+        Assert.Equal(new HeadingOperation(3, "Usage"), operations[3]);
+        Assert.Equal(new ParagraphOperation("Use it."), operations[4]);
+        Assert.Equal(new HeadingOperation(2, "Namespaces"), operations[5]);
+        Assert.StartsWith("**Start here:**", Assert.IsType<ParagraphOperation>(operations[6]).Text, StringComparison.Ordinal);
+        Assert.IsType<TableOperation>(operations[7]);
+    }
+
+    /// <summary>
+    ///     Validates that a plain landing text without headings is written as the same single paragraph
+    ///     as before, with no extra Namespaces heading.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading()
+    {
+        // Arrange: inline Markdown with a list, but no heading
+        var options = BuildOptions();
+        options.LibraryDescription = "A *fast* library.\n\n- one\n- two";
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the text is the paragraph right after the title, and no Namespaces heading is added
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new ParagraphOperation("A *fast* library.\n\n- one\n- two"), operations[1]);
+        Assert.DoesNotContain(new HeadingOperation(2, "Namespaces"), operations);
+    }
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_ValidModel_CreatesNamespacePage()
     {

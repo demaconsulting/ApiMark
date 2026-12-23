@@ -95,11 +95,12 @@ internal sealed class DotNetEmitterSingleFile
     ///     No gradual-disclosure navigation tables or path-convention appendix are emitted.
     ///     A <see cref="TypeLinkResolver"/> with <c>generateLinks: false</c> is used so that
     ///     parameter type cells contain plain text rather than relative file links that are
-    ///     meaningless inside a single document. The assembly title is followed by an
-    ///     introductory description paragraph resolved via
-    ///     <see cref="DotNetEmitter.GetAssemblyDescription"/>, which prefers an explicitly-supplied
-    ///     <see cref="DotNetGeneratorOptions.LibraryDescription"/> option over the compiled
-    ///     <see cref="System.Reflection.AssemblyDescriptionAttribute"/>. The title text is
+    ///     meaningless inside a single document. The assembly title is followed by the landing text
+    ///     resolved via <see cref="DotNetEmitter.GetAssemblyDescription"/>, which prefers an
+    ///     explicitly-supplied <see cref="DotNetGeneratorOptions.LibraryDescription"/> option over the
+    ///     compiled <see cref="System.Reflection.AssemblyDescriptionAttribute"/>; it is Markdown, written
+    ///     through <see cref="MarkdownFragment"/> with its shallowest heading at the namespace level. The
+    ///     title text is
     ///     <see cref="EmitConfig.Title"/> when supplied; with <see cref="EmitConfig.OmitTitle"/>
     ///     the title is left out and every other heading moves up one level, so the namespace
     ///     headings are at the configured depth. With <see cref="EmitConfig.CompactMembers"/> the
@@ -126,9 +127,11 @@ internal sealed class DotNetEmitterSingleFile
         // isn't supplied
         var assemblyDescription = GetAssemblyDescription(_model.Assembly, _model.Options.LibraryDescription);
 
+        // The landing text is Markdown: its headings move to the namespace level, so its sections
+        // are siblings of the namespaces (see MarkdownFragment)
         if (!string.IsNullOrWhiteSpace(assemblyDescription))
         {
-            writer.WriteParagraph(assemblyDescription);
+            MarkdownFragment.Parse(assemblyDescription).Write(writer, depth + 1);
         }
 
         // Use a no-link resolver — intra-assembly file links are meaningless in a single document

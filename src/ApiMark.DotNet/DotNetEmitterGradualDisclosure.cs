@@ -173,10 +173,10 @@ internal sealed class DotNetEmitterGradualDisclosure
         // isn't supplied
         var assemblyDescription = GetAssemblyDescription(_model.Assembly, _model.Options.LibraryDescription);
 
-        if (!string.IsNullOrWhiteSpace(assemblyDescription))
-        {
-            apiWriter.WriteParagraph(assemblyDescription);
-        }
+        // The landing text is Markdown: its headings move below the page title (see MarkdownFragment)
+        var landingHeadings = string.IsNullOrWhiteSpace(assemblyDescription)
+            ? 0
+            : MarkdownFragment.Parse(assemblyDescription).Write(apiWriter, 2);
 
         // All-namespaces table — lists every namespace so AI agents get a complete map in one
         // read; counts reflect only the types declared directly in each namespace (not children)
@@ -192,6 +192,14 @@ internal sealed class DotNetEmitterGradualDisclosure
                 : DotNetEmitter.NoDescriptionPlaceholder;
             return new[] { $"[{EscapeMarkdownHeading(GetNamespaceDisplayName(nsName))}]({link})", typeCount.ToString(), BuildKeyTypesCell(nsName, folderPath), description };
         });
+
+        // After a landing text with headings, the namespace map gets a heading of its own, so it is
+        // not read as part of the text's last section
+        if (landingHeadings > 0)
+        {
+            apiWriter.WriteHeading(2, "Namespaces");
+        }
+
         WriteStartHere(apiWriter);
         apiWriter.WriteTable(nsHeaders, nsRows);
 

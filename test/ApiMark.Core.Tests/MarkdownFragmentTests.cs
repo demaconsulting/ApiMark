@@ -1,6 +1,7 @@
 using System.Text;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
+using DemaConsulting.FileScope;
 using Xunit;
 
 namespace ApiMark.Core.Tests;
@@ -468,5 +469,32 @@ public sealed class MarkdownFragmentTests
 
         // Assert
         Assert.Equal(new MarkdownOperation[] { new ParagraphOperation(markdown) }, operations);
+    }
+
+    /// <summary>
+    ///     Validates the system-level guarantee that a README-style document written through the file
+    ///     writer below a page heading leaves the page with one top heading, the document's headings
+    ///     nested below it, its code block unchanged, and LF line endings only.
+    /// </summary>
+    [Fact]
+    public void ApiMarkCore_EmbeddedMarkdown_ReadmeThroughFileWriter_NestsBelowPageHeading()
+    {
+        // Arrange: a scratch output folder and a README with a BOM, CRLF line endings, and a fence
+        using var scratch = ScratchDirectory.Create("ApiMarkFragmentTests_");
+        var factory = new FileMarkdownWriterFactory(scratch.Path);
+        var readme = "\uFEFF# Widgets\r\n\r\nIntro.\r\n\r\n## Usage\r\n\r\n```sh\r\n# install\r\n```\r\n";
+
+        // Act: the page title, then the document at level 2
+        using (var writer = factory.CreateMarkdown(string.Empty, "api"))
+        {
+            writer.WriteHeading(1, "Widgets API Reference");
+            MarkdownFragment.Parse(readme).Write(writer, 2);
+            writer.Complete();
+        }
+
+        // Assert: the page text exactly
+        Assert.Equal(
+            "# Widgets API Reference\n\n## Widgets\n\nIntro.\n\n### Usage\n\n```sh\n# install\n```\n",
+            File.ReadAllText(Path.Join(scratch.Path, "api.md")));
     }
 }

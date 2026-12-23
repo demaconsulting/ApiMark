@@ -190,7 +190,70 @@ public class DotNetEmitterSingleFileTests
         Assert.Contains(paragraphs, p => p.Text.Contains("fixture", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Validates that the NamespaceDoc XML summary is emitted as a paragraph following the namespace heading.</summary>
+    /// <summary>
+    ///     Validates that the headings of a Markdown landing text start at the namespace level, below
+    ///     the title, with their relative levels kept.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_LandingTextWithHeadings_AtNamespaceLevel()
+    {
+        // Arrange: a landing text starting at #, at depth 2 (title H2, namespaces H3)
+        var options = BuildOptions();
+        options.LibraryDescription = "# Widgets\n\nIntro.\n\n## Usage";
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 2 };
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the title, then the text's # at H3 and ## at H4, then the first namespace at H3
+        var operations = factory.GetWriter("", "api").Operations;
+        var title = operations.OfType<HeadingOperation>().First();
+        Assert.Equal(2, title.Level);
+        var titleIndex = operations.ToList().IndexOf(title);
+        Assert.Equal(new HeadingOperation(3, "Widgets"), operations[titleIndex + 1]);
+        Assert.Equal(new ParagraphOperation("Intro."), operations[titleIndex + 2]);
+        Assert.Equal(new HeadingOperation(4, "Usage"), operations[titleIndex + 3]);
+        var namespaceHeading = Assert.IsType<HeadingOperation>(operations[titleIndex + 4]);
+        Assert.Equal(3, namespaceHeading.Level);
+        Assert.Contains("ApiMark.DotNet.Fixtures", namespaceHeading.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that with compact members a landing-text heading whose id equals a member entry's
+    ///     id is seen by the page's anchor allocator, so the entry is numbered past it and every id on
+    ///     the page stays unique.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique()
+    {
+        // Arrange: find the first member entry and its id on a page without a landing text
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+        var baselineFactory = new InMemoryMarkdownWriterFactory();
+        var baselineEmitter = (DotNetEmitter)new DotNetGenerator(BuildOptions()).Parse(new InMemoryContext());
+        new DotNetEmitterSingleFile(baselineEmitter, baselineEmitter.Model).Emit(baselineFactory, config, new InMemoryContext());
+        var entry = baselineFactory.GetWriter("", "api").Operations.OfType<ParagraphOperation>()
+            .Select(p => System.Text.RegularExpressions.Regex.Match(p.Text, "^<a id=\"([^\"]+)\"></a>\\*\\*(.+)\\*\\*$"))
+            .First(m => m.Success);
+        var entryId = entry.Groups[1].Value;
+        var entryText = entry.Groups[2].Value;
+
+        // Arrange: a landing text whose heading has the same text, so the same id
+        var options = BuildOptions();
+        options.LibraryDescription = $"# {entryText}\n\nIntro.";
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterSingleFile(emitter, emitter.Model).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the landing heading is a heading, and no entry anchor takes its id any more
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Contains(new HeadingOperation(2, entryText), operations);
+        Assert.DoesNotContain(operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith($"<a id=\"{entryId}\">", StringComparison.Ordinal));
+        Assert.Contains(operations.OfType<ParagraphOperation>(), p => p.Text.StartsWith($"<a id=\"{entryId}-", StringComparison.Ordinal));
+    }
     [Fact]
     public void DotNetEmitterSingleFile_Emit_NamespaceWithDoc_EmitsNamespaceSummary()
     {
