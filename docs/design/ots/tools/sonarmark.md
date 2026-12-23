@@ -18,9 +18,8 @@ alongside other compliance artifacts.
 
 ### Integration Pattern
 
-SonarMark is installed as a `dotnet` tool via the `dotnet-tools.json` manifest. It is invoked
-during the CI pipeline with the SonarCloud project key and a `SONAR_TOKEN` environment variable
-providing authentication. The tool writes its markdown output to `docs/code_quality/generated/`.
-PrintMark then compiles the collected quality markdown into the code quality PDF. No initialization or disposal steps are required; the tool queries the API, writes
-its output, and exits. SonarMark depends on network access to the SonarCloud API and a valid
-authentication token.
+SonarMark is installed as a `dotnet` tool via the `dotnet-tools.json` manifest. It is invoked during the CI pipeline
+with the SonarCloud project key and a `SONAR_TOKEN` environment variable providing authentication. The tool writes its
+markdown output to `docs/code_quality/generated/`. PrintMark then compiles the collected quality markdown into the code
+quality PDF. No initialization or disposal steps are required; the tool queries the API, writes its output, and exits.
+SonarMark depends on network access to the SonarCloud API and a valid authentication token.
