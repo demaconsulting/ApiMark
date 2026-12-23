@@ -202,6 +202,13 @@ internal sealed partial class ClangAstParser
     private readonly Dictionary<string, byte[]?> _sourceCache = new(StringComparer.Ordinal);
 
     /// <summary>
+    ///     Reads the bytes of a header file for <see cref="ReadSourceBytes"/>, the only place header text enters
+    ///     the walk: <see cref="ReadSourceFile"/> (the file system) for <see cref="Parse"/>, or the in-memory sources
+    ///     of <see cref="ParseAstForTests"/>. Returns <see langword="null"/> for a file that cannot be read.
+    /// </summary>
+    private readonly Func<string, byte[]?> _readSourceFile;
+
+    /// <summary>
     ///     The template parameters of each class template (or partial specialization) whose body is being walked,
     ///     outermost first, so index <c>D</c> holds the parameters clang names <c>type-parameter-D-I</c>. Pushed and
     ///     popped by <see cref="BuildClass"/>; used only to name canonical parameters when no source text can be read
@@ -276,10 +283,20 @@ internal sealed partial class ClangAstParser
     ///     reused for the lifetime of this instance to resolve
     ///     <see cref="CppGeneratorOptions.PublicIncludeRoots"/> in <see cref="IsOwned"/>.
     /// </param>
-    private ClangAstParser(CppGeneratorOptions options, IReadOnlySet<string> selectedHeaders, Dictionary<string, string[]> directoryEntryCache)
+    /// <param name="sourceReader">
+    ///     Reads the bytes of a header file, keyed by the path exactly as clang reports it, returning
+    ///     <see langword="null"/> for a file that cannot be read; <see langword="null"/> (the default) reads the
+    ///     file system through <see cref="ReadSourceFile"/>. Only <see cref="ParseAstForTests"/> passes one.
+    /// </param>
+    private ClangAstParser(
+        CppGeneratorOptions options,
+        IReadOnlySet<string> selectedHeaders,
+        Dictionary<string, string[]> directoryEntryCache,
+        Func<string, byte[]?>? sourceReader = null)
     {
         _selectedHeaders = selectedHeaders;
         _directoryEntryCache = directoryEntryCache;
+        _readSourceFile = sourceReader ?? ReadSourceFile;
         _normalizedPublicIncludeRoots = options.PublicIncludeRoots
             .Select(root => PathHelpers.NormalizeCaseDirectory(root, directoryEntryCache))
             .ToList();
@@ -414,11 +431,42 @@ internal sealed partial class ClangAstParser
         // those comments are parsed by one more, comment-only, clang run. The walk may read
         // base-class declarations back from the temporary file, so it lives until the walk ends.
         var parser = new ClangAstParser(normalizedOptions, selectedHeaders, directoryEntryCache);
+        var namespaces = ReadAndWalk(
+            parser,
+            spool,
+            p => p.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors, scratch));
+
+        // Return the merged namespaces and clang's error lines
+        return new CppCompilationResult(namespaces, errors);
+    }
+
+    /// <summary>
+    ///     Reads the spooled clang output, loads the use-site doc comments, walks the translation unit, and
+    ///     returns the merged namespaces: the part of <see cref="Parse"/> after clang has run, shared with
+    ///     <see cref="ParseAstForTests"/> so that both convert the JSON along exactly the same path.
+    /// </summary>
+    /// <param name="parser">The parser, constructed for the selected headers.</param>
+    /// <param name="spool">The temporary file of clang's output; owned by the caller.</param>
+    /// <param name="loadUseSiteDocs">
+    ///     Loads the doc comments above the macro use sites once the locations are replayed and before the walk:
+    ///     <see cref="LoadUseSiteDocs"/> for <see cref="Parse"/>.
+    /// </param>
+    /// <returns>The merged namespaces.</returns>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the JSON output cannot be parsed (including output that ends early), wrapping the
+    ///     <see cref="JsonException"/>; when a string the parser reads cannot be decoded; when the temporary file
+    ///     cannot be read; or as documented by <paramref name="loadUseSiteDocs"/>.
+    /// </exception>
+    private static IReadOnlyList<CppNamespaceDecl> ReadAndWalk(
+        ClangAstParser parser,
+        AstSpool spool,
+        Action<ClangAstParser> loadUseSiteDocs)
+    {
         try
         {
             using var doc = parser.ReadAstDocument(spool);
 
-            parser.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors, scratch);
+            loadUseSiteDocs(parser);
             parser.WalkTranslationUnit(doc.RootElement);
         }
         catch (JsonException ex)
@@ -431,8 +479,8 @@ internal sealed partial class ClangAstParser
             parser.ReleaseDeclarationDocuments();
         }
 
-        // Merge namespace builders into immutable records and return
-        return new CppCompilationResult(parser.BuildNamespaces(), errors);
+        // Merge namespace builders into immutable records
+        return parser.BuildNamespaces();
     }
 
     /// <summary>The name of the combined header, in the scratch folder, that includes every selected header.</summary>
@@ -1645,19 +1693,7 @@ internal sealed partial class ClangAstParser
         List<string> errors,
         ScratchDirectory scratch)
     {
-        var sites = new List<(string File, int Offset)>();
-        var comments = new List<string>();
-        foreach (var site in _useSites)
-        {
-            var source = ReadSourceBytes(site.File);
-            var comment = source == null ? null : ReadUseSiteComment(source, site.Offset);
-            if (comment != null)
-            {
-                sites.Add(site);
-                comments.Add(comment);
-            }
-        }
-
+        var (sites, comments) = CollectUseSiteComments();
         if (comments.Count == 0)
         {
             return;
@@ -1671,6 +1707,36 @@ internal sealed partial class ClangAstParser
                 _useSiteDocs[sites[i]] = doc;
             }
         }
+    }
+
+    /// <summary>
+    ///     Reads the doc comment written directly above each macro use site, from the header bytes.
+    /// </summary>
+    /// <remarks>
+    ///     The first step of <see cref="LoadUseSiteDocs"/>, without the comment-only clang run, so that
+    ///     <see cref="ParseAstForTests"/> reads the comments from in-memory header bytes the same way, without
+    ///     starting a process.
+    /// </remarks>
+    /// <returns>
+    ///     The use sites that have a doc comment above them, in the order recorded, and the raw comment of each, at
+    ///     the same index; both empty when no use site has one.
+    /// </returns>
+    private (List<(string File, int Offset)> Sites, List<string> Comments) CollectUseSiteComments()
+    {
+        var sites = new List<(string File, int Offset)>();
+        var comments = new List<string>();
+        foreach (var site in _useSites)
+        {
+            var source = ReadSourceBytes(site.File);
+            var comment = source == null ? null : ReadUseSiteComment(source, site.Offset);
+            if (comment != null)
+            {
+                sites.Add(site);
+                comments.Add(comment);
+            }
+        }
+
+        return (sites, comments);
     }
 
     /// <summary>
@@ -1929,13 +1995,18 @@ internal sealed partial class ClangAstParser
     ///     Walks the <c>TranslationUnitDecl</c> root element and dispatches its
     ///     top-level children to the appropriate parse methods.
     /// </summary>
+    /// <remarks>
+    ///     A root that is not an object, or an <c>inner</c> that is not an array, holds no declaration the walk can
+    ///     read, so nothing is walked; clang always prints an object with an array, but the shape of its output
+    ///     changes between versions, and the walk must not fail on it.
+    /// </remarks>
     /// <param name="root">The root JSON element of the clang AST dump.</param>
     private void WalkTranslationUnit(JsonElement root)
     {
         _root = root;
 
         // The global namespace corresponds to an empty qualified name
-        if (!root.TryGetProperty(InnerProperty, out var inner))
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(InnerProperty, out var inner))
         {
             return;
         }
@@ -1952,6 +2023,8 @@ internal sealed partial class ClangAstParser
     ///     <c>typedef</c> that declares it (<c>typedef struct { ... } point;</c>), the record or enum is
     ///     documented under the typedef's name instead of the typedef (see <see cref="ParseTypedefNamedTag"/>);
     ///     any other next node drops it, because an unnamed type without a typedef name cannot be named.
+    ///     An <c>inner</c> that is not an array holds no node, and an element that is not an object has no kind,
+    ///     so it is skipped like a node of an unknown kind.
     /// </remarks>
     /// <param name="inner">The JSON array of child nodes to iterate.</param>
     /// <param name="nsQualName">
@@ -1959,6 +2032,11 @@ internal sealed partial class ClangAstParser
     /// </param>
     private void WalkNodes(JsonElement inner, string nsQualName)
     {
+        if (inner.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
         JsonElement? pendingUnnamedTag = null;
         foreach (var node in inner.EnumerateArray())
         {
@@ -1992,7 +2070,7 @@ internal sealed partial class ClangAstParser
 
                 case CxxRecordDeclKind:
                     // Only process complete definitions (not forward declarations)
-                    if (node.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
+                    if (GetBoolProperty(node, CompleteDefinitionProperty))
                     {
                         ParseClass(node, nsQualName, null);
                     }
@@ -2146,7 +2224,7 @@ internal sealed partial class ClangAstParser
             var kind = GetKind(child);
 
             if (!parsedDefinition && kind == CxxRecordDeclKind &&
-                     child.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
+                     GetBoolProperty(child, CompleteDefinitionProperty))
             {
                 // Process only the primary template definition; skip partial specializations
                 if (BuildClass(child, nsQualName, templateParams) is { } cls)
@@ -2294,10 +2372,16 @@ internal sealed partial class ClangAstParser
     }
 
     /// <summary>Returns the doc comment clang attaches to a declaration (its first <c>FullComment</c> child).</summary>
+    /// <remarks>
+    ///     A node that is not an object, or an <c>inner</c> that is not an array, holds no comment; clang always prints
+    ///     an object with an array, but the walk must not fail on another shape.
+    /// </remarks>
     /// <param name="node">The declaration JSON node.</param>
     /// <returns>The doc comment, or <see langword="null"/> when it has none.</returns>
     private static CppDocComment? ReadOwnDoc(JsonElement node) =>
-        node.TryGetProperty(InnerProperty, out var inner)
+        node.ValueKind == JsonValueKind.Object &&
+        node.TryGetProperty(InnerProperty, out var inner) &&
+        inner.ValueKind == JsonValueKind.Array
             ? inner.EnumerateArray()
                 .Where(child => GetKind(child) == FullCommentKind)
                 .Select(ParseFullComment)
@@ -2403,6 +2487,10 @@ internal sealed partial class ClangAstParser
     ///     Returns whether a declaration's name is written with a qualifier (the source text right
     ///     before the name ends in <c>::</c>).
     /// </summary>
+    /// <remarks>
+    ///     A name offset past the end of the header bytes (a location that does not fit the header) is treated like a
+    ///     header that cannot be read: the name is not known to be qualified.
+    /// </remarks>
     /// <param name="node">The declaration JSON node.</param>
     /// <returns><see langword="true"/> when the name is qualified.</returns>
     private bool IsQualifiedDeclaratorName(JsonElement node)
@@ -2410,7 +2498,8 @@ internal sealed partial class ClangAstParser
         if (!node.TryGetProperty("loc", out var loc) ||
             !TryGetEndpoint(loc, out var nameOffset, out _, out var fromMacro) ||
             fromMacro ||
-            ReadSourceBytes(_currentFile) is not { } source)
+            ReadSourceBytes(_currentFile) is not { } source ||
+            nameOffset > source.Length)
         {
             return false;
         }
@@ -3077,7 +3166,7 @@ internal sealed partial class ClangAstParser
         }
 
         // Skip compiler-synthesized records (anonymous structs, etc.) and framework helpers
-        if ((node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean()) || IsMacroFrameworkHelper())
+        if (GetBoolProperty(node, IsImplicitProperty) || IsMacroFrameworkHelper())
         {
             return null;
         }
@@ -3099,7 +3188,7 @@ internal sealed partial class ClangAstParser
         var baseTypes = new List<CppBaseType>();
 
         // Deprecated if isDeprecated flag is set; DeprecatedAttr in inner also triggers
-        var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
+        var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
 
         var location = GetCurrentSourceLocation();
 
@@ -3126,7 +3215,7 @@ internal sealed partial class ClangAstParser
         _enclosingScopes.Add((TemplateFreeName(name), false));
         try
         {
-            if (node.TryGetProperty(InnerProperty, out var inner))
+            if (node.TryGetProperty(InnerProperty, out var inner) && inner.ValueKind == JsonValueKind.Array)
             {
                 foreach (var child in inner.EnumerateArray())
                 {
@@ -3498,7 +3587,7 @@ internal sealed partial class ClangAstParser
         // Recursively collect public nested classes with complete definitions;
         // implicit and forward declarations are excluded by BuildClass itself
         if (currentAccess == CppAccessibility.Public &&
-            child.TryGetProperty(CompleteDefinitionProperty, out var ncd) && ncd.GetBoolean())
+            GetBoolProperty(child, CompleteDefinitionProperty))
         {
             var nestedCls = BuildClass(child, $"{nsQualName}::{name}", null);
             if (nestedCls != null)
@@ -4140,7 +4229,10 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="node">The declaration node.</param>
     /// <param name="offset">The offset, when found.</param>
-    /// <returns><see langword="true"/> when the declaration's location has an offset.</returns>
+    /// <returns>
+    ///     <see langword="true"/> when the declaration's location has a numeric offset; an offset of another JSON type
+    ///     is ignored, as if it were not printed, so the member is not matched.
+    /// </returns>
     private static bool TryGetDeclarationOffset(JsonElement node, out long offset)
     {
         offset = 0;
@@ -4154,7 +4246,9 @@ internal sealed partial class ClangAstParser
             loc = expansion;
         }
 
-        return loc.TryGetProperty("offset", out var value) && value.TryGetInt64(out offset);
+        return loc.TryGetProperty("offset", out var value) &&
+               value.ValueKind == JsonValueKind.Number &&
+               value.TryGetInt64(out offset);
     }
 
     /// <summary>
@@ -4287,8 +4381,7 @@ internal sealed partial class ClangAstParser
             UpdateCurrentFile(tmplChild);
             var tmplKind = GetKind(tmplChild);
             if (!tmplParsed && tmplKind == CxxRecordDeclKind &&
-                     tmplChild.TryGetProperty(CompleteDefinitionProperty, out var tcd) &&
-                     tcd.GetBoolean())
+                     GetBoolProperty(tmplChild, CompleteDefinitionProperty))
             {
                 // Process only the primary template definition; skip specializations
                 var nestedCls = BuildClass(tmplChild, $"{nsQualName}::{name}", tmplParams);
@@ -4417,7 +4510,7 @@ internal sealed partial class ClangAstParser
         }
 
         // Skip compiler-synthesized functions and framework helpers a macro declares
-        if ((node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean()) || IsMacroFrameworkHelper())
+        if (GetBoolProperty(node, IsImplicitProperty) || IsMacroFrameworkHelper())
         {
             return;
         }
@@ -4430,12 +4523,12 @@ internal sealed partial class ClangAstParser
 
         var functionType = SplitFunctionType(ReadType(node));
 
-        var isVariadic = node.TryGetProperty("variadic", out var v) && v.GetBoolean();
-        var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
+        var isVariadic = GetBoolProperty(node, "variadic");
+        var isDeleted = GetBoolProperty(node, "explicitlyDeleted");
         var location = GetCurrentSourceLocation();
         var body = new FunctionBodyState
         {
-            IsDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean(),
+            IsDeprecated = GetBoolProperty(node, IsDeprecatedProperty),
         };
 
         if (node.TryGetProperty(InnerProperty, out var inner))
@@ -4623,7 +4716,7 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
+        var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
         var location = GetCurrentSourceLocation();
         var values = new List<CppEnumValue>();
         CppDocComment? doc = null;
@@ -5352,31 +5445,45 @@ internal sealed partial class ClangAstParser
     /// <returns>
     ///     <see langword="true"/> when the offset and token length are present and the endpoint is in
     ///     the current header; <see langword="false"/> when either is missing or the endpoint names a
-    ///     different file.
+    ///     different file. A value of a JSON type clang does not print is tolerated: an endpoint or
+    ///     expansion location that is not an object, or an offset or token length that is not a number that
+    ///     fits an <see cref="int"/>, gives <see langword="false"/>; a <c>file</c> that is not a string is
+    ///     ignored, as if it were not printed. An offset and token length whose sum does not fit an
+    ///     <see cref="int"/> give <see langword="false"/> too, so the end of the token is always a valid offset.
     /// </returns>
     private bool TryGetEndpoint(JsonElement endpoint, out int offset, out int tokenLength, out bool fromMacro)
     {
         offset = 0;
         tokenLength = 0;
+        fromMacro = false;
+        if (endpoint.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
         fromMacro = endpoint.TryGetProperty("expansionLoc", out var expansion);
         var location = fromMacro ? expansion : endpoint;
+        if (location.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
 
         // A location in a different file cannot be sliced from the current header
         if (location.TryGetProperty("file", out var file) &&
+            file.ValueKind == JsonValueKind.String &&
             !string.Equals(file.GetString(), _currentFile, StringComparison.Ordinal))
         {
             return false;
         }
 
         if (!location.TryGetProperty("offset", out var offsetEl) || offsetEl.ValueKind != JsonValueKind.Number ||
-            !location.TryGetProperty("tokLen", out var tokLenEl) || tokLenEl.ValueKind != JsonValueKind.Number)
+            !location.TryGetProperty("tokLen", out var tokLenEl) || tokLenEl.ValueKind != JsonValueKind.Number ||
+            !offsetEl.TryGetInt32(out offset) || !tokLenEl.TryGetInt32(out tokenLength))
         {
             return false;
         }
 
-        offset = offsetEl.GetInt32();
-        tokenLength = tokLenEl.GetInt32();
-        if (offset < 0 || tokenLength < 0)
+        if (offset < 0 || tokenLength < 0 || tokenLength > int.MaxValue - offset)
         {
             return false;
         }
@@ -5394,6 +5501,10 @@ internal sealed partial class ClangAstParser
     /// <summary>
     ///     Returns the raw bytes of a header file, reading it once per parse and caching the result.
     /// </summary>
+    /// <remarks>
+    ///     The bytes come from <see cref="_readSourceFile"/>: the file system for <see cref="Parse"/>, or the
+    ///     in-memory sources of <see cref="ParseAstForTests"/>.
+    /// </remarks>
     /// <param name="file">The header path as reported by clang.</param>
     /// <returns>The file bytes, or <see langword="null"/> when the path is empty or the file cannot be read.</returns>
     private byte[]? ReadSourceBytes(string file)
@@ -5405,20 +5516,29 @@ internal sealed partial class ClangAstParser
 
         if (!_sourceCache.TryGetValue(file, out var bytes))
         {
-            try
-            {
-                bytes = File.ReadAllBytes(file);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-            {
-                // An unreadable header only loses the concept's source text; parsing continues
-                bytes = null;
-            }
-
+            bytes = _readSourceFile(file);
             _sourceCache[file] = bytes;
         }
 
         return bytes;
+    }
+
+    /// <summary>
+    ///     Reads the raw bytes of a header file from the file system: the source reader of <see cref="Parse"/>.
+    /// </summary>
+    /// <param name="file">The header path as reported by clang.</param>
+    /// <returns>The file bytes, or <see langword="null"/> when the file cannot be read.</returns>
+    private static byte[]? ReadSourceFile(string file)
+    {
+        try
+        {
+            return File.ReadAllBytes(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // An unreadable header only loses the source text recovered from it; parsing continues
+            return null;
+        }
     }
 
     /// <summary>Decodes the UTF-8 text between two byte offsets of a source file.</summary>
@@ -5616,7 +5736,7 @@ internal sealed partial class ClangAstParser
         }
 
         // Compiler-synthesized copy/move constructors and assignment operators are not documented
-        if (node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean())
+        if (GetBoolProperty(node, IsImplicitProperty))
         {
             return null;
         }
@@ -5654,17 +5774,17 @@ internal sealed partial class ClangAstParser
         var explicitSpecifier = isConstructor || isConversion ? ReadExplicitSpecifier(node) : string.Empty;
 
         // "virtual" is true only where the keyword is written; "pure" marks "= 0"
-        var isStatic = node.TryGetProperty("storageClass", out var sc) && sc.GetString() == "static";
+        var isStatic = GetStorageClass(node) == "static";
         var isVirtual = GetBoolProperty(node, "virtual");
         var isPure = GetBoolProperty(node, "pure");
-        var isVariadic = node.TryGetProperty("variadic", out var varNode) && varNode.GetBoolean();
-        var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
+        var isVariadic = GetBoolProperty(node, "variadic");
+        var isDeleted = GetBoolProperty(node, "explicitlyDeleted");
 
         // Source location: where the member is written, or where the macro producing it is used
         var location = GetCurrentSourceLocation();
         var body = new FunctionBodyState
         {
-            IsDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean(),
+            IsDeprecated = GetBoolProperty(node, IsDeprecatedProperty),
         };
 
         if (node.TryGetProperty(InnerProperty, out var inner))
@@ -5924,17 +6044,14 @@ internal sealed partial class ClangAstParser
         // materialization, etc.) that carry no literal value of their own
         if (kind is "ImplicitCastExpr" or "ConstantExpr" or "MaterializeTemporaryExpr" or "ExprWithCleanups")
         {
-            return node.TryGetProperty(InnerProperty, out var wrapperInner) && wrapperInner.GetArrayLength() > 0
-                ? ExtractConstexprFieldValue(wrapperInner[0])
-                : null;
+            return TryGetFirstInner(node, out var wrapped) ? ExtractConstexprFieldValue(wrapped) : null;
         }
 
         return kind switch
         {
             // Numeric and string literals carry their value as a JSON string, already formatted
             // the way clang would print them (strings already include surrounding quotes)
-            "IntegerLiteral" or "FloatingLiteral" or "StringLiteral" =>
-                node.TryGetProperty(ValueProperty, out var v) ? v.GetString() : null,
+            "IntegerLiteral" or "FloatingLiteral" or "StringLiteral" => GetStringProperty(node, ValueProperty),
 
             // Boolean literals carry their value as a JSON boolean, not a string
             "CXXBoolLiteralExpr" => ExtractBoolLiteralDefaultValue(node),
@@ -5970,21 +6087,21 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private static string? ExtractConstexprUnaryLiteralValue(JsonElement node)
     {
-        if (!node.TryGetProperty("opcode", out var op) || op.GetString() is not ("+" or "-") ||
-            !node.TryGetProperty(InnerProperty, out var uInner) || uInner.GetArrayLength() == 0)
+        if (GetStringProperty(node, "opcode") is not { } opcode || opcode is not ("+" or "-") ||
+            !TryGetFirstInner(node, out var operand))
         {
             return null;
         }
 
         // Reject a nested unary operator as the operand (e.g. "- -5") - only a single leading
         // sign directly over a genuine literal is treated as the literal the user wrote
-        if (UnwrapPassThroughKind(uInner[0]) == "UnaryOperator")
+        if (UnwrapPassThroughKind(operand) == "UnaryOperator")
         {
             return null;
         }
 
-        var operandValue = ExtractConstexprFieldValue(uInner[0]);
-        return operandValue is null ? null : $"{op.GetString()}{operandValue}";
+        var operandValue = ExtractConstexprFieldValue(operand);
+        return operandValue is null ? null : $"{opcode}{operandValue}";
     }
 
     /// <summary>
@@ -5999,12 +6116,12 @@ internal sealed partial class ClangAstParser
         var kind = GetKind(node);
         while (kind is "ImplicitCastExpr" or "ConstantExpr" or "MaterializeTemporaryExpr" or "ExprWithCleanups")
         {
-            if (!node.TryGetProperty(InnerProperty, out var wrapperInner) || wrapperInner.GetArrayLength() == 0)
+            if (!TryGetFirstInner(node, out var wrapped))
             {
                 break;
             }
 
-            node = wrapperInner[0];
+            node = wrapped;
             kind = GetKind(node);
         }
 
@@ -6076,11 +6193,8 @@ internal sealed partial class ClangAstParser
 
         // When "init" is present the parameter has a default argument: its expression is the first child
         string? defaultValue = null;
-        if (node.TryGetProperty("init", out _) &&
-            node.TryGetProperty(InnerProperty, out var innerEl) &&
-            innerEl.GetArrayLength() > 0)
+        if (node.TryGetProperty("init", out _) && TryGetFirstInner(node, out var expression))
         {
-            var expression = innerEl[0];
             defaultValue = ReadDefaultArgumentText(expression) ?? ExtractDefaultValue(expression) ?? ElidedDefaultArgument;
             if (defaultValue.Length > MaxDefaultArgumentLength)
             {
@@ -6117,7 +6231,9 @@ internal sealed partial class ClangAstParser
     private string? ReadDefaultArgumentText(JsonElement expression)
     {
         // Both endpoints must be in the current header, which must be readable
-        if (!expression.TryGetProperty("range", out var range) ||
+        if (expression.ValueKind != JsonValueKind.Object ||
+            !expression.TryGetProperty("range", out var range) ||
+            range.ValueKind != JsonValueKind.Object ||
             !range.TryGetProperty("begin", out var begin) ||
             !range.TryGetProperty("end", out var end) ||
             !TryGetEndpoint(begin, out var beginOffset, out _, out _) ||
@@ -6483,20 +6599,18 @@ internal sealed partial class ClangAstParser
     /// <returns>A display string for the default value, or <see langword="null"/>.</returns>
     private static string? ExtractDefaultValue(JsonElement node)
     {
-        var kind = node.TryGetProperty("kind", out var k) ? k.GetString() : null;
+        var kind = GetKind(node);
 
         return kind switch
         {
             // Numeric literals carry their value as a JSON string
-            "IntegerLiteral" or "FloatingLiteral" =>
-                node.TryGetProperty(ValueProperty, out var v) ? v.GetString() : null,
+            "IntegerLiteral" or "FloatingLiteral" => GetStringProperty(node, ValueProperty),
 
             // Boolean literals carry their value as a JSON boolean, not a string
             "CXXBoolLiteralExpr" => ExtractBoolLiteralDefaultValue(node),
 
             // String literals carry their value (already includes surrounding quotes)
-            "StringLiteral" =>
-                node.TryGetProperty(ValueProperty, out var sv) ? sv.GetString() : null,
+            "StringLiteral" => GetStringProperty(node, ValueProperty),
 
             // nullptr literal
             "CXXNullPtrLiteralExpr" => "nullptr",
@@ -6534,7 +6648,8 @@ internal sealed partial class ClangAstParser
         {
             JsonValueKind.True => "true",
             JsonValueKind.False => "false",
-            _ => bv.GetString(), // fallback for unexpected encoding
+            JsonValueKind.String => bv.GetString(), // fallback for unexpected encoding
+            _ => null,
         };
     }
 
@@ -6546,10 +6661,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The referenced declaration name, or <see langword="null"/> when absent.</returns>
     private static string? ExtractDeclRefDefaultValue(JsonElement node)
     {
-        return node.TryGetProperty("referencedDecl", out var rd) &&
-            rd.TryGetProperty("name", out var rn)
-            ? rn.GetString()
-            : null;
+        return node.TryGetProperty("referencedDecl", out var rd) ? GetName(rd) : null;
     }
 
     /// <summary>
@@ -6560,9 +6672,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The extracted default value of the wrapped child, or <see langword="null"/>.</returns>
     private static string? ExtractWrappedDefaultValue(JsonElement node)
     {
-        return node.TryGetProperty(InnerProperty, out var inner) && inner.GetArrayLength() > 0
-            ? ExtractDefaultValue(inner[0])
-            : null;
+        return TryGetFirstInner(node, out var wrapped) ? ExtractDefaultValue(wrapped) : null;
     }
 
     /// <summary>
@@ -6573,9 +6683,8 @@ internal sealed partial class ClangAstParser
     /// <returns>The reconstructed operator text, or <see langword="null"/> when incomplete.</returns>
     private static string? ExtractUnaryOperatorDefaultValue(JsonElement node)
     {
-        return node.TryGetProperty("opcode", out var op) &&
-            node.TryGetProperty(InnerProperty, out var uInner) && uInner.GetArrayLength() > 0
-            ? $"{op.GetString()}{ExtractDefaultValue(uInner[0])}"
+        return GetStringProperty(node, "opcode") is { } opcode && TryGetFirstInner(node, out var operand)
+            ? $"{opcode}{ExtractDefaultValue(operand)}"
             : null;
     }
 
@@ -9669,11 +9778,16 @@ internal sealed partial class ClangAstParser
     ///     a non-empty <c>loc</c> but no recorded origin is in a file that is not owned, so the
     ///     current file is cleared. A node without a location or with an empty location, and a
     ///     node the replay never records (a comment, parameter, or non-declaration), leaves the
-    ///     state unchanged.
+    ///     state unchanged, and so does an element that is not an object.
     /// </remarks>
     /// <param name="node">The JSON node being walked.</param>
     private void UpdateCurrentFile(JsonElement node)
     {
+        if (node.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
         if (node.TryGetProperty("id", out var idElement) &&
             idElement.ValueKind == JsonValueKind.String &&
             _nodeOrigins.TryGetValue(idElement.GetString()!, out var origin))
@@ -9720,7 +9834,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The kind string, or an empty string.</returns>
     private static string GetKind(JsonElement node)
     {
-        return node.TryGetProperty("kind", out var k) ? k.GetString() ?? string.Empty : string.Empty;
+        return GetStringProperty(node, "kind") ?? string.Empty;
     }
 
     /// <summary>
@@ -9731,7 +9845,53 @@ internal sealed partial class ClangAstParser
     /// <returns>The name string, or <see langword="null"/>.</returns>
     private static string? GetName(JsonElement node)
     {
-        return node.TryGetProperty("name", out var n) ? n.GetString() : null;
+        return GetStringProperty(node, "name");
+    }
+
+    /// <summary>
+    ///     Returns a string property of a JSON AST node: the single type-checked read behind <see cref="GetKind"/>,
+    ///     <see cref="GetName"/>, <see cref="GetStorageClass"/>, and <see cref="GetQualType"/>.
+    /// </summary>
+    /// <remarks>
+    ///     clang prints these properties as strings, but the shape of its output changes between versions, so a node
+    ///     that is not an object, or a value that is not a string, is treated as if the property were not printed
+    ///     instead of failing the walk. A string that cannot be decoded (an escaped lone surrogate) still throws the
+    ///     <see cref="InvalidOperationException"/> of System.Text.Json, as documented by <see cref="Parse"/>.
+    /// </remarks>
+    /// <param name="node">The JSON element to inspect.</param>
+    /// <param name="propertyName">The property name to read.</param>
+    /// <returns>The string value, or <see langword="null"/> when the node or the value has another JSON type or the property is absent.</returns>
+    private static string? GetStringProperty(JsonElement node, string propertyName) =>
+        node.ValueKind == JsonValueKind.Object &&
+        node.TryGetProperty(propertyName, out var value) &&
+        value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>
+    ///     Returns the first child of a JSON AST node: the first element of its <c>inner</c> array, which is the
+    ///     operand of a wrapper or unary expression and the default argument of a parameter.
+    /// </summary>
+    /// <remarks>
+    ///     A node that is not an object, an <c>inner</c> that is not an array, and an empty <c>inner</c> have no
+    ///     first child, so a value of a JSON type clang does not print is treated as if the child were not printed.
+    /// </remarks>
+    /// <param name="node">The JSON element to inspect.</param>
+    /// <param name="first">Receives the first child, when there is one.</param>
+    /// <returns><see langword="true"/> when the node has a first child.</returns>
+    private static bool TryGetFirstInner(JsonElement node, out JsonElement first)
+    {
+        if (node.ValueKind == JsonValueKind.Object &&
+            node.TryGetProperty(InnerProperty, out var inner) &&
+            inner.ValueKind == JsonValueKind.Array &&
+            inner.GetArrayLength() > 0)
+        {
+            first = inner[0];
+            return true;
+        }
+
+        first = default;
+        return false;
     }
 
     /// <summary>
@@ -9778,9 +9938,10 @@ internal sealed partial class ClangAstParser
     /// <returns>The qualified type string without calling conventions, or an empty string.</returns>
     private static string GetQualType(JsonElement node)
     {
-        return node.TryGetProperty("type", out var t) &&
-               t.TryGetProperty(QualTypeProperty, out var qt)
-            ? RemoveSourceLocations(RemoveCallingConventions(qt.GetString() ?? string.Empty))
+        return node.ValueKind == JsonValueKind.Object &&
+               node.TryGetProperty("type", out var t) &&
+               GetStringProperty(t, QualTypeProperty) is { } qualType
+            ? RemoveSourceLocations(RemoveCallingConventions(qualType))
             : string.Empty;
     }
 
@@ -10028,10 +10189,15 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="node">The JSON element to inspect.</param>
     /// <param name="propertyName">The property name to read.</param>
-    /// <returns><see langword="true"/> when the property exists and is true; otherwise <see langword="false"/>.</returns>
+    /// <returns>
+    ///     <see langword="true"/> when the property exists and is true; otherwise <see langword="false"/>, also when the
+    ///     node is not an object or the value is not a boolean (a JSON type clang does not print for it).
+    /// </returns>
     private static bool GetBoolProperty(JsonElement node, string propertyName)
     {
-        return node.TryGetProperty(propertyName, out var value) && value.GetBoolean();
+        return node.ValueKind == JsonValueKind.Object &&
+               node.TryGetProperty(propertyName, out var value) &&
+               value.ValueKind == JsonValueKind.True;
     }
 
     /// <summary>Returns the <c>storageClass</c> string from a JSON AST node, or <see langword="null"/> when absent.</summary>
@@ -10039,7 +10205,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The storage class, or <see langword="null"/>.</returns>
     private static string? GetStorageClass(JsonElement node)
     {
-        return node.TryGetProperty("storageClass", out var sc) ? sc.GetString() : null;
+        return GetStringProperty(node, "storageClass");
     }
 
     // =========================================================================

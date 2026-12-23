@@ -1,0 +1,51 @@
+--! An entity with generics and ports of every mode.
+entity top is
+    generic (W : natural := 8; type T; constant C : string := "a""b");
+    port (
+        clk, rst : in  std_logic := '0'; --! Clock and reset.
+        d        : inout std_logic_vector(W - 1 downto 0);
+        q        : buffer bit;
+        l        : linkage bit;
+        o        : out integer range 0 to 7
+    );
+begin
+    assert W > 0 report "bad" severity failure;
+end entity top;
+
+--! The architecture.
+architecture rtl of top is
+    --! A type.
+    type st is (a, b);
+    subtype byte is std_logic_vector(7 downto 0);
+    --! A constant.
+    constant K : natural := W * 2;
+    --! Signals.
+    signal s1, s2 : byte := (others => '0');
+    component comp is port (a : in bit); end component;
+    function f(x : natural) return natural is begin return x; end function;
+begin
+    --! A labeled process.
+    p1 : process (clk) is
+        variable v : natural := 0;
+    begin
+        if rising_edge(clk) then v := v + 1; end if;
+    end process p1;
+    b1 : block is
+        signal inner : bit;
+    begin
+        inner <= '1';
+    end block b1;
+    g1 : for i in 0 to 3 generate
+        u : comp port map (a => q);
+    end generate g1;
+    g2 : if W > 4 generate
+        s1 <= s2;
+    elsif W > 2 generate
+    else generate
+    end generate g2;
+    g3 : case W generate
+        when 1 => s2 <= s1;
+        when others =>
+    end generate g3;
+    s2 <= s1 when rst = '1' else (others => 'Z');
+end architecture rtl;

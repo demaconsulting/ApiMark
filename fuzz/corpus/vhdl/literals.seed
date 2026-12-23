@@ -1,0 +1,11 @@
+package literals is
+    constant a : bit_vector := x"FF" & b"1010" & o"17" & B"1_0" & 8x"0F" & 12SX"F" & D"10";
+    constant b : integer := 16#FF# + 2#1010_1010# + 8#17#E2 + 1_000 + 1E3;
+    constant c : real := 3.14 + 1.0e-3 + 16#F.F#E+1;
+    constant d : character := '(';
+    constant e : character := ')';
+    constant f : string := "say ""hi"" now" & "'" & "--not a comment";
+    constant g : integer := t'('a', 'b')'length + t'high + s'left;
+    constant h : boolean := q'event and clk'event;
+    constant i : character := ''';
+end package;

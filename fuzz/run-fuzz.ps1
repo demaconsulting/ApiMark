@@ -38,7 +38,7 @@ $LibFuzzerAssets = @{
     Windows = @{ Name = 'libfuzzer-dotnet-windows.exe'; Sha256 = '17AF5B3F6FF4D2C57B44B9A35C13051B570EB66F0557D00015DF3832709050BF' }
 }
 
-# The libFuzzer limits: an input is a hang after 30 seconds (a 64 KiB input is pruned in milliseconds, so only a real
+# The libFuzzer limits: an input is a hang after 30 seconds (a 64 KiB input is handled in milliseconds, so only a real
 # hang reaches it) and the .NET heap is capped so a runaway allocation is an exception (a crash artifact) instead of a
 # stalled machine
 $HangTimeoutSeconds = 30
@@ -50,13 +50,13 @@ $MaxLenDefault = 65536
 $MaxLenByTarget = @{}
 
 # The libraries under test: each must be among the instrumented assemblies, or the fuzzer runs without feedback
-$ProductAssemblies = @('ApiMark.Core.dll', 'ApiMark.Cpp.dll')
+$ProductAssemblies = @('ApiMark.Core.dll', 'ApiMark.Cpp.dll', 'ApiMark.Vhdl.dll', 'Antlr4.Runtime.Standard.dll')
 
 function Show-Usage {
     @'
 run-fuzz.ps1 - build, instrument, and run the ApiMark fuzz harness (SharpFuzz + libFuzzer).
 
-  -Target <name|All>    The fuzz target (default All). Names: clang-json (-Mode List prints them).
+  -Target <name|All>    The fuzz target (default All). Names: clang-ast, clang-json, vhdl (-Mode List prints them).
   -Mode <mode>          Fuzz (default): fuzz with libFuzzer, then report crash artifacts.
                         Replay: run the committed seeds and any saved crashes once, with no fuzzer (any OS).
                         Build: only build and instrument the harness.   List: print the target names.
@@ -135,7 +135,7 @@ function Build-Harness {
         $failed = $results | Where-Object { $_.Exit -ne 0 } | ForEach-Object { $_.Name }
         Write-Host "Instrumented $(@($results).Count - @($failed).Count) assemblies; not instrumentable (no code to cover): $($failed -join ', ')"
         $failedProduct = $ProductAssemblies | Where-Object { $_ -in $failed }
-        if ($failedProduct) { throw "The ApiMark assemblies could not be instrumented: $($failedProduct -join ', ')" }
+        if ($failedProduct) { throw "The libraries under test could not be instrumented: $($failedProduct -join ', ')" }
     }
     finally {
         Pop-Location

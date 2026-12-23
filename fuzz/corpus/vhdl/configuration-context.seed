@@ -1,0 +1,14 @@
+context my_ctx is
+    library ieee;
+    use ieee.std_logic_1164.all;
+end context my_ctx;
+
+context work.my_ctx;
+library work;
+use work.all;
+
+configuration cfg of top is
+    for rtl
+        for u1 : comp use entity work.comp(rtl) generic map (G => 3); end for;
+    end for;
+end configuration cfg;

@@ -45,6 +45,11 @@ read while recovering concept, template-parameter, and default-argument source t
 macro use, keyed by the path clang reports; `null` records an unreadable file. Lives for one
 `Parse` call.
 
+**_readSourceFile** (private field): `Func<string, byte[]?>` that reads the bytes of one header
+for `_sourceCache`, returning `null` for a file that cannot be read: `ReadSourceFile` (the file
+system, with its read errors mapped to `null`) for `Parse`, or the in-memory sources of
+`ParseAstForTests`. It is the only way header text enters the walk.
+
 **NodeOrigin** (private record struct): the attribution of one declaration — `File`
 (as clang reports it), `Line`, `Offset` (byte offset; of the outermost macro name
 when the declaration comes from a macro), and `FromMacro`.
@@ -118,6 +123,24 @@ temporary file by `ExtractDeclarations`; disposed by `ReleaseDeclarationDocument
   - *Postconditions*: returned `Namespaces` contains only declarations from the
     supplied header files; `Errors` contains only stderr `error` or `fatal error`
     lines; no temporary file or folder remains.
+- **ReadAndWalk** (static) — the part of `Parse` after clang has run: reads the pruned
+  document (`ReadAstDocument`), loads the use-site doc comments through the step it is
+  given, walks the translation unit, wraps a `JsonException` as `Failed to parse clang
+  JSON AST output: ...`, releases the documents read back by `ExtractDeclarations`, and
+  returns the merged namespaces. `Parse` and `ParseAstForTests` both call it, so they
+  convert clang's output along the same path.
+- **ParseAstForTests** (internal, test-only, `ClangAstParser.Streaming.cs`) — converts
+  the given JSON into a `CppCompilationResult` as `Parse` does once clang has run,
+  without running clang and without reading any header file: the parser is constructed
+  with a source reader over the in-memory header bytes it is given (keyed by the path
+  exactly as the JSON spells it), which replaces the file-system read of
+  `ReadSourceBytes`, and the use-site step is `CollectUseSiteComments` only, so the
+  comments above macro uses are sliced from those bytes but the comment-only clang run
+  is not started. It spools the JSON to a temporary file in a scratch folder of its own
+  and resolves the paths that the JSON names against the real file system to decide
+  ownership, as `PruneAstForTests` does. Its errors are those of `ReadAndWalk`, and a
+  temporary file that cannot be written is wrapped the same way. The fuzz harness and the
+  unit tests drive it with arbitrary JSON and header bytes.
 - **FindClangExecutable** — resolves clang from explicit path, environment,
   PATH, `xcrun clang`, or Windows LLVM discovery.
 - **RunProcess** — creates the temporary file first, in the scratch folder it is given (an
@@ -327,9 +350,13 @@ to a member function a macro declares together with a hidden helper (for example
 `TEST_METHOD`).
 
 - **LoadUseSiteDocs** — reads, for each recorded use site, the comment directly
-  above it through `ReadSourceBytes` and `ReadUseSiteComment`. When at least one is
+  above it (`CollectUseSiteComments`). When at least one is
   found, all of them are parsed by one call to `ParseUseSiteComments`; otherwise no
   extra clang run happens.
+- **CollectUseSiteComments** — the first step of `LoadUseSiteDocs`: for each recorded
+  use site, reads the header bytes through `ReadSourceBytes` and the comment above the
+  use through `ReadUseSiteComment`, and returns the use sites that have one with their
+  raw comments. `ParseAstForTests` runs only this step.
 - **ReadUseSiteComment** (static, pure) — returns the raw comment text or `null`.
   Only whitespace may precede the macro name on its line. The line directly above
   must end a `/**` or `/*!` block comment whose opener starts its own line, or be a
@@ -1236,6 +1263,54 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   or `expansionLoc`, a `range`, or any other object the replay probes as a location — is
   ignored as if it were not printed (a nested object or array is skipped whole), so a
   change to the shape of clang's output cannot fail pruning; parsing continues.
+- A class template member whose location `offset` is not a number is ignored when the
+  members of the template definition are matched with the members of its instantiations
+  (`TryGetDeclarationOffset`), as if it had no offset: that member is not matched, so a
+  using-declaration that names it gets no doc comment from the template definition;
+  parsing continues.
+- A source-location endpoint of a JSON shape clang does not print, read where header text
+  is sliced (`TryGetEndpoint`) — an endpoint or expansion location that is not an object,
+  or an `offset` or `tokLen` that is not a number that fits an `int`, or whose sum does
+  not fit an `int` — gives no position,
+  so the text falls back to what the JSON holds; a `file` that is not a string is ignored,
+  as if it were not printed; parsing continues.
+- A node property that clang prints as a string or a boolean but that has another JSON
+  type — a `kind`, `name`, `storageClass`, or `type.qualType` that is not a string, a
+  `type` that is not an object, or a boolean flag that is not a boolean — is ignored by
+  the shared JSON helpers (`GetStringProperty`, `GetKind`, `GetName`, `GetStorageClass`,
+  `GetQualType`, `GetBoolProperty`), as if it were not printed, and so is any property of
+  a node that is not an object; parsing continues. Every boolean flag the walk reads
+  (such as `isImplicit`, `isDeprecated`, `completeDefinition`, `variadic`, and
+  `explicitlyDeleted`) goes through `GetBoolProperty`, so a flag that is not a boolean is
+  read as not set. Other string properties read outside these helpers (such as `tagUsed`
+  or `access`) are not covered; see the open item below.
+- A tree of a shape clang does not print is skipped where it holds no declaration the
+  walk can read: a root that is not an object, an `inner` of the root, a namespace, or a
+  class that is not an array, and an element of an `inner` array that is not an object
+  (`WalkTranslationUnit`, `WalkNodes`, `BuildClass`, `UpdateCurrentFile`), and the
+  `inner` of a declaration whose doc comment is read that is not an array gives no doc
+  comment (`ReadOwnDoc`); parsing continues.
+- A class template specialization whose name offset is past the end of the header bytes
+  is treated like one in a header that cannot be read (`IsQualifiedDeclaratorName`): its
+  name is not known to be qualified, so it is documented; parsing continues.
+- A literal or default-argument expression of a JSON shape clang does not print — a literal
+  `value`, an `opcode`, or a referenced declaration of another type, or an `inner` that is
+  not an array — gives no value (`ExtractConstexprFieldValue`, `ExtractDefaultValue` and
+  their helpers, `ParseParameter`, `ReadDefaultArgumentText`, through `GetStringProperty`
+  and `TryGetFirstInner`), so the value is left out or shown as `/* ... */`; parsing
+  continues.
+- Open item, not handled: the walk's other nested reads (about 60) do not check their JSON
+  type. They include an `inner` read as an array or as an object (such as in
+  `CollectTemplateParams`, `ParseFreeFunction`, and `BuildEnum`), a nested object such as a
+  `range` (`ReadDeclarationHead`), and string properties read outside the shared helpers
+  (such as `tagUsed` and `access`). Changing a single value of an owned declaration to an
+  unexpected JSON kind can reach these reads — for example, a class template or a function
+  whose `inner` is an object, an enum whose `inner` is a number, or a function whose
+  `range` is a number. The conversion then fails with an undocumented
+  `InvalidOperationException` from System.Text.Json instead of skipping the value. The
+  scheduled `clang-ast` fuzz campaign (`fuzz.yaml`) is expected to report findings in this
+  class until a follow-up adds a type-checked accessor layer for every nested read of the
+  walk; filing a follow-up issue for it is recommended.
 
 ### External Interfaces
 

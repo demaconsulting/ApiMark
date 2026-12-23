@@ -6,15 +6,17 @@ that the fuzzing driver starts.
 
 ### Purpose
 
-ApiMark parses input it does not control, such as the JSON abstract syntax tree that clang prints for the headers of a
-user. SharpFuzz lets a coverage-guided fuzzer (see *LibFuzzer*) see which branches of that code an input reaches, so
-that the fuzzer can steer toward inputs that crash, hang, or exhaust the memory of a parser.
+ApiMark parses input it does not control: the JSON abstract syntax tree that clang prints for the headers of a user,
+with the header text that ApiMark slices at the offsets in it, and the VHDL source that a user writes. SharpFuzz lets a
+coverage-guided fuzzer (see *LibFuzzer*) see which branches of that code an input reaches, so that the fuzzer can steer
+toward inputs that crash, hang, or exhaust the memory of a parser.
 
 ### Features Used
 
 - **Assembly instrumentation** (`dotnet sharpfuzz <assembly>`): rewrites an assembly in place so that it reports the
-  branches it executes. It is applied to the ApiMark.Core and ApiMark.Cpp assemblies and to the FileScope assembly they
-  use.
+  branches it executes. It is applied to the ApiMark.Core, ApiMark.Cpp, and ApiMark.Vhdl assemblies and to the FileScope
+  and ANTLR runtime (Antlr4.Runtime.Standard) assemblies they use, so that the fuzzer also sees the branches of the
+  generated VHDL lexer and parser that run inside the ANTLR runtime.
 - **LibFuzzer entry point** (`SharpFuzz.Fuzzer.LibFuzzer.Run`): called once by the fuzz harness; it reads each
   generated input from the driver and passes it to the fuzz target as a span of bytes. An exception that escapes the
   target ends the process, which is how the driver recognizes a crash.
@@ -23,11 +25,13 @@ that the fuzzer can steer toward inputs that crash, hang, or exhaust the memory 
 
 The fuzz harness (`fuzz/ApiMark.Fuzz`) is an executable outside the solution and outside the project roots of
 `build.ps1`, so the build and the test runs never see it. It references the `SharpFuzz` package, pinned to an exact
-version, and the ApiMark.Cpp project, whose internal pruning entry point it reaches through `InternalsVisibleTo`. The
-package reference is the only place where SharpFuzz appears in code: the fuzz targets (`fuzz/ApiMark.Fuzz/Targets`)
-are plain functions of a span of bytes, so they are also compiled into the `test/ApiMark.Fuzz.Tests` project and
-replayed there without SharpFuzz. The harness selects the target to fuzz from the `APIMARK_FUZZ_TARGET` environment
-variable, which the driver passes on to the process it starts.
+version, and the ApiMark.Cpp and ApiMark.Vhdl projects, whose internal entry points it reaches through
+`InternalsVisibleTo`: `ClangAstParser.PruneAstForTests` (pruning), `ClangAstParser.ParseAstForTests` (the conversion
+into the C++ model, with the header bytes from the input instead of the file system), and `VhdlAstParser.Parse` (the
+VHDL parser, given the source text). The package reference is the only place where SharpFuzz appears in code: the fuzz
+targets (`fuzz/ApiMark.Fuzz/Targets`) are plain functions of a span of bytes, so they are also compiled into the
+`test/ApiMark.Fuzz.Tests` project and replayed there without SharpFuzz. The harness selects the target to fuzz from the
+`APIMARK_FUZZ_TARGET` environment variable, which the driver passes on to the process it starts.
 
 The `sharpfuzz` tool is pinned to the same version in `.config/dotnet-tools.json`. `fuzz/run-fuzz.ps1` publishes the
 harness, copies the published folder, and instruments the copy:
@@ -35,7 +39,8 @@ harness, copies the published folder, and instruments the copy:
 1. Every library is instrumented except the harness assembly itself, `SharpFuzz*.dll`, `dnlib.dll`, and the
    `System.*` assemblies. **The assembly that holds the `LibFuzzer.Run` call must never be instrumented**: doing so
    crashes the process at start-up. The code under test is therefore in separate assemblies, and the targets in the
-   harness only call it. The script stops when the ApiMark assemblies are not instrumented.
+   harness only call it. The script stops when ApiMark.Core, ApiMark.Cpp, ApiMark.Vhdl, or the ANTLR runtime is not
+   instrumented.
 2. The un-instrumented copy is kept for the replay mode, which needs no fuzzer.
 
 The libFuzzer driver runs the instrumented harness as a child process, so its memory is not the memory that the

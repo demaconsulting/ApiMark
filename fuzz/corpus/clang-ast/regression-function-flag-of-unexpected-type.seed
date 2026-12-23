@@ -1,0 +1,1 @@
+{"id":"0x1","kind":"TranslationUnitDecl","inner":[{"id":"0x10","kind":"FunctionDecl","loc":{"offset":5,"file":"/apimark-fuzz/include/api.h","line":1,"col":6,"tokLen":3},"name":"run","type":{"qualType":"void (int, ...)"},"variadic":1}]}

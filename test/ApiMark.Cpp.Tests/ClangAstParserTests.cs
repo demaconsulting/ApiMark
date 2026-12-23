@@ -7477,6 +7477,480 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that the in-memory conversion entry point reads header text only from the sources it is given:
+    ///     a default argument is shown as written in the in-memory header, whose path does not exist on disk, and
+    ///     without that source it falls back to what the JSON holds.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_ParseAstForTests_HeaderSourceInMemory_RecoversDefaultArgumentAsWritten()
+    {
+        // Arrange: a selected header that does not exist on disk, its text in memory, and synthetic output of a
+        // function whose default argument is the binary expression "1 + 2" at offsets 15 to 19 of that text
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkSeamTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var source = System.Text.Encoding.UTF8.GetBytes("void f(int x = 1 + 2);\n");
+        var json = BuildDefaultArgumentAst(JsonSerializer.Serialize(header));
+        var options = new CppGeneratorOptions { LibraryName = "Seam", PublicIncludeRoots = [root] };
+
+        // Act: convert with the header in memory, and with no source for it
+        var withSource = ClangAstParser.ParseAstForTests(
+            json,
+            [header],
+            options,
+            new Dictionary<string, byte[]>(StringComparer.Ordinal) { [header] = source });
+        var withoutSource = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the default argument is sliced from the in-memory header; without it, it is not, and no file was
+        // read or created, and no clang error is reported
+        var parameter = Assert.Single(Assert.Single(withSource.Namespaces.SelectMany(ns => ns.FreeFunctions)).Parameters);
+        Assert.Equal("1 + 2", parameter.DefaultValue);
+        var fallback = Assert.Single(Assert.Single(withoutSource.Namespaces.SelectMany(ns => ns.FreeFunctions)).Parameters);
+        Assert.NotEqual("1 + 2", fallback.DefaultValue);
+        Assert.NotNull(fallback.DefaultValue);
+        Assert.Empty(withSource.Errors);
+        Assert.False(Directory.Exists(root));
+    }
+
+    /// <summary>
+    ///     Builds synthetic clang output for the header text <c>void f(int x = 1 + 2);</c>, as clang prints it: the
+    ///     function's name at offset 5 and the default argument from offset 15 to 19.
+    /// </summary>
+    /// <param name="file">The header path, as a JSON string literal.</param>
+    /// <param name="expressionRange">
+    ///     The JSON text of the <c>range</c> of the default argument expression; <see langword="null"/> for the range
+    ///     clang prints, from offset 15 to 19.
+    /// </param>
+    /// <returns>The JSON text of the translation unit.</returns>
+    private static string BuildDefaultArgumentAst(string file, string? expressionRange = null) =>
+        "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+        $"{{\"id\":\"0x10\",\"kind\":\"FunctionDecl\",\"loc\":{{\"offset\":5,\"file\":{file},\"line\":1,\"col\":6,\"tokLen\":1}}," +
+        "\"range\":{\"begin\":{\"offset\":0,\"col\":1,\"tokLen\":4},\"end\":{\"offset\":20,\"col\":21,\"tokLen\":1}}," +
+        "\"name\":\"f\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[" +
+        "{\"id\":\"0x11\",\"kind\":\"ParmVarDecl\",\"loc\":{\"offset\":11,\"col\":12,\"tokLen\":1}," +
+        "\"range\":{\"begin\":{\"offset\":7,\"col\":8,\"tokLen\":3},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}," +
+        "\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[" +
+        "{\"id\":\"0x12\",\"kind\":\"BinaryOperator\",\"range\":" +
+        (expressionRange ?? "{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}") +
+        // textlint:disable-next-line
+        ",\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"opcode\":\"+\"," +
+        "\"inner\":[{\"id\":\"0x13\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1}," +
+        // textlint:disable-next-line
+        "\"end\":{\"offset\":15,\"col\":16,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"1\"}," +
+        "{\"id\":\"0x14\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":19,\"col\":20,\"tokLen\":1}," +
+        // textlint:disable-next-line
+        "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"2\"}]}]}]}]}";
+
+    /// <summary>
+    ///     Validates that a source-location endpoint of a JSON shape clang does not print is tolerated when a default
+    ///     argument is sliced from the header: an offset or token length that is a number but not an <see cref="int"/>
+    ///     (a fraction, an exponent, or a value beyond <see cref="int.MaxValue"/>), an endpoint or expansion location
+    ///     that is not an object, and a <c>file</c> that is not a string. The conversion succeeds; the default argument
+    ///     falls back to what the JSON holds, except that a <c>file</c> that is not a string is ignored, as if it were
+    ///     not printed, so the default is still sliced.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-endpoint-offset-of-unexpected-type.seed</c>): the offset and token length
+    ///     were read with <see cref="JsonElement.GetInt32"/>, which throws <see cref="FormatException"/> for a number
+    ///     that is not an <see cref="int"/>, and the endpoint and its <c>file</c> were read without a type check.
+    /// </remarks>
+    /// <param name="expressionRange">The JSON text of the range of the default argument expression.</param>
+    /// <param name="expected">The default argument expected in the result.</param>
+    [Theory]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":1e99,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":7.5,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":2147483648,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1e10}}", "/* ... */")]
+    [InlineData("{\"begin\":\"x\",\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"expansionLoc\":5,\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":15,\"file\":5,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "1 + 2")]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"spellingLoc\":{},\"expansionLoc\":{\"offset\":2147483000,\"col\":20,\"tokLen\":2147483000}}}", "/* ... */")]
+    public void ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored(string expressionRange, string expected)
+    {
+        // Arrange: the selected header in memory, and the default argument's range with the unexpected value
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkEndpointTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = BuildDefaultArgumentAst(JsonSerializer.Serialize(header), expressionRange);
+        var options = new CppGeneratorOptions { LibraryName = "EndpointType", PublicIncludeRoots = [root] };
+        var sources = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            [header] = System.Text.Encoding.UTF8.GetBytes("void f(int x = 1 + 2);\n"),
+        };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, sources);
+
+        // Assert: the function is converted, with the default argument sliced or its fallback
+        var parameter = Assert.Single(Assert.Single(result.Namespaces.SelectMany(ns => ns.FreeFunctions)).Parameters);
+        Assert.Equal(expected, parameter.DefaultValue);
+    }
+
+    /// <summary>
+    ///     Validates that a node property that clang prints as a string or a boolean, but that has another JSON type,
+    ///     is ignored, as if it were not printed: a <c>kind</c>, <c>name</c>, <c>storageClass</c>, or
+    ///     <c>type.qualType</c> that is not a string, a <c>type</c> that is not an object, and an <c>isImplicit</c>
+    ///     that is not a boolean, on a member of an owned class. The conversion succeeds and the class keeps its
+    ///     ordinary field.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-kind-of-unexpected-type.seed</c>): the shared JSON helpers read these
+    ///     values with <see cref="JsonElement.GetString"/> and <see cref="JsonElement.GetBoolean"/>, which throw
+    ///     <see cref="InvalidOperationException"/> for a value of another type.
+    /// </remarks>
+    /// <param name="member">The JSON text of the member with the unexpected value.</param>
+    [Theory]
+    [InlineData("{\"id\":\"0x12\",\"kind\":[\"FieldDecl\"],\"name\":\"odd\"}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":7,\"name\":\"odd\"}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":5,\"type\":{\"qualType\":\"int\"}}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":\"odd\",\"type\":{\"qualType\":5}}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":\"odd\",\"type\":\"int\"}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"VarDecl\",\"name\":\"odd\",\"storageClass\":1,\"type\":{\"qualType\":\"int\"}}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":\"odd\",\"isImplicit\":\"yes\",\"type\":{\"qualType\":\"int\"}}")]
+    public void ClangAstParser_WalkTranslationUnit_NodePropertiesOfUnexpectedType_AreIgnored(string member)
+    {
+        // Arrange: an owned struct with an ordinary field and a member with the unexpected value
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkPropertyTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":7,\"file\":{JsonSerializer.Serialize(header)},\"line\":1,\"col\":8,\"tokLen\":6}}," +
+            "\"name\":\"Widget\",\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[" +
+            "{\"id\":\"0x11\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":20,\"line\":2,\"col\":9,\"tokLen\":5},\"name\":\"value\",\"type\":{\"qualType\":\"int\"}}," +
+            member + "]}]}";
+        var options = new CppGeneratorOptions { LibraryName = "PropertyType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the struct is converted with its ordinary field
+        var widget = Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes));
+        Assert.Contains(widget.Fields, field => field.Name == "value");
+    }
+
+    /// <summary>
+    ///     Validates that a tree of a shape clang does not print is skipped where it holds no declaration the walk can
+    ///     read, instead of failing the conversion: a root that is not an object, an <c>inner</c> that is not an array
+    ///     (of the root or of a class), and elements of an <c>inner</c> array that are not objects. The classes around
+    ///     them are still converted.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-root-of-unexpected-type.seed</c>): the walk read the root, the
+    ///     <c>inner</c> arrays, and their elements with <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/>
+    ///     and <see cref="JsonElement.EnumerateArray"/>, which throw <see cref="InvalidOperationException"/> for a value
+    ///     of another type.
+    /// </remarks>
+    /// <param name="ast">The JSON text of the output; <c>FILE</c> stands for the selected header as a JSON string.</param>
+    /// <param name="expectedClasses">The number of classes expected in the result.</param>
+    [Theory]
+    [InlineData("\"TranslationUnitDecl\"", 0)]
+    [InlineData("5", 0)]
+    [InlineData("true", 0)]
+    [InlineData("[{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":7,\"file\":FILE},\"name\":\"A\",\"completeDefinition\":true}]", 0)]
+    [InlineData("{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":{}}", 0)]
+    [InlineData("{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":5}", 0)]
+    [InlineData(
+        "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[5,\"x\",null,[]," +
+        "{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":7,\"file\":FILE,\"line\":1,\"col\":8,\"tokLen\":6},\"name\":\"Widget\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":{}}," +
+        "{\"id\":\"0x20\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":30,\"line\":2,\"col\":8,\"tokLen\":6},\"name\":\"Gadget\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[7,\"y\"," +
+        "{\"id\":\"0x21\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":45,\"line\":3,\"col\":9,\"tokLen\":5},\"name\":\"value\",\"type\":{\"qualType\":\"int\"}}]}]}",
+        2)]
+    public void ClangAstParser_WalkTranslationUnit_TreeOfUnexpectedShape_IsSkipped(string ast, int expectedClasses)
+    {
+        // Arrange: the selected header in place of FILE
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkTreeShapeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = ast.Replace("FILE", JsonSerializer.Serialize(header), StringComparison.Ordinal);
+        var options = new CppGeneratorOptions { LibraryName = "TreeShape", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: only the classes of the readable parts are converted, the field of the second one included
+        var classes = result.Namespaces.SelectMany(ns => ns.Classes).ToList();
+        Assert.Equal(expectedClasses, classes.Count);
+        Assert.All(classes.Where(c => c.Name == "Gadget"), gadget => Assert.Equal("value", Assert.Single(gadget.Fields).Name));
+    }
+
+    /// <summary>
+    ///     Validates that the <c>inner</c> of an owned namespace that is not an array, which clang never prints, is
+    ///     skipped when the doc comment of the namespace is read, instead of failing the conversion: the namespace holds
+    ///     no declaration the walk can read, and the struct after it is still converted.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by review of the <c>clang-ast</c> fuzz findings
+    ///     (<c>fuzz/corpus/clang-ast/regression-namespace-inner-of-unexpected-type.seed</c>): the doc comment of a
+    ///     declaration was read with <see cref="JsonElement.EnumerateArray"/> on its <c>inner</c>, which throws
+    ///     <see cref="InvalidOperationException"/> for a value of another type.
+    /// </remarks>
+    /// <param name="inner">The JSON text of the <c>inner</c> value of the namespace.</param>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("\"x\"")]
+    [InlineData("{}")]
+    [InlineData("true")]
+    public void ClangAstParser_WalkTranslationUnit_NamespaceInnerOfUnexpectedType_IsSkipped(string inner)
+    {
+        // Arrange: an owned namespace with the unexpected inner, then an owned struct
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkNamespaceInnerTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"NamespaceDecl\",\"loc\":{{\"offset\":10,\"file\":{JsonSerializer.Serialize(header)},\"line\":1,\"col\":11,\"tokLen\":2}}," +
+            $"\"name\":\"ns\",\"inner\":{inner}}}," +
+            "{\"id\":\"0x20\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":30,\"line\":2,\"col\":8,\"tokLen\":6},\"name\":\"Widget\"," +
+            "\"tagUsed\":\"struct\",\"completeDefinition\":true}]}";
+        var options = new CppGeneratorOptions { LibraryName = "NamespaceInner", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the struct after the namespace is converted
+        Assert.Equal("Widget", Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes)).Name);
+    }
+
+    /// <summary>The head of an owned struct <c>Widget</c> for the flag tests; <c>FILE</c> stands for the header.</summary>
+    private const string FlagWidgetHead =
+        "{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":7,\"file\":FILE,\"line\":1,\"col\":8,\"tokLen\":6}," +
+        "\"name\":\"Widget\",\"tagUsed\":\"struct\",\"completeDefinition\":true";
+
+    /// <summary>The head of a member function <c>run</c> of <c>Widget</c> for the flag tests.</summary>
+    private const string FlagMethodHead =
+        "{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"loc\":{\"offset\":24,\"line\":2,\"col\":10,\"tokLen\":3}," +
+        "\"name\":\"run\",\"type\":{\"qualType\":\"void (int, ...)\"}";
+
+    /// <summary>The head of an owned free function <c>run</c> for the flag tests; <c>FILE</c> stands for the header.</summary>
+    private const string FlagFunctionHead =
+        "{\"id\":\"0x10\",\"kind\":\"FunctionDecl\",\"loc\":{\"offset\":5,\"file\":FILE,\"line\":1,\"col\":6,\"tokLen\":3}," +
+        "\"name\":\"run\",\"type\":{\"qualType\":\"void (int, ...)\"}";
+
+    /// <summary>A class template <c>Box</c> whose record has the complete-definition flag that follows it.</summary>
+    private const string FlagTemplateHead =
+        "{\"id\":\"0x12\",\"kind\":\"ClassTemplateDecl\",\"loc\":{\"offset\":29,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"inner\":[{\"id\":\"0x13\",\"kind\":\"TemplateTypeParmDecl\",\"name\":\"T\",\"tagUsed\":\"typename\",\"depth\":0,\"index\":0}," +
+        "{\"id\":\"0x14\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":29,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":";
+
+    /// <summary>
+    ///     Validates that a boolean flag of a declaration that is not a boolean, which clang never prints, is read as
+    ///     not set, as if it were not printed, instead of failing the conversion: the <c>isImplicit</c>,
+    ///     <c>isDeprecated</c>, <c>variadic</c>, and <c>explicitlyDeleted</c> flags of a member function and a free
+    ///     function, the <c>isImplicit</c> and <c>isDeprecated</c> flags of a class and an enum, and the
+    ///     <c>completeDefinition</c> flag of the record of a class template, of a nested record, and of the record of a
+    ///     nested class template; and a member function's <c>storageClass</c> that is not a string. The declaration
+    ///     named by <paramref name="expected"/> is converted, and so is the struct <c>Tail</c> after it.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by review of the <c>clang-ast</c> fuzz findings
+    ///     (<c>fuzz/corpus/clang-ast/regression-*-flag-of-unexpected-type.seed</c>): these flags were read inline with
+    ///     <see cref="JsonElement.GetBoolean"/>, and the storage class with <see cref="JsonElement.GetString"/>, which
+    ///     throw <see cref="InvalidOperationException"/> for a value of another type, instead of through the
+    ///     type-checked shared helpers.
+    /// </remarks>
+    /// <param name="declaration">The JSON text of the owned declaration; <c>FILE</c> stands for the header.</param>
+    /// <param name="expected">
+    ///     The name of the declaration expected in the result: a class, an enum, a free function, or a
+    ///     <c>Class::member</c>.
+    /// </param>
+    [Theory]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"isImplicit\":\"yes\"}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"isDeprecated\":1}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"variadic\":1}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"explicitlyDeleted\":\"yes\"}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"storageClass\":5}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"isImplicit\":\"yes\"}", "Widget")]
+    [InlineData(FlagWidgetHead + ",\"isDeprecated\":1}", "Widget")]
+    [InlineData(
+        FlagWidgetHead + ",\"inner\":[{\"id\":\"0x11\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":28,\"line\":2,\"col\":12,\"tokLen\":5}," +
+        "\"name\":\"Inner\",\"tagUsed\":\"struct\",\"completeDefinition\":\"true\"}]}",
+        "Widget")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagTemplateHead + "1}]}]}", "Widget")]
+    [InlineData(
+        "{\"id\":\"0x10\",\"kind\":\"ClassTemplateDecl\",\"loc\":{\"offset\":29,\"file\":FILE,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"inner\":[{\"id\":\"0x13\",\"kind\":\"TemplateTypeParmDecl\",\"name\":\"T\",\"tagUsed\":\"typename\",\"depth\":0,\"index\":0}," +
+        "{\"id\":\"0x14\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":29,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":1}]}",
+        "Tail")]
+    [InlineData(FlagFunctionHead + ",\"isImplicit\":\"yes\"}", "run")]
+    [InlineData(FlagFunctionHead + ",\"isDeprecated\":1}", "run")]
+    [InlineData(FlagFunctionHead + ",\"variadic\":1}", "run")]
+    [InlineData(FlagFunctionHead + ",\"explicitlyDeleted\":\"yes\"}", "run")]
+    [InlineData(
+        "{\"id\":\"0x10\",\"kind\":\"EnumDecl\",\"loc\":{\"offset\":5,\"file\":FILE,\"line\":1,\"col\":6,\"tokLen\":5}," +
+        "\"name\":\"Color\",\"isDeprecated\":\"yes\"}",
+        "Color")]
+    public void ClangAstParser_WalkTranslationUnit_BooleanFlagsOfUnexpectedType_AreIgnored(string declaration, string expected)
+    {
+        // Arrange: the owned declaration with the unexpected value, then an owned struct
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkFlagTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            declaration.Replace("FILE", JsonSerializer.Serialize(header), StringComparison.Ordinal) +
+            ",{\"id\":\"0x90\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":90,\"line\":9,\"col\":8,\"tokLen\":4},\"name\":\"Tail\"," +
+            "\"tagUsed\":\"struct\",\"completeDefinition\":true}]}";
+        var options = new CppGeneratorOptions { LibraryName = "FlagType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the declaration and the struct after it are converted
+        var names = result.Namespaces.SelectMany(ns =>
+                ns.Classes.SelectMany(cls => cls.Members.Select(member => $"{cls.Name}::{member.Name}").Prepend(cls.Name))
+                    .Concat(ns.FreeFunctions.Select(function => function.Name))
+                    .Concat(ns.Enums.Select(cppEnum => cppEnum.Name)))
+            .ToList();
+        Assert.Contains(expected, names);
+        Assert.Contains("Tail", names);
+    }
+
+    /// <summary>
+    ///     Validates that a class template specialization whose name offset is past the end of the header bytes is
+    ///     converted as for a header that cannot be read, instead of failing: the name is not known to be qualified, so
+    ///     the specialization is documented, and so is one whose offset is within the header.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-name-offset-past-end-of-header.seed</c>): the check for a qualified
+    ///     declarator name read the header byte before the name offset without a bounds check and threw
+    ///     <see cref="IndexOutOfRangeException"/>.
+    /// </remarks>
+    /// <param name="offset">The name offset of the specialization in the 15-byte header <c>struct Box {};</c>.</param>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(16)]
+    [InlineData(15)]
+    [InlineData(7)]
+    public void ClangAstParser_WalkTranslationUnit_SpecializationNameOffsetPastEndOfHeader_IsTolerated(int offset)
+    {
+        // Arrange: the selected header in memory, and an explicit specialization named at the offset
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkNameOffsetTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"ClassTemplateSpecializationDecl\",\"loc\":{{\"offset\":{offset},\"file\":{JsonSerializer.Serialize(header)}," +
+            "\"line\":1,\"col\":8,\"tokLen\":3},\"name\":\"Box\",\"tagUsed\":\"struct\",\"completeDefinition\":true}]}";
+        var options = new CppGeneratorOptions { LibraryName = "NameOffset", PublicIncludeRoots = [root] };
+        var sources = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            [header] = System.Text.Encoding.UTF8.GetBytes("struct Box {};\n"),
+        };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, sources);
+
+        // Assert: the specialization is converted
+        Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes));
+    }
+
+    /// <summary>
+    ///     Validates that a literal or default-argument expression of a JSON shape clang does not print is tolerated:
+    ///     a literal <c>value</c>, an <c>opcode</c>, or a referenced declaration of another type, and an <c>inner</c>
+    ///     that is not an array, in the initializer of a static constant and in the default argument of a member
+    ///     function. The conversion succeeds and the class keeps the member.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the third <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-literal-value-of-unexpected-type.seed</c>): the literal and default
+    ///     value extraction read these values with <see cref="JsonElement.GetString"/>,
+    ///     <see cref="JsonElement.GetArrayLength"/>, and <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/>,
+    ///     which throw <see cref="InvalidOperationException"/> for a value of another type.
+    /// </remarks>
+    /// <param name="member">The JSON text of the member with the unexpected value.</param>
+    /// <param name="name">The name of the member.</param>
+    [Theory]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"VarDecl\",\"name\":\"Max\",\"type\":{\"qualType\":\"const int\"},\"storageClass\":\"static\",\"constexpr\":true,\"init\":\"c\",\"inner\":[{\"id\":\"0x12\",\"kind\":\"IntegerLiteral\",\"type\":{\"qualType\":\"int\"},\"value\":true}]}", "Max")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"VarDecl\",\"name\":\"Max\",\"type\":{\"qualType\":\"const int\"},\"storageClass\":\"static\",\"constexpr\":true,\"init\":\"c\",\"inner\":[{\"id\":\"0x12\",\"kind\":\"ImplicitCastExpr\",\"inner\":5}]}", "Max")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"VarDecl\",\"name\":\"Max\",\"type\":{\"qualType\":\"const int\"},\"storageClass\":\"static\",\"constexpr\":true,\"init\":\"c\",\"inner\":[{\"id\":\"0x12\",\"kind\":\"UnaryOperator\",\"opcode\":5,\"inner\":[{\"id\":\"0x13\",\"kind\":\"IntegerLiteral\",\"value\":\"1\"}]}]}", "Max")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":{}}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[5]}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[{\"id\":\"0x13\",\"kind\":\"DeclRefExpr\",\"referencedDecl\":5}]}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[{\"id\":\"0x13\",\"kind\":\"CXXBoolLiteralExpr\",\"value\":[]}]}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[{\"id\":\"0x13\",\"kind\":\"UnaryOperator\",\"opcode\":{},\"inner\":[{\"id\":\"0x14\",\"kind\":\"StringLiteral\",\"value\":7}]}]}]}", "run")]
+    public void ClangAstParser_WalkTranslationUnit_LiteralValuesOfUnexpectedType_AreIgnored(string member, string name)
+    {
+        // Arrange: an owned struct with the member
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkLiteralTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":7,\"file\":{JsonSerializer.Serialize(header)},\"line\":1,\"col\":8,\"tokLen\":6}}," +
+            $"\"name\":\"Widget\",\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[{member}]}}]}}";
+        var options = new CppGeneratorOptions { LibraryName = "LiteralType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the struct is converted with the member
+        var widget = Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes));
+        Assert.Contains(name, widget.Fields.Select(field => field.Name).Concat(widget.Members.Select(method => method.Name)));
+    }
+
+    /// <summary>
+    ///     Validates that a member of a class template whose location <c>offset</c> is not a number, which clang
+    ///     never prints, is ignored when the members of the template definition are matched with the members of its
+    ///     instantiations: the conversion succeeds and the class whose using-declaration started the match is
+    ///     returned with the member it names.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found while planning the <c>clang-ast</c> fuzz target
+    ///     (<c>fuzz/corpus/clang-ast/regression-template-member-offset-of-unexpected-type.seed</c>): the offset was
+    ///     read with <see cref="JsonElement.TryGetInt64(out long)"/>, which throws
+    ///     <see cref="InvalidOperationException"/> for a value that is not a number.
+    /// </remarks>
+    /// <param name="offset">The JSON text of the unexpected offset value.</param>
+    [Theory]
+    [InlineData("\"7\"")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("true")]
+    [InlineData("null")]
+    public void ClangAstParser_WalkTranslationUnit_TemplateMemberOffsetOfUnexpectedType_IsIgnored(string offset)
+    {
+        // Arrange: an owned class template whose definition and implicit instantiation have a member with the
+        // unexpected offset, and an owned class whose using-declaration names the instantiated member by id only,
+        // so that the declaration index (and with it the template member match) is built
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkOffsetTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = BuildTemplateMemberAst(JsonSerializer.Serialize(header), offset);
+        var options = new CppGeneratorOptions { LibraryName = "OffsetType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the conversion succeeds and the derived class has the member its using-declaration names
+        var derived = Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes), c => c.Name == "Derived");
+        Assert.Contains(derived.Members, member => member.Name == "run");
+    }
+
+    /// <summary>
+    ///     Builds synthetic clang output of a class template <c>Base</c> with a member function <c>run</c>, its
+    ///     implicit instantiation, and a class <c>Derived</c> whose <c>using Base&lt;Derived&gt;::run;</c> names the
+    ///     instantiated member by id only, as older clang versions print it.
+    /// </summary>
+    /// <param name="file">The header path, as a JSON string literal.</param>
+    /// <param name="offset">The JSON text of the location offset of both members named <c>run</c>.</param>
+    /// <returns>The JSON text of the translation unit.</returns>
+    private static string BuildTemplateMemberAst(string file, string offset)
+    {
+        const string Range = "\"range\":{\"begin\":{\"offset\":1,\"col\":1,\"tokLen\":1},\"end\":{\"offset\":2,\"col\":2,\"tokLen\":1}}";
+        string Member(string id) =>
+            $"{{\"id\":\"{id}\",\"kind\":\"CXXMethodDecl\",\"loc\":{{\"offset\":{offset},\"col\":8,\"tokLen\":3}},{Range}," +
+            "\"name\":\"run\",\"type\":{\"qualType\":\"void ()\"}}";
+        return "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+            $"{{\"id\":\"0x20\",\"kind\":\"ClassTemplateDecl\",\"loc\":{{\"offset\":30,\"file\":{file},\"line\":1,\"col\":31,\"tokLen\":4}},{Range}," +
+            "\"name\":\"Base\",\"inner\":[" +
+            $"{{\"id\":\"0x21\",\"kind\":\"TemplateTypeParmDecl\",\"loc\":{{\"offset\":19,\"col\":20,\"tokLen\":1}},{Range},\"name\":\"T\",\"tagUsed\":\"typename\",\"depth\":0,\"index\":0}}," +
+            $"{{\"id\":\"0x22\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":30,\"col\":31,\"tokLen\":4}},{Range},\"name\":\"Base\",\"tagUsed\":\"struct\"," +
+            $"\"completeDefinition\":true,\"inner\":[{Member("0x23")}]}}," +
+            $"{{\"id\":\"0x24\",\"kind\":\"ClassTemplateSpecializationDecl\",\"loc\":{{\"offset\":30,\"col\":31,\"tokLen\":4}},{Range},\"name\":\"Base\"," +
+            $"\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[{Member("0x25")}]}}]}}," +
+            $"{{\"id\":\"0x30\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":60,\"line\":2,\"col\":8,\"tokLen\":7}},{Range},\"name\":\"Derived\"," +
+            "\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[" +
+            $"{{\"id\":\"0x31\",\"kind\":\"UsingDecl\",\"loc\":{{\"offset\":90,\"col\":20,\"tokLen\":3}},{Range},\"name\":\"Base<Derived>::run\"}}," +
+            $"{{\"id\":\"0x32\",\"kind\":\"UsingShadowDecl\",\"loc\":{{\"offset\":90,\"col\":20,\"tokLen\":3}},{Range},\"isImplicit\":true," +
+            "\"target\":{\"id\":\"0x25\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\"}}]}]}";
+    }
+
+    /// <summary>
     ///     Validates that a class of the supplied header whose <c>loc</c> comes before its <c>id</c> and
     ///     <c>kind</c> is returned with its members and source line, while a class of a header that is
     ///     not supplied, printed the same way, is not.

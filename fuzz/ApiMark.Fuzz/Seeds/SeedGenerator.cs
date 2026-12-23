@@ -28,7 +28,7 @@ internal static class SeedGenerator
     /// <exception cref="InvalidOperationException">Thrown when clang cannot be run, fails, or the fixtures are not found.</exception>
     internal static int Generate(string folder, SeedSettings settings)
     {
-        var seeds = ClangJsonSeeds.All(settings).ToList();
+        var seeds = ClangJsonSeeds.All(settings).Concat(ClangAstSeeds.All(settings)).Concat(VhdlSeeds.All(settings)).ToList();
 
         // Replace the generated seeds of every target, so a renamed or removed seed does not linger. Seeds that
         // were added by hand are kept: regressions (regression-*.seed) and the inputs that the fuzz campaign found
@@ -55,6 +55,25 @@ internal static class SeedGenerator
     /// <returns>The seed.</returns>
     internal static Seed FromText(string target, string name, string text) =>
         new(target, name, new UTF8Encoding(false).GetBytes(text));
+
+    /// <summary>
+    ///     Finds the repository folder above the current folder, where the fixtures of the tests are.
+    /// </summary>
+    /// <returns>The first folder above the current folder, or the current folder itself, that holds <c>ApiMark.slnx</c>.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when no folder above holds <c>ApiMark.slnx</c>.</exception>
+    internal static string FindRepositoryFolder()
+    {
+        for (var folder = new DirectoryInfo(Directory.GetCurrentDirectory()); folder != null; folder = folder.Parent)
+        {
+            if (File.Exists(Path.Join(folder.FullName, "ApiMark.slnx")))
+            {
+                return folder.FullName;
+            }
+        }
+
+        throw new InvalidOperationException(
+            "No folder above the current folder holds ApiMark.slnx; pass --fixtures and --vhdl-fixtures.");
+    }
 
     /// <summary>
     ///     Tells whether a seed file was added by hand and must survive the regeneration of the generated seeds.
@@ -85,4 +104,8 @@ internal readonly record struct Seed(string Target, string Name, byte[] Data);
 ///     The <c>test/ApiMark.Cpp.Fixtures</c> folder; null to find it above the current folder, next to
 ///     <c>ApiMark.slnx</c>.
 /// </param>
-internal sealed record SeedSettings(string? ClangPath, string? FixturesFolder);
+/// <param name="VhdlFixturesFolder">
+///     The <c>test/ApiMark.Vhdl.Tests/Fixtures</c> folder; null to find it above the current folder, next to
+///     <c>ApiMark.slnx</c>.
+/// </param>
+internal sealed record SeedSettings(string? ClangPath, string? FixturesFolder, string? VhdlFixturesFolder = null);

@@ -1171,6 +1171,75 @@ after them keeps its members. A regression test for a defect of the fuzz target'
 oracle accepted the exception), whose inputs are kept as seeds of the fuzz corpus. Tested by
 `ClangAstParser_ReadAstDocument_LocationValuesOfUnexpectedType_AreIgnored`.
 
+**In-memory conversion entry point**: Verifies that `ParseAstForTests` reads header text only from the in-memory sources
+it is given: on synthetic clang output of `void f(int x = 1 + 2);` in a selected header that does not exist on disk, the
+default argument is shown as written (`1 + 2`) when the header bytes are given, falls back to what the JSON holds when
+they are not, no error is reported, and no file or folder is created at the header's path. Tested by
+`ClangAstParser_ParseAstForTests_HeaderSourceInMemory_RecoversDefaultArgumentAsWritten`.
+
+**Template member offset of an unexpected JSON type**: Verifies, on synthetic clang output converted without running
+clang (`ParseAstForTests`), that a member of a class template whose location `offset` is not a number (a string, an
+object, an array, `true`, or `null`) is ignored when the members of the template definition are matched with the members
+of its instantiation, instead of failing the conversion: the match is built when a using-declaration of an owned class
+names the instantiated member by id only, and the class is still returned with that member. A regression test for a
+defect found while planning the `clang-ast` fuzz target, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_TemplateMemberOffsetOfUnexpectedType_IsIgnored`.
+
+**Range endpoint values of an unexpected JSON type**: Verifies, on synthetic clang output converted without running
+clang, that a default argument whose range has an `offset` or `tokLen` that is a number but not an `int` (`1e99`,
+`7.5`, `2147483648`, `1e10`), an endpoint that is a string, or an `expansionLoc` that is a number is converted with the
+fallback default (`/* ... */`) instead of failing, as is an end expansion location whose offset and token length add up
+to more than `int.MaxValue` (whose end would otherwise wrap to a negative offset), and that a `file` that is a number
+is ignored, so the default is still
+sliced from the header (`1 + 2`). A regression test for a defect found by the first `clang-ast` fuzz campaign, whose
+input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored`.
+
+**Node properties of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang,
+that a member of an owned struct whose `kind` is an array or a number, whose `name`, `storageClass`, or `type.qualType`
+is a number, whose `type` is a string, or whose `isImplicit` is a string is ignored as if the value were not printed,
+and that the struct is still returned with its ordinary field. A regression test for a defect found by the first
+`clang-ast` fuzz campaign, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_NodePropertiesOfUnexpectedType_AreIgnored`.
+
+**Tree of an unexpected shape**: Verifies, on synthetic clang output converted without running clang, that a root that
+is a string, a number, `true`, or an array, and a root `inner` that is an object or a number, give no class instead of
+failing, and that in a root `inner` that also holds a number, a string, `null`, and an array, a struct whose `inner` is
+an object and a struct whose `inner` also holds a number and a string are both converted, the second with its field. A
+regression test for a defect found by the first `clang-ast` fuzz campaign, whose inputs are kept as seeds of the fuzz
+corpus. Tested by `ClangAstParser_WalkTranslationUnit_TreeOfUnexpectedShape_IsSkipped`.
+
+**Namespace `inner` of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang,
+that an owned namespace whose `inner` is a number, a string, an object, or `true` gives no doc comment and no
+declaration instead of failing, and that the struct after it is still converted. A regression test for a defect found by
+review of the `clang-ast` fuzz findings, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_NamespaceInnerOfUnexpectedType_IsSkipped`.
+
+**Boolean flags of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang, that
+a flag that is not a boolean is read as not set instead of failing the conversion: an `isImplicit`, `isDeprecated`,
+`variadic`, or `explicitlyDeleted` that is a string or a number on a member function and on a free function (each still
+converted), an `isImplicit` or `isDeprecated` on a struct and an `isDeprecated` on an enum (each still converted), and a
+`completeDefinition` that is a string or a number on a nested record, on the record of a nested class template, and on
+the record of a class template; and that a member function whose `storageClass` is a number is converted. The struct
+after each declaration is converted too. A regression test for a defect found by review of the `clang-ast` fuzz
+findings, whose inputs are kept as seeds of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_BooleanFlagsOfUnexpectedType_AreIgnored`.
+
+**Specialization name offset past the end of the header**: Verifies, on synthetic clang output converted without
+running clang with the 15-byte header `struct Box {};` in memory, that an explicit specialization whose name offset is
+100, 16, 15, or 7 is converted instead of failing (an offset past the end is treated like a header that cannot be read).
+A regression test for a defect found by the first `clang-ast` fuzz campaign, whose input is kept as a seed of the fuzz
+corpus. Tested by `ClangAstParser_WalkTranslationUnit_SpecializationNameOffsetPastEndOfHeader_IsTolerated`.
+
+**Literal values of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang,
+that a static constant whose initializer is an integer literal with a boolean `value`, a wrapper expression whose
+`inner` is a number, or a unary operator whose `opcode` is a number, and a member function whose parameter's default
+argument `inner` is an object or holds a number, or is a declaration reference to a number, a boolean literal whose
+`value` is an array, or a unary operator whose `opcode` is an object over a string literal whose `value` is a number,
+are converted instead of failing, with the member kept. A regression test for a defect found by the third `clang-ast`
+fuzz campaign, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_LiteralValuesOfUnexpectedType_AreIgnored`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.
