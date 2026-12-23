@@ -4206,7 +4206,10 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="node">The declaration node.</param>
     /// <param name="offset">The offset, when found.</param>
-    /// <returns><see langword="true"/> when the declaration's location has an offset.</returns>
+    /// <returns>
+    ///     <see langword="true"/> when the declaration's location has a numeric offset; an offset of another JSON type
+    ///     is ignored, as if it were not printed, so the member is not matched.
+    /// </returns>
     private static bool TryGetDeclarationOffset(JsonElement node, out long offset)
     {
         offset = 0;
@@ -4220,7 +4223,9 @@ internal sealed partial class ClangAstParser
             loc = expansion;
         }
 
-        return loc.TryGetProperty("offset", out var value) && value.TryGetInt64(out offset);
+        return loc.TryGetProperty("offset", out var value) &&
+               value.ValueKind == JsonValueKind.Number &&
+               value.TryGetInt64(out offset);
     }
 
     /// <summary>

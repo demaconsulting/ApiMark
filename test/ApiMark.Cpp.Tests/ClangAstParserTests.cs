@@ -7533,6 +7533,72 @@ public partial class ClangAstParserTests
         "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"2\"}]}]}]}]}";
 
     /// <summary>
+    ///     Validates that a member of a class template whose location <c>offset</c> is not a number, which clang
+    ///     never prints, is ignored when the members of the template definition are matched with the members of its
+    ///     instantiations: the conversion succeeds and the class whose using-declaration started the match is
+    ///     returned with the member it names.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found while planning the <c>clang-ast</c> fuzz target
+    ///     (<c>fuzz/corpus/clang-ast/regression-template-member-offset-of-unexpected-type.seed</c>): the offset was
+    ///     read with <see cref="JsonElement.TryGetInt64(out long)"/>, which throws
+    ///     <see cref="InvalidOperationException"/> for a value that is not a number.
+    /// </remarks>
+    /// <param name="offset">The JSON text of the unexpected offset value.</param>
+    [Theory]
+    [InlineData("\"7\"")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("true")]
+    [InlineData("null")]
+    public void ClangAstParser_WalkTranslationUnit_TemplateMemberOffsetOfUnexpectedType_IsIgnored(string offset)
+    {
+        // Arrange: an owned class template whose definition and implicit instantiation have a member with the
+        // unexpected offset, and an owned class whose using-declaration names the instantiated member by id only,
+        // so that the declaration index (and with it the template member match) is built
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkOffsetTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = BuildTemplateMemberAst(JsonSerializer.Serialize(header), offset);
+        var options = new CppGeneratorOptions { LibraryName = "OffsetType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the conversion succeeds and the derived class has the member its using-declaration names
+        var derived = Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes), c => c.Name == "Derived");
+        Assert.Contains(derived.Members, member => member.Name == "run");
+    }
+
+    /// <summary>
+    ///     Builds synthetic clang output of a class template <c>Base</c> with a member function <c>run</c>, its
+    ///     implicit instantiation, and a class <c>Derived</c> whose <c>using Base&lt;Derived&gt;::run;</c> names the
+    ///     instantiated member by id only, as older clang versions print it.
+    /// </summary>
+    /// <param name="file">The header path, as a JSON string literal.</param>
+    /// <param name="offset">The JSON text of the location offset of both members named <c>run</c>.</param>
+    /// <returns>The JSON text of the translation unit.</returns>
+    private static string BuildTemplateMemberAst(string file, string offset)
+    {
+        const string Range = "\"range\":{\"begin\":{\"offset\":1,\"col\":1,\"tokLen\":1},\"end\":{\"offset\":2,\"col\":2,\"tokLen\":1}}";
+        string Member(string id) =>
+            $"{{\"id\":\"{id}\",\"kind\":\"CXXMethodDecl\",\"loc\":{{\"offset\":{offset},\"col\":8,\"tokLen\":3}},{Range}," +
+            "\"name\":\"run\",\"type\":{\"qualType\":\"void ()\"}}";
+        return "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+            $"{{\"id\":\"0x20\",\"kind\":\"ClassTemplateDecl\",\"loc\":{{\"offset\":30,\"file\":{file},\"line\":1,\"col\":31,\"tokLen\":4}},{Range}," +
+            "\"name\":\"Base\",\"inner\":[" +
+            $"{{\"id\":\"0x21\",\"kind\":\"TemplateTypeParmDecl\",\"loc\":{{\"offset\":19,\"col\":20,\"tokLen\":1}},{Range},\"name\":\"T\",\"tagUsed\":\"typename\",\"depth\":0,\"index\":0}}," +
+            $"{{\"id\":\"0x22\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":30,\"col\":31,\"tokLen\":4}},{Range},\"name\":\"Base\",\"tagUsed\":\"struct\"," +
+            $"\"completeDefinition\":true,\"inner\":[{Member("0x23")}]}}," +
+            $"{{\"id\":\"0x24\",\"kind\":\"ClassTemplateSpecializationDecl\",\"loc\":{{\"offset\":30,\"col\":31,\"tokLen\":4}},{Range},\"name\":\"Base\"," +
+            $"\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[{Member("0x25")}]}}]}}," +
+            $"{{\"id\":\"0x30\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":60,\"line\":2,\"col\":8,\"tokLen\":7}},{Range},\"name\":\"Derived\"," +
+            "\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[" +
+            $"{{\"id\":\"0x31\",\"kind\":\"UsingDecl\",\"loc\":{{\"offset\":90,\"col\":20,\"tokLen\":3}},{Range},\"name\":\"Base<Derived>::run\"}}," +
+            $"{{\"id\":\"0x32\",\"kind\":\"UsingShadowDecl\",\"loc\":{{\"offset\":90,\"col\":20,\"tokLen\":3}},{Range},\"isImplicit\":true," +
+            "\"target\":{\"id\":\"0x25\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\"}}]}]}";
+    }
+
+    /// <summary>
     ///     Validates that a class of the supplied header whose <c>loc</c> comes before its <c>id</c> and
     ///     <c>kind</c> is returned with its members and source line, while a class of a header that is
     ///     not supplied, printed the same way, is not.

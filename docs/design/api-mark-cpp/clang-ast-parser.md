@@ -1263,6 +1263,11 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   or `expansionLoc`, a `range`, or any other object the replay probes as a location — is
   ignored as if it were not printed (a nested object or array is skipped whole), so a
   change to the shape of clang's output cannot fail pruning; parsing continues.
+- A class template member whose location `offset` is not a number is ignored when the
+  members of the template definition are matched with the members of its instantiations
+  (`TryGetDeclarationOffset`), as if it had no offset: that member is not matched, so a
+  using-declaration that names it gets no doc comment from the template definition;
+  parsing continues.
 
 ### External Interfaces
 

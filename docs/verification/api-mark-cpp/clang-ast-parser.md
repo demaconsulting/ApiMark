@@ -1171,6 +1171,14 @@ after them keeps its members. A regression test for a defect of the fuzz target'
 oracle accepted the exception), whose inputs are kept as seeds of the fuzz corpus. Tested by
 `ClangAstParser_ReadAstDocument_LocationValuesOfUnexpectedType_AreIgnored`.
 
+**Template member offset of an unexpected JSON type**: Verifies, on synthetic clang output converted without running
+clang (`ParseAstForTests`), that a member of a class template whose location `offset` is not a number (a string, an
+object, an array, `true`, or `null`) is ignored when the members of the template definition are matched with the members
+of its instantiation, instead of failing the conversion: the match is built when a using-declaration of an owned class
+names the instantiated member by id only, and the class is still returned with that member. A regression test for a
+defect found while planning the `clang-ast` fuzz target, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_TemplateMemberOffsetOfUnexpectedType_IsIgnored`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.
