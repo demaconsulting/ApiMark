@@ -328,6 +328,246 @@ public static class MarkdownEscaper
     }
 
     /// <summary>
+    ///     Finds every line of a Markdown document that has heading syntax, and tells the headings of
+    ///     the document's own outline apart from the heading syntax inside block quotes and list items.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         This is the scanner of <see cref="EscapeHeadingSyntax"/>, run over a whole document that
+    ///         is embedded in a page (see <see cref="MarkdownFragment"/>), so the two agree on what is
+    ///         heading syntax: lines in fenced code blocks (also fences in list items) and indented
+    ///         code are never headings. On top of that scan:
+    ///     </para>
+    ///     <list type="bullet">
+    ///         <item>
+    ///             An ATX heading with nothing before its <c>#</c> run but at most three spaces, outside
+    ///             any list item, is <see cref="HeadingSyntaxKind.Atx"/>. A setext underline under a
+    ///             paragraph that is outside block quotes and list items on all of its lines, with
+    ///             nothing before the underline but at most three spaces, is
+    ///             <see cref="HeadingSyntaxKind.SetextUnderline"/>. Both end the paragraph, so a
+    ///             <c>---</c> right after such a heading is a thematic break.
+    ///         </item>
+    ///         <item>
+    ///             All other heading syntax (in block quotes, in list items, or an underline under a
+    ///             quoted or listed paragraph) is <see cref="HeadingSyntaxKind.Nested"/>, at the index
+    ///             <see cref="EscapeHeadingSyntax"/> puts its backslash.
+    ///         </item>
+    ///         <item>
+    ///             A raw HTML block outside list items, by the CommonMark start and end conditions (a
+    ///             comment, processing instruction, declaration, or CDATA section; a <c>pre</c>,
+    ///             <c>script</c>, <c>style</c>, or <c>textarea</c> element; a block-level tag; or a lone
+    ///             tag that starts a block), is skipped: its lines are raw HTML, whatever they contain.
+    ///             <see cref="EscapeHeadingSyntax"/> does not do this, because doc comments hold no
+    ///             HTML blocks.
+    ///         </item>
+    ///     </list>
+    ///     <para>Pure and thread-safe: each call has its own scan state.</para>
+    /// </remarks>
+    /// <param name="lines">The lines of the document, without line endings. Must not be null.</param>
+    /// <returns>The lines with heading syntax, in line order.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="lines"/> is null.</exception>
+    internal static List<HeadingSyntaxLine> FindHeadingSyntax(IReadOnlyList<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+
+        var found = new List<HeadingSyntaxLine>();
+        var state = new HeadingScanState();
+        var paragraphStart = -1;
+        var paragraphTopLevel = false;
+        string? htmlEnd = null;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index].AsSpan();
+
+            // Inside a raw HTML block every line is HTML until the block's end condition
+            if (htmlEnd != null)
+            {
+                if (IsHtmlBlockEnd(line, htmlEnd))
+                {
+                    htmlEnd = null;
+                }
+
+                continue;
+            }
+
+            // A raw HTML block may start at the top level, outside fences and list items
+            if (TryStartTopLevelHtmlBlock(state, line, out var end))
+            {
+                htmlEnd = IsHtmlBlockEnd(line, end) && end.Length > 0 ? null : end;
+                state.InParagraph = false;
+                paragraphStart = -1;
+                continue;
+            }
+
+            // Scan the line as EscapeHeadingSyntax does, then decide whether its heading syntax is
+            // part of the document's own outline
+            var wasInParagraph = state.InParagraph;
+            var insertAt = ScanHeadingLine(state, line);
+            var inContainer = state.ListColumns is { Count: > 0 } || line[CountBlanks(line)..].StartsWith('>');
+            if (insertAt >= 0)
+            {
+                var unprefixed = !inContainer && insertAt == CountBlanks(line);
+                if (line[insertAt] == '#' && unprefixed)
+                {
+                    // A top-level ATX heading; the next line starts a new block
+                    found.Add(new HeadingSyntaxLine(index, HeadingSyntaxKind.Atx, insertAt, CountRun(line[insertAt..], '#'), -1));
+                    state.InParagraph = false;
+                    paragraphStart = -1;
+                    continue;
+                }
+
+                if (line[insertAt] != '#' && unprefixed && paragraphTopLevel && paragraphStart >= 0)
+                {
+                    // A top-level setext underline under a top-level paragraph, which becomes the heading
+                    var level = line[insertAt] == '=' ? 1 : 2;
+                    found.Add(new HeadingSyntaxLine(index, HeadingSyntaxKind.SetextUnderline, insertAt, level, paragraphStart));
+                    state.InParagraph = false;
+                    paragraphStart = -1;
+                    continue;
+                }
+
+                found.Add(new HeadingSyntaxLine(index, HeadingSyntaxKind.Nested, insertAt, 0, -1));
+            }
+
+            // Track the paragraph that a later underline would raise: where it starts, and whether
+            // every line of it so far is outside block quotes and list items
+            if (!state.InParagraph)
+            {
+                paragraphStart = -1;
+            }
+            else if (!wasInParagraph || paragraphStart < 0)
+            {
+                paragraphStart = index;
+                paragraphTopLevel = !inContainer;
+            }
+            else if (inContainer)
+            {
+                paragraphTopLevel = false;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    ///     Determines whether <paramref name="line"/> starts a raw HTML block at the top level of a
+    ///     document scanned by <see cref="FindHeadingSyntax"/>, and returns the block's end condition.
+    /// </summary>
+    /// <param name="state">The block context; list items the line is not inside are closed.</param>
+    /// <param name="line">The line to test.</param>
+    /// <param name="end">
+    ///     The text whose occurrence on a line ends the block (<c>--&gt;</c>, <c>?&gt;</c>,
+    ///     <c>&gt;</c>, <c>]]&gt;</c>, or a closing tag such as <c>&lt;/pre&gt;</c>), or an empty
+    ///     string when a blank line ends it.
+    /// </param>
+    /// <returns><see langword="true"/> when the line starts an HTML block.</returns>
+    /// <remarks>
+    ///     Follows the seven CommonMark start conditions. A lone open or closing tag of any other name
+    ///     (condition 7) cannot interrupt a paragraph; the others can.
+    /// </remarks>
+    private static bool TryStartTopLevelHtmlBlock(HeadingScanState state, ReadOnlySpan<char> line, out string end)
+    {
+        end = string.Empty;
+        if (state.FenceCharacter != '\0' || line.IsWhiteSpace())
+        {
+            return false;
+        }
+
+        var indent = IndentColumns(line);
+        if (indent >= 4 || CloseListItems(state, indent) != 0)
+        {
+            return false;
+        }
+
+        var rest = line[CountBlanks(line)..];
+        if (rest.Length < 2 || rest[0] != '<')
+        {
+            return false;
+        }
+
+        // Conditions 2 to 5: comment, processing instruction, CDATA section, declaration
+        if (rest.StartsWith("<!--"))
+        {
+            end = "-->";
+            return true;
+        }
+
+        if (rest.StartsWith("<?"))
+        {
+            end = "?>";
+            return true;
+        }
+
+        if (rest.StartsWith("<![CDATA["))
+        {
+            end = "]]>";
+            return true;
+        }
+
+        if (rest[1] == '!' && rest.Length > 2 && char.IsAsciiLetter(rest[2]))
+        {
+            end = ">";
+            return true;
+        }
+
+        // Conditions 1, 6, and 7 start with a tag name
+        var closing = rest[1] == '/';
+        var nameStart = closing ? 2 : 1;
+        var nameEnd = nameStart;
+        while (nameEnd < rest.Length && (char.IsAsciiLetterOrDigit(rest[nameEnd]) || rest[nameEnd] == '-'))
+        {
+            nameEnd++;
+        }
+
+        if (nameEnd == nameStart || !char.IsAsciiLetter(rest[nameStart]))
+        {
+            return false;
+        }
+
+        var name = rest[nameStart..nameEnd].ToString().ToLowerInvariant();
+        var after = rest[nameEnd..];
+        if (!closing && RawHtmlElements.Contains(name) && (after.IsEmpty || after[0] is ' ' or '\t' or '>'))
+        {
+            end = $"</{name}>";
+            return true;
+        }
+
+        if (BlockHtmlElements.Contains(name) && (after.IsEmpty || after[0] is ' ' or '\t' or '>' || after.StartsWith("/>")))
+        {
+            return true;
+        }
+
+        // Condition 7: a lone complete tag on the line, which cannot interrupt a paragraph
+        var trimmed = after.TrimEnd(" \t");
+        return !state.InParagraph && trimmed.EndsWith('>') && trimmed.IndexOf('>') == trimmed.Length - 1 &&
+               (trimmed.Length == 1 || trimmed[0] is ' ' or '\t' or '/' or '>');
+    }
+
+    /// <summary>Determines whether <paramref name="line"/> ends the HTML block whose end condition is <paramref name="end"/>.</summary>
+    /// <param name="line">A line of the HTML block.</param>
+    /// <param name="end">The end condition from <see cref="TryStartTopLevelHtmlBlock"/>.</param>
+    /// <returns><see langword="true"/> when the block ends with this line, or before it for a blank line.</returns>
+    private static bool IsHtmlBlockEnd(ReadOnlySpan<char> line, string end) =>
+        end.Length == 0 ? line.IsWhiteSpace() : line.Contains(end, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The elements whose HTML block ends at their closing tag (CommonMark condition 1).</summary>
+    private static readonly HashSet<string> RawHtmlElements = new(StringComparer.Ordinal)
+    {
+        "pre", "script", "style", "textarea",
+    };
+
+    /// <summary>The block-level elements whose HTML block ends at a blank line (CommonMark condition 6).</summary>
+    private static readonly HashSet<string> BlockHtmlElements = new(StringComparer.Ordinal)
+    {
+        "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col",
+        "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure",
+        "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr",
+        "html", "iframe", "legend", "li", "link", "main", "menu", "menuitem", "nav", "noframes", "ol",
+        "optgroup", "option", "p", "param", "search", "section", "summary", "table", "tbody", "td", "tfoot",
+        "th", "thead", "title", "tr", "track", "ul",
+    };
+
+    /// <summary>
     ///     Scans the next line of the text <see cref="EscapeHeadingSyntax"/> escapes and returns the
     ///     index to insert a backslash at, or -1 when the line needs none.
     /// </summary>
@@ -480,8 +720,8 @@ public static class MarkdownEscaper
     ///     of the open list items.
     /// </summary>
     /// <remarks>
-    ///     Each call of <see cref="EscapeHeadingSyntax"/> creates its own instance, so the method stays
-    ///     thread-safe.
+    ///     Each call of <see cref="EscapeHeadingSyntax"/> or <see cref="FindHeadingSyntax"/> creates its
+    ///     own instance, so both methods stay thread-safe.
     /// </remarks>
     private sealed class HeadingScanState
     {
@@ -500,6 +740,36 @@ public static class MarkdownEscaper
         /// <summary>Gets or sets the content columns of the open list items, outermost first; null until a list item is seen.</summary>
         public List<int>? ListColumns { get; set; }
     }
+
+    /// <summary>The kinds of heading syntax <see cref="FindHeadingSyntax"/> reports.</summary>
+    internal enum HeadingSyntaxKind
+    {
+        /// <summary>Heading syntax inside a block quote or list item, which renders as text once escaped.</summary>
+        Nested,
+
+        /// <summary>A top-level ATX heading line.</summary>
+        Atx,
+
+        /// <summary>The underline of a top-level setext heading.</summary>
+        SetextUnderline,
+    }
+
+    /// <summary>One line with heading syntax, found by <see cref="FindHeadingSyntax"/>.</summary>
+    /// <param name="LineIndex">The index of the line in the scanned lines.</param>
+    /// <param name="Kind">What the heading syntax is.</param>
+    /// <param name="Index">
+    ///     The index in the line of the first <c>#</c>, <c>=</c>, or <c>-</c> of the syntax; for
+    ///     <see cref="HeadingSyntaxKind.Nested"/>, where a backslash makes the line text.
+    /// </param>
+    /// <param name="Level">
+    ///     The heading level: the length of the <c>#</c> run of an ATX heading, 1 for a <c>=</c> and 2
+    ///     for a <c>-</c> underline; 0 for <see cref="HeadingSyntaxKind.Nested"/>.
+    /// </param>
+    /// <param name="ParagraphStart">
+    ///     For <see cref="HeadingSyntaxKind.SetextUnderline"/>, the index of the first line of the
+    ///     paragraph that is the heading's text (the paragraph runs up to the underline); otherwise -1.
+    /// </param>
+    internal readonly record struct HeadingSyntaxLine(int LineIndex, HeadingSyntaxKind Kind, int Index, int Level, int ParagraphStart);
 
     /// <summary>
     ///     Returns the indentation of <paramref name="line"/> in columns, with tab stops every four
