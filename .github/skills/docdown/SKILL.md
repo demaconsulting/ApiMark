@@ -11,8 +11,7 @@ the text as Markdown, embedded images, and optionally rendered page images to vi
 ## Prerequisites
 
 `docdown` is a local .NET tool (`DemaConsulting.DocDown.Tool`) pinned in
-`.config/dotnet-tools.json`; add it to the manifest if it is missing. Run it from inside the
-repository:
+`.config/dotnet-tools.json`; add it to the manifest if it is missing. Run it inside the repository:
 
 ```pwsh
 dotnet tool restore
@@ -48,7 +47,7 @@ Never pass `--overwrite overwrite`.
    ```
 
 For options, the output layout, per-format behavior and limits, and error messages, run
-`dotnet docdown help` (DocDown 0.3.0-beta.7+). Topics: `getting-started`, `command-line`,
+`dotnet docdown help` (DocDown 0.3.0+). Topics: `getting-started`, `command-line`,
 `output-layout`, `page-images`, `troubleshooting`, and one per format (`pdf`, `word`, `excel`,
 `powerpoint`, ...).
 
