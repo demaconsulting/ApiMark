@@ -35,7 +35,7 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 - 🖥️ **Command-Line Tool** - Generate docs from any build system or CI pipeline
 - 💡 **Self-Explaining** - Built-in help with runnable examples for AI agents
 - 🔄 **Always in Sync** - Docs regenerate from source and stale pages clean up
-- 📝 **Enforced Coverage** - Fail the CI build when public APIs go undocumented
+- 📝 **Enforced Coverage** - Opt-in checks warn or fail CI on undocumented APIs
 - 🌐 **Works Everywhere** - Runs on Windows, Linux, and macOS
 - ✅ **Ready for Regulated Work** - Self-validation produces qualification evidence
 
