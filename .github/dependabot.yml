@@ -13,13 +13,22 @@ updates:
         patterns:
           - "*"
 
-  # Maintain dependencies for the fuzz harness (outside the solution, so the root entry does not see it)
+  # Maintain dependencies for the fuzz harness (outside the solution, so the root entry does not see it).
+  # Dependabot also picks up the root .config/dotnet-tools.json from this directory, so the allow list
+  # restricts this entry to the harness project's own PackageReferences; the root entry owns the tool
+  # manifest (including sharpfuzz.commandline). The SharpFuzz package and the sharpfuzz.commandline tool
+  # must stay on the same version: a SharpFuzz bump from one entry needs the matching bump from the other
+  # before merge.
   - package-ecosystem: "nuget"
     directory: "/fuzz/ApiMark.Fuzz"
     schedule:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 10
+    allow:
+      - dependency-name: "SharpFuzz"
+      - dependency-name: "Microsoft.CodeAnalysis.NetAnalyzers"
+      - dependency-name: "SonarAnalyzer.CSharp"
     groups:
       fuzz-nuget-dependencies:
         patterns:
