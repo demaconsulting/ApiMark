@@ -357,8 +357,8 @@ N/A - factory and writer exceptions are propagated without additional wrapping.
 
 ### Dependencies
 
-- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text with
-  their headings demoted below the page heading.
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text
+  with their headings demoted below the page heading.
 - **CppEmitter** — provides shared helper methods and generator options.
 - **CppTypeLinkResolver** — linkifies table-cell types and tracks external types.
 - **CppAstModel** — supplies classes, functions, fields, enums, and aliases.

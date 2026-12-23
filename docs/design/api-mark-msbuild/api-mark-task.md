@@ -305,48 +305,35 @@ argument list, spawns the tool process, and pipes its output to the MSBuild log.
   MSBuild error has been logged and Execute returns false, causing MSBuild to mark
   the build as failed.
 
-Execution steps: check `DisableApiMark` — if true, return true immediately; resolve
-language from `ApiMarkLanguage` or project extension inference; if language is
-not `dotnet` or `cpp`, log an error and return false; if language is
-`dotnet` and `ApiMarkXmlDocPath` is not set, return true (skip generation); if
-language is `cpp` and `ApiMarkIncludePaths` is not set, return true (skip
-generation with an informational log message); resolve the `dotnet` executable
-path (check `DOTNET_HOST_PATH` environment variable first, then search `PATH`);
-if `ApiMarkOutputs` is non-empty, delegate to `ExecuteAllOutputs` which spawns one
-child process per item using metadata overrides for `OutputDir`, `Format`, and
-`Visibility`; otherwise build the argument list from scalar MSBuild properties
-according to language-specific mapping (for `dotnet`, append `--assembly` and
-`--xml-doc`, then split `ApiMarkExclude` on `;` and emit one `--exclude` flag
-per non-empty trimmed entry, then split `ApiMarkReferencePaths` on `;` and emit
-one `--reference-paths` flag per non-empty entry, then split `ApiMarkExternalLinks` on `;`
-and emit one `--external-link` flag per non-empty entry, then if
-`ApiMarkLibraryDescription` is set, append `--library-description` (shared with
-the `cpp` path below; an explicit value overrides the assembly's compiled
-`AssemblyDescriptionAttribute`), then if `ApiMarkLibraryDescriptionFile` is set, append
-`--library-description-file`, then one `--namespace-doc` per `ApiMarkNamespaceDocs` item (see above), then append `--enforce-docs`
-`ApiMarkEnforceDocs` when non-empty and `--enforce-docs-severity`
-`ApiMarkEnforceDocsSeverity` when non-empty (each flag independently omitted
-when its property is unset); for `cpp`, split `ApiMarkIncludePaths` on
-`;` and emit one `--includes` flag per entry; split `ApiMarkApiHeaders` on `;` and
-emit one `--api-headers` flag per entry, order-preserved including `!` exclusion
-patterns; if `ApiMarkLibraryName` is set, append `--library-name`; if
-`ApiMarkLibraryDescription` is set, append `--library-description`; if
-`ApiMarkLibraryDescriptionFile` is set, append `--library-description-file`; append one `--namespace-doc` per
-`ApiMarkNamespaceDocs` item; if
-`ApiMarkDefines` is set, convert semicolons to commas and append `--defines`; if
-`ApiMarkCppStandard` is set, append `--cpp-standard`; if `ApiMarkClangPath` is set,
-append `--clang-path`; if `ApiMarkClangTimeoutMs` is set, append `--clang-timeout-ms`; split
-`ApiMarkClangArgs` on `;` and emit one `--clang-arg` flag per non-empty entry, in order; then append
-`--enforce-docs`/`--enforce-docs-severity` using
-the same non-empty checks as the `dotnet` path, since cpp documentation-coverage
-enforcement uses the identical MSBuild properties; if `ApiMarkFormat` is set,
-append `--format`); this full logical argument list (from `BuildArguments`/
-`BuildArgumentsForOutput`, both left entirely unchanged) is then passed through
-`RunToolProcessWithResponseFile` (rather than directly to `RunToolProcess`) —
-start the child process and pipe each stdout line through
-`LogToolOutputLine` (stderr lines are still forwarded directly as MSBuild
-errors); wait for exit; return true if exit code is zero, otherwise log an
-error with the exit code and return false.
+Execution steps: check `DisableApiMark` — if true, return true immediately; resolve language from `ApiMarkLanguage` or
+project extension inference; if language is not `dotnet` or `cpp`, log an error and return false; if language is
+`dotnet` and `ApiMarkXmlDocPath` is not set, return true (skip generation); if language is `cpp` and
+`ApiMarkIncludePaths` is not set, return true (skip generation with an informational log message); resolve the `dotnet`
+executable path (check `DOTNET_HOST_PATH` environment variable first, then search `PATH`); if `ApiMarkOutputs` is
+non-empty, delegate to `ExecuteAllOutputs` which spawns one child process per item using metadata overrides for
+`OutputDir`, `Format`, and `Visibility`; otherwise build the argument list from scalar MSBuild properties according to
+language-specific mapping (for `dotnet`, append `--assembly` and `--xml-doc`, then split `ApiMarkExclude` on `;` and
+emit one `--exclude` flag per non-empty trimmed entry, then split `ApiMarkReferencePaths` on `;` and emit one
+`--reference-paths` flag per non-empty entry, then split `ApiMarkExternalLinks` on `;` and emit one `--external-link`
+flag per non-empty entry, then if `ApiMarkLibraryDescription` is set, append `--library-description` (shared with the
+`cpp` path below; an explicit value overrides the assembly's compiled `AssemblyDescriptionAttribute`), then if
+`ApiMarkLibraryDescriptionFile` is set, append `--library-description-file`, then one `--namespace-doc` per
+`ApiMarkNamespaceDocs` item (see above), then append `--enforce-docs` `ApiMarkEnforceDocs` when non-empty and
+`--enforce-docs-severity` `ApiMarkEnforceDocsSeverity` when non-empty (each flag independently omitted when its property
+is unset); for `cpp`, split `ApiMarkIncludePaths` on `;` and emit one `--includes` flag per entry; split
+`ApiMarkApiHeaders` on `;` and emit one `--api-headers` flag per entry, order-preserved including `!` exclusion
+patterns; if `ApiMarkLibraryName` is set, append `--library-name`; if `ApiMarkLibraryDescription` is set, append
+`--library-description`; if `ApiMarkLibraryDescriptionFile` is set, append `--library-description-file`; append one
+`--namespace-doc` per `ApiMarkNamespaceDocs` item; if `ApiMarkDefines` is set, convert semicolons to commas and append
+`--defines`; if `ApiMarkCppStandard` is set, append `--cpp-standard`; if `ApiMarkClangPath` is set, append
+`--clang-path`; if `ApiMarkClangTimeoutMs` is set, append `--clang-timeout-ms`; split `ApiMarkClangArgs` on `;` and emit
+one `--clang-arg` flag per non-empty entry, in order; then append `--enforce-docs`/`--enforce-docs-severity` using the
+same non-empty checks as the `dotnet` path, since cpp documentation-coverage enforcement uses the identical MSBuild
+properties; if `ApiMarkFormat` is set, append `--format`); this full logical argument list (from `BuildArguments`/
+`BuildArgumentsForOutput`, both left entirely unchanged) is then passed through `RunToolProcessWithResponseFile` (rather
+than directly to `RunToolProcess`) — start the child process and pipe each stdout line through `LogToolOutputLine`
+(stderr lines are still forwarded directly as MSBuild errors); wait for exit; return true if exit code is zero,
+otherwise log an error with the exit code and return false.
 
 **ApiMarkTask.LogToolOutputLine** (internal): Routes a single stdout line from
 the spawned ApiMark.Tool process. When `ApiMarkEnforceDocs` is set and the line

@@ -192,8 +192,8 @@ without wrapping. No additional error handling is performed.
 
 ### Dependencies
 
-- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text with
-  their headings demoted below the page heading.
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text
+  with their headings demoted below the page heading.
 - **CppEmitter** — parent emitter providing options, visibility helpers, comment
   extractors, signature builders, and `GetIncludePath`.
 - **CppAstModel** — consumes `CppClass`, `CppFunction`, `CppField`, `CppEnum`,

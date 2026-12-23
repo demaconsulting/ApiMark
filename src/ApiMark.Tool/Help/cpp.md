@@ -154,12 +154,10 @@ are skipped. Quote globs.
 
 ## Arguments for clang
 
-Each --clang-arg value goes to clang as given, in order, after the tool's
-own arguments, so `-std=c++20` replaces --cpp-standard ([[#clang-arg]]). Headers written for another target may also need
-`--sysroot` or `-isystem`. A value may start with `-` but may not be one of
-the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
-`@@FILE` to give clang its own `@FILE`. A missing value is an error
-([[#missing-clang-arg]]).
+Each --clang-arg value goes to clang as given, in order, after the tool's own arguments, so `-std=c++20` replaces
+--cpp-standard ([[#clang-arg]]). Headers written for another target may also need `--sysroot` or `-isystem`. A value may
+start with `-` but may not be one of the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
+`@@FILE` to give clang its own `@FILE`. A missing value is an error ([[#missing-clang-arg]]).
 
 ## What is documented
 
