@@ -10,7 +10,7 @@
 #
 # FRAGMENT MARKDOWN: This project uses the "fragment markdown" method where subsystem,
 # unit, OTS, and shared-package files intentionally start with ## or ### (not #) because
-# they are assembled by Pandoc into a single document via definition.yaml. LintMark does
+# they are assembled by PrintMark into a single document via printmark.yaml. LintMark does
 # not require a top-level heading on the first line, so no exception is needed here.
 
 # The configured list replaces LintMark's built-in default ignores.

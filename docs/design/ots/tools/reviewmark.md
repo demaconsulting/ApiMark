@@ -32,6 +32,6 @@ ReviewMark is installed as a `dotnet` tool via the `dotnet-tools.json` manifest.
 `.reviewmark.yaml` configuration at the repository root defines the `needs-review` patterns,
 the evidence store location, and all named review-sets. The pipeline invokes ReviewMark to
 generate `docs/code_review_plan/generated/plan.md` and
-`docs/code_review_report/generated/report.md`. Pandoc then converts these to HTML and
-WeasyPrint produces the PDF artifacts. No initialization or disposal steps are required; the
+`docs/code_review_report/generated/report.md`. PrintMark then compiles these into the PDF
+artifacts. No initialization or disposal steps are required; the
 tool reads the configuration and evidence store, writes its output, and exits.

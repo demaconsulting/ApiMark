@@ -282,7 +282,7 @@ sections:
               link using names that are legal on both Windows and Linux, and every
               emitted link shall resolve to a page that was written.
             justification: |
-              C++ names such as Foo<int>, Aux, CON, a:b, or a namespace named aux are
+              C++ names such as `Foo<int>`, Aux, CON, a:b, or a namespace named aux are
               valid in source but cannot be created on Windows. Sanitizing every path
               segment and the matching links keeps output portable and navigable.
             tests:
@@ -354,7 +354,7 @@ sections:
               page headings, link texts, the Inherits paragraph, operator paragraphs, and table cells, leave a pipe
               for the table writer, and write using-declarations as code spans, so that they render literally.
             justification: |
-              C++ names such as operator*(int *), Stack<T>, Box<int>, and a base class Base<T> contain Markdown
+              C++ names such as operator*(int *), `Stack<T>`, `Box<int>`, and a base class `Base<T>` contain Markdown
               syntax. Written raw, angle brackets are read as an HTML tag and disappear from headings, link texts,
               and the Inherits paragraph, and an asterisk can start emphasis.
             tests:

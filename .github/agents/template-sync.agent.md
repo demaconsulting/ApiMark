@@ -22,7 +22,7 @@ Delegate each group to a sub-agent.
 
 - **Root config files** - all non-collection files at the repository root
 - **`docs/sysml2/`** - SysML2 model files and rendered views (root-level flat folder,
-  not a Pandoc collection)
+  not a PrintMark collection)
 - **One group per flat `docs/` folder** - e.g. `docs/build_notes/`, `docs/user_guide/`
 - **One group for root files in each of `docs/design/`, `docs/verification/`,
   `docs/reqstream/`** - e.g. `docs/design/introduction.md` — separate from the
@@ -39,6 +39,12 @@ Delegate each group to a sub-agent.
 - **`build.ps1`, `lint.ps1`, and `fix.ps1`** are project-owned: never overwrite them. Merge template
   changes into them, preserve every `[PROJECT-SPECIFIC]` block and the project's checks, fixers, and
   parameters, and keep `-All` doing the full job (see `project-scripts.md`).
+
+# Agent Notes (special handling)
+
+`AGENT-NOTES.md` holds repository data maintained by the orchestrator agent. Compare only its title and section headings
+with the template's: Scaffold creates the file when missing, Sync may add a missing section heading, and no mode (nor
+any sub-agent this agent calls) rewrites, reorders, or removes its entries.
 
 # Orchestration
 
@@ -60,6 +66,7 @@ For each group intersecting the requested scope, call the appropriate sub-agent 
     do not infer item type from path depth alone
   - If a file has no template counterpart, skip it and report it as
     "No template found" — this is not a failure
+  - For `AGENT-NOTES.md`: the *Agent Notes (special handling)* rules above
   - If a file appears in `repository-map.md` but its template cannot be fetched,
     report Result: FAILED and list the affected files
 - **goal**:

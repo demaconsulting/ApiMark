@@ -190,7 +190,7 @@ sections:
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-ExtractBuildMemberPageIndex
             title: DotNetEmitterGradualDisclosure shall assign every member to the same gradual-disclosure page whether the page assignment is queried before emission (for cross-reference linking) or during emission (for writing).
             justification: |
-              Full <see cref>/<seealso cref> cross-reference linking needs to know,
+              Full `<see cref>`/`<seealso cref>` cross-reference linking needs to know,
               for every member in the assembly, the exact gradual-disclosure page path
               it will be written to — before any page is written. Re-deriving the
               grouping logic (overload grouping, operator grouping, case-collision
@@ -465,10 +465,10 @@ sections:
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EscapeMarkdownInNames
             title: DotNetEmitterGradualDisclosure shall write every type, member, parameter, type-parameter, and namespace name, and every parameter default value, that it places in a heading, breadcrumb, link label, or table cell so that it renders literally and leaves every link label it is written in intact, without changing any heading anchor, and shall write a base type name it places in a code span unescaped.
             justification: |
-              Names such as operator *(Pair<int>*, V), __Reset__(), or a namespace ending in an
+              Names such as operator *(`Pair<int>*`, V), __Reset__(), or a namespace ending in an
               underscore otherwise render as emphasis or lose characters, so the page shows a
               different name than the API declares. A string default value holding a lone bracket
-              or a link-shaped "[a](b)" would otherwise end or split the link label of its member
+              or a link-shaped `[a](b)` would otherwise end or split the link label of its member
               row, breaking the link. Anchors must stay the ids GitHub gives the
               rendered headings, so existing links keep working. Inside a code span a backslash
               is literal, so an escaped name would show stray backslashes.

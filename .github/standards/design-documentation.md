@@ -100,14 +100,9 @@ For each Shared Package, create `docs/design/shared/{package-name}.md` (`##` hea
 # Writing Guidelines
 
 - Use Mermaid diagrams to supplement (not replace) text
-- Use verbal cross-references ("see *Parser Design*") - not markdown hyperlinks (break in PDF)
+- Use verbal cross-references ("see *Parser Design*") - not markdown hyperlinks (links work only within the one
+  compiled PDF; see `technical-documentation.md`)
 - Provide sufficient detail for formal code review
-- Do not record version numbers in design documentation — they go stale with dependency updates and
-  are managed in SBOMs. Version numbers are pinned release versions (e.g., `1.2.3`, `v2.0.1`).
-  The following are **not** version numbers and are permitted:
-  - Language/platform standards: `netstandard2.0`, `net10.0`, `C++20`, `C# 12` (stable standard identifiers)
-  - Protocol standards: `TLS 1.3`, `HTTP/2` (stable specifications)
-  - Placeholders: `0.0.0` (signals "not yet assigned")
 
 # Quality Checks
 

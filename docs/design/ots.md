@@ -17,11 +17,11 @@ OTS items fall into two categories:
 | OTS Tool | Role | Integration |
 | --- | --- | --- |
 | BuildMark | Build documentation | Dotnet tool — generates the build notes from GitHub metadata |
-| CanvasNet | Diagram rendering | Dotnet tool — Pandoc filter for document diagrams; draws the hero image |
+| CanvasNet | Image rendering | Dotnet tool — draws and checks the README hero image |
 | FileAssert | Document validation | Dotnet tool — checks generated documents and SVG diagrams |
 | LibFuzzer | Fuzz testing | Prebuilt driver binary — downloaded and hash-verified by `fuzz/run-fuzz.ps1` |
 | LintMark | Markdown linting | Dotnet tool — lints (`lint.ps1`) and auto-fixes (`fix.ps1`) Markdown |
-| Pandoc | HTML generation | Dotnet tool wrapper — converts Markdown to HTML for each document |
+| PrintMark | PDF generation | Dotnet tool — compiles the Markdown of each document to PDF |
 | ReqStream | Requirements traceability | Dotnet tool — links requirements to test evidence and enforces coverage |
 | ReviewMark | File review tracking | Dotnet tool — generates review plans and reports from `.reviewmark.yaml` |
 | SarifMark | Code quality reporting | Dotnet tool — converts CodeQL SARIF output to a Markdown report |
@@ -31,13 +31,12 @@ OTS items fall into two categories:
 | SysML2Tools | Architecture model | Dotnet tool — lints the SysML2 model and renders the design views |
 | TextLint | Spell checking | Dotnet tool — spell-checks documentation, configuration, and source files |
 | VersionMark | Version capture | Dotnet tool — captures and publishes tool versions |
-| WeasyPrint | PDF generation | Dotnet tool wrapper — converts HTML documents to PDF |
 | xUnit | Test framework | NuGet packages — discovers and runs tests; produces TRX result files |
 | YamlLint | YAML linting | Dotnet tool — lints (`lint.ps1`) and auto-fixes (`fix.ps1`) YAML |
 
 OTS tools are pinned in `.config/dotnet-tools.json` (xUnit in the test projects) and qualified by the
 evidence they produce in CI: their self-validation results (`--validate --results`), FileAssert checks of
-their output (Pandoc, WeasyPrint, SysML2Tools diagrams, and the SonarScanner analysis task), for xUnit,
+their output (PrintMark documents, SysML2Tools diagrams, and the SonarScanner analysis task), for xUnit,
 the test run itself, or, for SharpFuzz and LibFuzzer, the corpus replay tests. The libFuzzer driver is not a dotnet
 tool: its release tag and SHA-256 hashes are pinned in `fuzz/run-fuzz.ps1`.
 

@@ -213,7 +213,7 @@ sections:
           - id: ApiMarkCore-FileMarkdownWriter-RejectEmptyLinkText
             title: FileMarkdownWriter shall throw ArgumentException when WriteLink is called with an empty text parameter.
             justification: |
-              A link with no visible label (e.g. "[](path)") is not navigable and
+              A link with no visible label (e.g. `[](path)`) is not navigable and
               indicates a generator defect. Rejecting empty text immediately provides a
               clear diagnostic and prevents silent generation of unusable navigation links.
             tests: [FileMarkdownWriter_WriteLink_EmptyText_ThrowsArgumentException]

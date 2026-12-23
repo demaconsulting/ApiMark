@@ -19,6 +19,6 @@ release build.
 VersionMark is installed as a `dotnet` tool via the `dotnet-tools.json` manifest. It is invoked
 early in the CI pipeline after all other tools are restored, so that it captures the versions
 actually used for the build. It writes its output to `docs/build_notes/generated/versions.md`,
-which is included alongside the build-notes markdown when Pandoc assembles the build-notes HTML.
+which is included alongside the build-notes markdown when PrintMark compiles the build-notes PDF.
 No initialization or disposal steps are required; the tool captures versions, writes its output,
 and exits.

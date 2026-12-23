@@ -1,6 +1,6 @@
 ---
 name: canvasnet
-description: Create, render, and visually verify diagrams and figures (SVG, Mermaid, Vega-Lite, OpenSCAD) with the CanvasNet tool, including framed figures with callouts and pictures in Pandoc documents. Use this when asked to draw, chart, or illustrate something for documentation, or when a diagram source in the repository needs to be updated or re-rendered.
+description: Create, render, and visually verify diagrams and figures (SVG, Mermaid, Vega-Lite, OpenSCAD) with the CanvasNet tool, including framed figures with callouts and pictures in PrintMark documents. Use this when asked to draw, chart, or illustrate something for documentation, or when a diagram source in the repository needs to be updated or re-rendered.
 ---
 
 # CanvasNet Skill
@@ -14,8 +14,7 @@ own help is.
 ## Prerequisites
 
 `canvasnet` is a local .NET tool (`DemaConsulting.CanvasNet.Tool`) pinned in
-`.config/dotnet-tools.json`; add it to the manifest if it is missing. It is only available
-from inside the repository:
+`.config/dotnet-tools.json`; add it to the manifest if it is missing. Run it inside the repository:
 
 ```pwsh
 dotnet tool restore
@@ -24,7 +23,7 @@ dotnet canvasnet --help
 
 ## Learn the tool from its own help
 
-The help always matches the pinned version and is a tree of short cards. Each card ends with
+The help always matches the version you run and is a tree of short cards. Each card ends with
 *See also* links to the next cards worth reading. Do not rely on memory or on this skill for
 format details:
 
@@ -61,9 +60,10 @@ supported, and follow its *See also* links to the style and composition cards.
    ```
 
 5. Decide what is committed, following the diagram standard:
-   - **A picture in a Pandoc document**: commit only the source; the document references it and
-     the pipeline draws it.
-   - **A figure used outside the Pandoc pipeline** (for example the README): render the final PNG
+   - **A picture in a PrintMark document** (SVG, Mermaid, PlantUML, or Vega-Lite): commit only the
+     source; the document references it and PrintMark draws it. For formats PrintMark cannot embed
+     yet, see *In PrintMark Documents*.
+   - **A figure used outside PrintMark documents** (for example the README): render the final PNG
      beside the source and commit both:
 
      ```pwsh
@@ -89,20 +89,44 @@ Publish its PNG, or write a copy that any SVG reader shows with `dotnet canvasne
 `help svg fragments` covers choosing a page, a model view, a variable, or a theme of an embedded
 picture.
 
-## In Pandoc Documents
+## In PrintMark Documents
 
-The documentation pipeline's `docs/filters/canvasnet.lua` draws pictures with the tool, so a
-document can reference the source directly: `![Flow](flow.mmd)`, `![Sales](sales.vl.json)`,
-`![Part](part.scad){view=iso}`, or a fenced code block of class `mermaid`. Attributes, captions,
-and the file-access variables are in `dotnet canvasnet help pandoc`. The drawn pictures are cached
-in `docs/generated/canvasnet/`, which is never committed.
+Documents are compiled by PrintMark (see the `printmark` skill), which has CanvasNet built in. No
+filter, shim, or cache is involved: a document draws a picture straight from its source, as a
+vector drawing in the PDF, from either of two forms:
 
-The filter file is a shim written by the tool: never edit it by hand. If the tool reports that
-the shim's protocol changed, write it again:
+- **A file referenced as an image**: `![Flow](flow.mmd)`, `![Sales](sales.vl.json)`,
+  `![Logo](logo.svg)`. The kind comes from the extension. A paragraph holding only one image is a
+  numbered figure; its alt text is the caption.
+- **A fenced block** whose language is `mermaid`, `plantuml` (or `puml`), or `vega-lite`
+  (`vegalite`, `vl`), optionally followed by `caption=`, `alt=`, `width=`, and `height=`.
+
+Sizes follow the image: `![Flow](flow.mmd){width=60% alt="..."}`. Read `printmark help markdown
+figures` for the size, alt text, fallback, and diagnostic rules.
+
+What PrintMark embeds today:
+
+| Source | In a PrintMark document |
+| --- | --- |
+| SVG (`.svg`), PNG, JPEG, GIF, BMP, TIFF | Yes, as an image reference |
+| Mermaid (`.mmd` or a `mermaid` fence) | Yes |
+| PlantUML (`.puml` or a `plantuml` fence) | Yes |
+| Vega-Lite (`.vl.json` or a `vega-lite` fence) | Yes |
+| PDF pages, Visio, PowerPoint, OpenSCAD (`.scad`) | **Not yet** (demaconsulting/PrintMark#26) |
+| SVG that embeds other pictures (composite) | No: PrintMark never loads what a picture names |
+
+For every source marked **Not yet**, and for composite SVGs, render the source to SVG or PNG with
+the `canvasnet` CLI first, commit that output beside the source with matching base names, and
+reference the output from the document:
 
 ```pwsh
-dotnet canvasnet pandoc-filter --write-shim docs/filters/canvasnet.lua
+dotnet canvasnet render docs/images/part.scad -o docs/images/part.png --strict
+dotnet canvasnet flatten docs/images/figure.svg -o docs/images/figure-flat.svg --strict
 ```
+
+Regenerate the output in the same commit whenever the source changes. Always compile the document
+with `--strict`, and read the PM diagnostics: `PM0024` (file not found), `PM0025` (unsupported or
+damaged), `PM0026` (a diagram has an error), `PM0038` (drawn as pixels, information only).
 
 ## Habits
 
@@ -110,10 +134,11 @@ dotnet canvasnet pandoc-filter --write-shim docs/filters/canvasnet.lua
   `--background transparent` when the diagram supplies its own card or background.
 - **Rounded card.** For a diagram that must look right in light and dark themes, draw a rounded
   white `<rect>` with a thin border behind the content and render transparent.
-- **Solid colors, not opacity.** The PDF/A pipeline (WeasyPrint) ignores `opacity` and
-  `fill-opacity` on SVG shapes, so a translucent shadow turns solid black. Use solid colors for
-  anything that must appear in a generated PDF. Vega-Lite marks may have their own default opacity
-  (circles are translucent); set it explicitly if needed.
+- **Prefer solid colors.** PrintMark keeps `fill-opacity`, `stroke-opacity`, and simple `opacity`
+  as vector graphics, but effects it cannot reproduce exactly (gradients, patterns, masks, clip
+  paths, filters, group opacity over several children) make it draw the whole picture as pixels
+  (`PM0038`). Use solid colors for anything that must stay vector in a generated PDF. Vega-Lite
+  marks may have their own default opacity (circles are translucent); set it explicitly if needed.
 - **Resolution.** Render PNGs wide enough to stay sharp when scaled (for example `--width 1800`
   for a diagram displayed at about 900 px).
 - **Keep the files together.** Keep data files, includes, and embedded pictures in the source's
@@ -128,4 +153,6 @@ dotnet canvasnet pandoc-filter --write-shim docs/filters/canvasnet.lua
 - *A feature fails under `--strict`*: it is not supported; check the card's help for the supported
   alternative rather than dropping `--strict`.
 - *Render looks wrong but exits 0*: you rendered without `--strict`; render again with it.
-- *The Pandoc build says the shim's protocol changed*: write the shim again (see above).
+- *A PrintMark build reports `PM0024`/`PM0025` for a picture*: the format is not embeddable yet or
+  the path is wrong; render it to SVG or PNG with the CLI and reference that (see *In PrintMark
+  Documents*).

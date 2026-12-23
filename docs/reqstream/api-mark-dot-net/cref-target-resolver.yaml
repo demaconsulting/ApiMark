@@ -8,7 +8,7 @@ sections:
           - id: ApiMarkDotNet-CrefTargetResolver-IndexAssemblyTypesAndMembersByXmlDocId
             title: CrefTargetResolver shall index every type (including nested types at any depth) and every method, property, field, and event declared in a single assembly, keyed by the same XML-doc identifier format the C# compiler emits, so that a raw cref attribute string can be resolved to the Mono.Cecil symbol it names.
             justification: |
-              Full <see cref>/<seealso cref> cross-reference linking requires knowing
+              Full `<see cref>`/`<seealso cref>` cross-reference linking requires knowing
               whether a cref target is declared in the assembly being documented
               before a link can be generated for it. Reusing the exact identifier
               format already produced by DotNetEmitter.BuildTypeId/BuildMemberId

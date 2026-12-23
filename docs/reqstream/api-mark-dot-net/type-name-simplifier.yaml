@@ -21,7 +21,7 @@ sections:
             title: TypeNameSimplifier shall write the rank specifiers of an array of arrays in C# order, outermost array first, with each nullable annotation after the array it annotates.
             justification: |
               Metadata nests an array of arrays element-first, so writing the ranks in that order
-              names a different type (int[,][] is a two-dimensional array of arrays, int[][,] an
+              names a different type (`int[,][]` is a two-dimensional array of arrays, `int[][,]` an
               array of two-dimensional arrays).
             tests:
               - TypeNameSimplifier_Simplify_JaggedArrays_RenderCSharpRankOrder
@@ -56,7 +56,7 @@ sections:
             title: TypeNameSimplifier shall render nullable value types in T? form.
             justification: |
               Documentation should present nullable value types using standard C# syntax
-              rather than the more verbose Nullable<T> representation.
+              rather than the more verbose `Nullable<T>` representation.
             tests:
               - TypeNameSimplifier_Simplify_NullableValueTypes_UseQuestionMarkForm
           - id: ApiMarkDotNet-TypeNameSimplifier-SimplifyWellKnownNamespaces
@@ -101,7 +101,7 @@ sections:
           - id: ApiMarkDotNet-TypeNameSimplifier-PerTypeNullability
             title: TypeNameSimplifier shall apply nullable-reference flags per generic-argument position.
             justification: |
-              Annotations such as Func<Wire, WireStyle?>? must appear on the correct type,
+              Annotations such as `Func<Wire, WireStyle?>?` must appear on the correct type,
               matching compiler semantics.
             tests:
               - TypeNameSimplifier_Simplify_NullabilityFixtures_MatchReflectionOracle
@@ -202,10 +202,10 @@ sections:
               - DotNetSyntheticNaming_AllVisibilities_PathsAreLegalAndLinksAndBreadcrumbsResolve
               - DotNetGenerator_Emit_Fixtures_NamesAreIndependentOfVisibility
           - id: ApiMarkDotNet-TypeNameSimplifier-NestedGenericTypeNames
-            title: TypeNameSimplifier shall render a constructed type nested in a generic type with each type's own type arguments after its own name (Outer<int>.Inner<string>, Outer<int>.Plain), and a generic type nested only in non-generic types by its short name (Inner<string>).
+            title: TypeNameSimplifier shall render a constructed type nested in a generic type with each type's own type arguments after its own name (`Outer<int>.Inner<string>`, `Outer<int>.Plain`), and a generic type nested only in non-generic types by its short name (`Inner<string>`).
             justification: |
               Metadata lists every type argument on the innermost type; showing them all there
-              (Inner<int, string>) names a type that does not exist and hides the enclosing type.
+              (`Inner<int, string>`) names a type that does not exist and hides the enclosing type.
             tests:
               - TypeNameSimplifier_Simplify_NestedGenericInstance_PlacesArgumentsOnOwningTypes
               - TypeNameSimplifier_Simplify_NestedGenericInstance_KeepsNullableFlagOrder
@@ -217,7 +217,7 @@ sections:
             tests:
               - TypeNameSimplifier_Simplify_PointerTypes_RenderAsterisk
           - id: ApiMarkDotNet-TypeNameSimplifier-FunctionPointerTypes
-            title: TypeNameSimplifier shall render a function pointer type in C# syntax (delegate*<int, void>), with its calling convention (unmanaged, unmanaged[Cdecl], unmanaged[Cdecl, SuppressGCTransition]), the ref, out, in, and ref readonly keywords of its parameters and return, and the nullable annotations of its parameter and return types, including when it is nested, in an array, or behind a pointer.
+            title: TypeNameSimplifier shall render a function pointer type in C# syntax (`delegate*<int, void>`), with its calling convention (unmanaged, unmanaged[Cdecl], unmanaged[Cdecl, SuppressGCTransition]), the ref, out, in, and ref readonly keywords of its parameters and return, and the nullable annotations of its parameter and return types, including when it is nested, in an array, or behind a pointer.
             justification: |
               Function pointers appear in interop and high-performance APIs; their metadata name is
               "method", which tells a reader nothing about the signature a caller must supply. A

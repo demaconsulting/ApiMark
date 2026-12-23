@@ -1,0 +1,98 @@
+---
+# ApiMark Verification Design Document, built by PrintMark
+printmark: 1
+language: en-US
+theme: [../theme/dema.theme.yaml]
+heading-numbers: {enabled: true, depth: 3}
+pdfa: a3u
+parts:
+  - {id: cover, kind: cover, template: cover}
+  - {id: contents, kind: toc, title: Contents, depth: 3, start: next}
+  - id: verification
+    start: next
+    files:
+      - title.txt
+      - introduction.md
+      - api-mark-core.md
+      - api-mark-core/i-api-generator.md
+      - api-mark-core/i-api-emitter.md
+      - api-mark-core/emit-config.md
+      - api-mark-core/i-context.md
+      - api-mark-core/i-markdown-writer-factory.md
+      - api-mark-core/i-markdown-writer.md
+      - api-mark-core/file-markdown-writer-factory.md
+      - api-mark-core/output-manifest.md
+      - api-mark-core/file-markdown-writer.md
+      - api-mark-core/compact-heading-markdown-writer.md
+      - api-mark-core/page-anchor-allocator.md
+      - api-mark-core/markdown-escaper.md
+      - api-mark-core/markdown-fragment.md
+      - api-mark-core/glob-file-collector.md
+      - api-mark-core/i-documentation-coverage-capable.md
+      - api-mark-core/path-helpers.md
+      - api-mark-core/symbol-name-registry.md
+      - api-mark-dot-net.md
+      - api-mark-dot-net/dot-net-generator.md
+      - api-mark-dot-net/dot-net-ast-model.md
+      - api-mark-dot-net/dot-net-emitter.md
+      - api-mark-dot-net/dot-net-emitter-gradual-disclosure.md
+      - api-mark-dot-net/dot-net-emitter-single-file.md
+      - api-mark-dot-net/type-link-resolver.md
+      - api-mark-dot-net/cref-target-resolver.md
+      - api-mark-dot-net/type-name-simplifier.md
+      - api-mark-dot-net/xml-doc-reader.md
+      - api-mark-dot-net/external-xml-doc-resolver.md
+      - api-mark-dot-net/documentation-coverage-checker.md
+      - api-mark-cpp.md
+      - api-mark-cpp/cpp-generator.md
+      - api-mark-cpp/cpp-ast-model.md
+      - api-mark-cpp/clang-ast-parser.md
+      - api-mark-cpp/cpp-emitter.md
+      - api-mark-cpp/cpp-emitter-gradual-disclosure.md
+      - api-mark-cpp/cpp-emitter-single-file.md
+      - api-mark-cpp/cpp-type-link-resolver.md
+      - api-mark-cpp/documentation-coverage-checker.md
+      - api-mark-vhdl.md
+      - api-mark-vhdl/vhdl-generator.md
+      - api-mark-vhdl/vhdl-ast-model.md
+      - api-mark-vhdl/vhdl-ast-parser.md
+      - api-mark-vhdl/vhdl-lexer.md
+      - api-mark-vhdl/vhdl-body-skipper.md
+      - api-mark-vhdl/vhdl-emitter.md
+      - api-mark-vhdl/vhdl-emitter-gradual-disclosure.md
+      - api-mark-vhdl/vhdl-emitter-single-file.md
+      - api-mark-vhdl/documentation-coverage-checker.md
+      - api-mark-msbuild.md
+      - api-mark-msbuild/api-mark-task.md
+      - api-mark-tool.md
+      - api-mark-tool/cli.md
+      - api-mark-tool/cli/context.md
+      - api-mark-tool/cli/help-command.md
+      - api-mark-tool/self-test.md
+      - api-mark-tool/self-test/validation.md
+      - api-mark-tool/program.md
+      - ots.md
+      - ots/mono-cecil.md
+      - ots/clang.md
+      - ots/antlr4.md
+      - ots/dema-consulting-test-results.md
+      - ots/help-cards.md
+      - ots/tools/buildmark.md
+      - ots/tools/canvasnet.md
+      - ots/tools/fileassert.md
+      - ots/tools/libfuzzer.md
+      - ots/tools/lintmark.md
+      - ots/tools/printmark.md
+      - ots/tools/reqstream.md
+      - ots/tools/reviewmark.md
+      - ots/tools/sarifmark.md
+      - ots/tools/sharpfuzz.md
+      - ots/tools/sonarmark.md
+      - ots/tools/sonarscanner.md
+      - ots/tools/sysml2tools.md
+      - ots/tools/textlint.md
+      - ots/tools/versionmark.md
+      - ots/tools/xunit.md
+      - ots/tools/yamllint.md
+      - shared.md
+      - shared/file-scope.md

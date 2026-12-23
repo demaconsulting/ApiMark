@@ -139,8 +139,8 @@ OTS items:
 - **Antlr4.Runtime.Standard**: integration verification that the ANTLR4 runtime correctly executes the
   lexer and parser generated from ApiMark's own VHDL grammars, verified indirectly through the
   VhdlLexer, VhdlBodySkipper, and VhdlAstParser test suites.
-- **OTS tools** (BuildMark, CanvasNet, FileAssert, LibFuzzer, LintMark, Pandoc, ReqStream, ReviewMark,
-  SarifMark, SharpFuzz, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and
+- **OTS tools** (BuildMark, CanvasNet, FileAssert, LibFuzzer, LintMark, PrintMark, ReqStream, ReviewMark,
+  SarifMark, SharpFuzz, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, xUnit, and
   YamlLint): verified by the evidence they produce in CI, namely their self-validation results,
   FileAssert checks of their output, for xUnit, the test run itself, or, for SharpFuzz and LibFuzzer, the
   corpus replay tests.

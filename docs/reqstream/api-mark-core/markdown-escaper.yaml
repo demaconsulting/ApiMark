@@ -8,8 +8,8 @@ sections:
           - id: ApiMarkCore-MarkdownEscaper-EscapeInlineText
             title: MarkdownEscaper shall escape code-derived text so that it renders literally in a heading, paragraph, bold entry, link text, or table cell, backslash-escaping every backslash, backtick, asterisk, square bracket, angle bracket, tilde, and dollar sign, and every ampersand that precedes an ASCII letter or a number sign.
             justification: |
-              C++ signatures and types (int* operator*(int*), std::vector<int>), .NET names and
-              default values (List<T>, __Reset__()), and VHDL extended identifiers (\my*name\)
+              C++ signatures and types (int* operator*(int*), `std::vector<int>`), .NET names and
+              default values (`List<T>`, __Reset__()), and VHDL extended identifiers (\my*name\)
               contain characters that start emphasis, raw HTML, links, code spans, strikethrough,
               math, character references, or escapes, so written raw they render wrongly or vanish.
             tests:

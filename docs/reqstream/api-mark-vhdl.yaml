@@ -52,7 +52,7 @@ sections:
           - VhdlGenerator_Generate_ModeSelectFixture_RendersMarkdownLists
           - ApiMark_VhdlGeneration
       - id: ApiMarkVhdl-RenderNamesLiterally
-        title: ApiMarkVhdl shall render VHDL names, including extended identifiers such as \my*name\ and \a|b\, literally in the headings, link texts, entries, and table cells of every output format, with each heading id the GitHub slug of the identifier as declared.
+        title: ApiMarkVhdl shall render VHDL names, including extended identifiers such as `\my*name\` and \a&#124;b&#92;, literally in the headings, link texts, entries, and table cells of every output format, with each heading id the GitHub slug of the identifier as declared.
         tags: [system]
         justification: |
           Extended identifiers may contain any graphic character, including backslashes and Markdown syntax.

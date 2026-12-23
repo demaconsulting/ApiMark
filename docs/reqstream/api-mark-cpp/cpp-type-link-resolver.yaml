@@ -96,12 +96,12 @@ sections:
             title: >-
               CppTypeLinkResolver.Linkify shall leave a type written with a declarator group (a function
               pointer or array reference, such as void (*)(int) or
-              acme::Box<int> (*)(int)) without a link to its base type and shall not track it as an external type,
+              `acme::Box<int> (*)(int)`) without a link to its base type and shall not track it as an external type,
               including when a
               template argument is a character or string literal holding a parenthesis (Box<'('> (*)(int)) or a
               comparison, parenthesized or not or inside array bounds (Box<1 < 2> (*)(int),
-              TBox<int[N < 2 ? 1 : 2]> (*)(int)), while a
-              type whose only parentheses are inside its template arguments (such as std::function<void (int)>,
+              `TBox<int[N < 2 ? 1 : 2]> (*)(int)`), while a
+              type whose only parentheses are inside its template arguments (such as `std::function<void (int)>`,
               Box<(3 > 2)>, or Box<')'>) or whose template arguments hold a comparison (Box<1 < 2>) is still linked
               by its base name.
             justification: |
@@ -118,7 +118,7 @@ sections:
           - id: ApiMarkCpp-CppTypeLinkResolver-LinkMemberPointerClasses
             title: >-
               CppTypeLinkResolver.Linkify shall link the class written before each ::* of a member-pointer type
-              (int Statics::*, int ns::Statics::*, int Outer::Inner::*, T Box<T>::*, void (Statics::*)() const)
+              (int Statics::*, int ns::Statics::*, int Outer::Inner::*, `T Box<T>::*`, void (Statics::*)() const)
               when it names a known type, also as the trailing scopes of a known type's name, choosing among
               several such types the one whose page shares the most leading folders with the page being written,
               shall
@@ -155,7 +155,7 @@ sections:
               key exactly once and use the current folder as already-sanitized, so emitted
               links match the legal file names written by the emitter.
             justification: |
-              Page keys keep raw declaration names (for example Foo<int>) while files are
+              Page keys keep raw declaration names (for example `Foo<int>`) while files are
               written with sanitized names; links must use the sanitized form. The emitter
               already passes sanitized output folders, and sanitizing them again would
               produce detoured links.
@@ -168,8 +168,8 @@ sections:
               after a link escaped on its own and the link text escaped, so that the asterisks, angle brackets,
               and brackets of a C++ type render literally in a table cell or paragraph.
             justification: |
-              The result is written into table cells and Returns paragraphs as Markdown. Written raw, the <int>
-              of std::vector<int> is read as an HTML tag and disappears, and the * of a pointer type can start
+              The result is written into table cells and Returns paragraphs as Markdown. Written raw, the `<int>`
+              of `std::vector<int>` is read as an HTML tag and disappears, and the * of a pointer type can start
               emphasis.
             tests:
               - CppTypeLinkResolver_Linkify_TemplateAndPointerTypes_ReturnsEscapedText

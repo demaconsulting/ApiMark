@@ -34,7 +34,7 @@ sections:
           - id: ApiMarkMsbuild-ApiMarkTask-ForwardReferencePathsProperty
             title: ApiMarkTask shall forward the ApiMarkReferencePaths property to the tool as repeated --reference-paths flags for .NET builds.
             justification: |
-              Build authors need cross-assembly <inheritdoc/> resolution to work for
+              Build authors need cross-assembly `<inheritdoc/>` resolution to work for
               referenced assemblies without modifying the NuGet package reference or
               the build pipeline, mirroring how ApiMarkExclude forwards repeated
               --exclude flags for .NET builds.
@@ -44,14 +44,14 @@ sections:
           - id: ApiMarkMsbuild-ApiMarkTask-UseResponseFileForReferencePaths
             title: >-
               ApiMarkTask shall substitute the ApiMarkReferencePaths-derived
-              --reference-paths pairs with a single @<file> response-file argument
+              --reference-paths pairs with a single `@<file>` response-file argument
               when ApiMarkReferencePaths is non-empty, and shall create no response
               file when it is empty or unset.
             justification: |
               An extremely large, auto-harvested ApiMarkReferencePaths list could
               theoretically approach operating-system command-line length limits when
               forwarded as individual --reference-paths flags. Writing the paths to a
-              temporary response file and passing a single @<file> token avoids that
+              temporary response file and passing a single `@<file>` token avoids that
               risk for the common (dotnet) case. BuildArguments/BuildArgumentsForOutput
               are left unchanged and continue to return the full logical argument list;
               the response-file substitution is applied only to the arguments actually
@@ -72,7 +72,7 @@ sections:
               Auto-harvesting from @(ReferencePath) (populated by
               ResolveAssemblyReferences/ResolveProjectReferences) means projects require
               no manual configuration in the common case for cross-assembly
-              <inheritdoc/> resolution to work, mirroring how ApiMarkIncludePaths is
+              `<inheritdoc/>` resolution to work, mirroring how ApiMarkIncludePaths is
               auto-harvested from ClCompile AdditionalIncludeDirectories for C++
               builds. Explicitly setting the property to a non-empty value must suppress
               auto-harvesting so projects that need finer control (e.g. a curated subset
@@ -289,7 +289,7 @@ sections:
             tests:
               - ApiMarkTask_Execute_NamespaceDocItemWithoutNamespace_FailsWithError
           - id: ApiMarkMsbuild-ApiMarkTask-LogCodedToolWarnings
-            title: ApiMarkTask shall log each tool output line of the form "Warning APIMARK<digits>:" as an MSBuild warning with that code and the text after the prefix, once per task run however many output items repeat it, and shall keep logging every other output line, including a "Warning:" line without a code, as a message.
+            title: ApiMarkTask shall log each tool output line of the form `Warning APIMARK<digits>:` as an MSBuild warning with that code and the text after the prefix, once per task run however many output items repeat it, and shall keep logging every other output line, including a "Warning:" line without a code, as a message.
             justification: |
               A warning with a code is counted in the build summary and can be silenced with NoWarn; a
               message is invisible at the default verbosity. With several ApiMarkOutput items the tool runs

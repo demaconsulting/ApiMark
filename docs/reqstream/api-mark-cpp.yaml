@@ -104,8 +104,8 @@ sections:
         title: ApiMarkCpp shall render C++ names, signatures, and types literally in the headings, lists, link texts, paragraphs, and table cells of every output format, without changing their heading ids.
         tags: [system]
         justification: |
-          C++ declarations such as int* operator*(int* a, int* b), bool operator|(flags, flags), Box<int>, and
-          std::vector<int> contain characters that Markdown reads as emphasis, HTML tags, or table delimiters.
+          C++ declarations such as int* operator*(int* a, int* b), bool operator|(flags, flags), `Box<int>`, and
+          `std::vector<int>` contain characters that Markdown reads as emphasis, HTML tags, or table delimiters.
           Written raw, the documentation shows the wrong name, loses template arguments, or breaks lists and
           tables; changing heading ids would break links to the documentation.
         children:

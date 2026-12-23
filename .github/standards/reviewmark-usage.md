@@ -14,7 +14,7 @@ Read these standards first before applying this standard:
 ## Tool Help
 
 For commands, options, the `.reviewmark.yaml` format, review evidence, and error messages, run
-`dotnet reviewmark help` (ReviewMark 2.0.0-beta.2+). Topics: `configuration`, `elaborate`,
+`dotnet reviewmark help` (ReviewMark 2.0.0+). Topics: `configuration`, `elaborate`,
 `plan-and-report`, `evidence`, `enforcement`, `affected`, `command-line`, `troubleshooting`.
 
 CI writes the plan with `--plan docs/code_review_plan/generated/plan.md --enforce`, so an

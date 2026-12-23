@@ -162,7 +162,7 @@ sections:
               - ClangAstParser_Parse_ParTitle_ReturnsTitledSection
           - id: ApiMarkCpp-ClangAstParser-RenderInlineMarkup
             title: >-
-              ClangAstParser shall render formulas (\f$, \f(, \f[, \f{) as code spans inside the text they are
+              ClangAstParser shall render formulas (`\f$`, `\f(`, `\f[`, `\f{`) as code spans inside the text they are
               written in and keep the text after them, HTML tt and code tags as code spans, HTML a tags with an
               href that can be a link destination as Markdown links, @ref target as a code span, and
               @ref target "label" as the label followed by the target as a code span, leaving the text of an
@@ -207,13 +207,13 @@ sections:
           - id: ApiMarkCpp-ClangAstParser-JoinSplitLineText
             title: >-
               ClangAstParser shall join the text that clang splits into several text nodes within one source line
-              (at < and &) as written, without a separating space, so that std::vector<int>, operator<<, and
+              (at < and &) as written, without a separating space, so that `std::vector<int>`, operator<<, and
               const Widget& keep their spelling in summaries, details, list items, and see-also references, and a
               list item holding such text does not end the list.
             justification: |
               clang 18 and clang 22 split a line's text at < and &, and only a text node on a new source line
               carries a line number. Treating every text node as a new line inserted spaces into template and
-              operator names (std::vector <int >, operator < <), so a see-also reference no longer read as a C++
+              operator names (`std::vector <int >`, `operator < <`), so a see-also reference no longer read as a C++
               name, and ended a details list at a template argument.
             children:
               - Clang-AstDump-ExposesDocComments
@@ -275,7 +275,7 @@ sections:
               links, inline code, lists) through as written while converting Doxygen inline markup, and shall escape
               the heading syntax of prose (a # that starts a line and raw HTML h1 to h6 tags) but never inside code.
             justification: |
-              Written raw, <T> in A angle <T> and a < b && c > d is swallowed as an HTML tag. Doxygen supports
+              Written raw, `<T>` in A angle `<T>` and a < b && c > d is swallowed as an HTML tag. Doxygen supports
               Markdown in comments by default, so real headers rely on emphasis, links, and inline code, which must
               not be escaped. A heading in a comment would add a heading the page does not expect, whose anchor can
               collide with another.
@@ -327,10 +327,10 @@ sections:
             title: >-
               ClangAstParser shall show C++ text that has the form of a Markdown link with empty text or with its
               bracket directly after a name, bracket, parenthesis, or the > of a template argument list
-              (operator[](3), v[i](x), std::array<int, 3>[0](x)) as written, and shall replace a Markdown or HTML link
+              (`operator[](3)`, `v[i](x)`, `std::array<int, 3>[0](x)`) as written, and shall replace a Markdown or HTML link
               whose target is a relative Doxygen .html page by its text, outside code.
             justification: |
-              Markdown renders operator[](3) as a link to 3, which hides the C++ text and breaks the page, and a link
+              Markdown renders `operator[](3)` as a link to 3, which hides the C++ text and breaks the page, and a link
               to a page of a Doxygen site (group__Foo.html) leads nowhere in the generated documentation, while its
               text still reads well.
             tests:
@@ -484,7 +484,7 @@ sections:
               ClangAstParser shall return each owned typedef declaration and alias template as a type
               alias with its underlying type, template parameters, deprecation, and doc comment, and
               shall not return the implicit builtin typedefs clang declares. A dependent template name passed
-              as a template template argument shall keep its qualifier (apply<Q::template fn, T...>) with every
+              as a template template argument shall keep its qualifier (`apply<Q::template fn, T...>`) with every
               clang version.
             justification: |
               The generator documents typedef declarations and alias templates like using aliases,
@@ -531,14 +531,14 @@ sections:
               named after the parameter in scope at its depth and each dependent template-id named without a scope
               qualifier, the same with every clang version), including character literal arguments that hold
               a bracket or parenthesis (LiteralBox<'>'>) and arguments holding comparisons or shifts inside
-              parentheses, array bounds, or braces or without parentheses (Selector<TBox<int[2 > 1]>>,
-              Selector<NumberBox<1 << 2>>), with each comment in the arguments dropped and
+              parentheses, array bounds, or braces or without parentheses (`Selector<TBox<int[2 > 1]>>`,
+              `Selector<NumberBox<1 << 2>>`), with each comment in the arguments dropped and
               whitespace collapsed outside literals only (TextBox<"a  b">), naming a specialization whose written
               arguments do not end where its declaration continues (a template-id written with spaces around its
-              angle brackets, Selector<Box < int > >) as clang reports it rather than cut short, naming a
+              angle brackets, `Selector<Box < int > >`) as clang reports it rather than cut short, naming a
               specialization whose head goes on after preprocessor lines (a base clause chosen by #if/#else) with
               all its written arguments, naming each argument of an explicit specialization that a macro qualifies
-              (formatter<SPDLOG_NAMESPACE::stopwatch>) as clang resolves it, with a partial
+              (`formatter<SPDLOG_NAMESPACE::stopwatch>`) as clang resolves it, with a partial
               specialization's own template parameters, and shall not return implicit or explicit instantiations.
             justification: |
               The generator documents specializations from the parse result. clang reports a partial
@@ -546,10 +546,10 @@ sections:
               relate to the header, so the arguments are taken as written. A comment kept in the name could
               comment out its closing bracket, and the whitespace inside a string literal is part of its value.
               When the arguments are written through a macro, clang 22 qualifies a dependent template-id
-              (fmt::basic_string_view<Char>) and clang 18 does not, and the name gives the page path, so the bare
+              (`fmt::basic_string_view<Char>`) and clang 18 does not, and the name gives the page path, so the bare
               name, the one clang 18 can report, is used. A macro left in an argument names an entity the library
               never declares in the heading and the page path, and falling back to clang's arguments for a head
-              split by the preprocessor loses the non-type arguments (Boost's empty_value<T, N, true>).
+              split by the preprocessor loses the non-type arguments (Boost's `empty_value<T, N, true>`).
             tests:
               - ClangAstParser_Parse_MacroWrittenPartialSpecialization_DependentTemplateIdUnqualified
               - ClangAstParser_Parse_ClassTemplateSpecializations_ReturnsExplicitAndPartialOnly
@@ -656,7 +656,7 @@ sections:
               lines), and /* ... */ when the default is longer than 64 characters or cannot be represented.
             justification: |
               clang reports a default argument as an expression tree; rebuilding only literals dropped
-              defaults such as std::map<int, int>{} or FIXTURE_SCALE(2), so the parameter looked required,
+              defaults such as `std::map<int, int>{}` or FIXTURE_SCALE(2), so the parameter looked required,
               and expanded macros the header names. A default is never cut, because a cut expression is not
               valid C++, and never omitted, because the parameter would then look required. Joining lines
               that hold a line comment or a preprocessor conditional would give invalid C++, while a // inside a
@@ -682,7 +682,7 @@ sections:
               trailing return type, with the trailing type as the return type, also when a template argument,
               decltype operand, or exception-specification expression holds a character or string literal, whose
               whitespace is kept as written, or a template argument holds a comparison or shift, parenthesized or
-              not or inside array bounds (Box<1 < 2> (*(int))(double), void (TBox<int[N > 1 ? 1 : 2]>::*())(int)).
+              not or inside array bounds (`Box<1 < 2> (*(int))(double)`, `void (TBox<int[N > 1 ? 1 : 2]>::*())(int)`).
             justification: |
               clang spells a function type with the parameter list at the position of the name, so reading the
               return type from the last parenthesis broke every function returning a function pointer, array
@@ -789,7 +789,7 @@ sections:
               written, its access, its signature as declared, and its doc comment, and shall not return
               the instantiations of the template.
             justification: |
-              Member function templates such as template <typename T> T as() const; are part of a class's
+              Member function templates such as `template <typename T> T as() const;` are part of a class's
               API. They were dropped, so documented members were missing from the class reference.
               clang lists the instantiations it creates next to the template; they add no declaration of
               their own.
@@ -818,8 +818,8 @@ sections:
               as written: its type, the access specifier only when one is written, virtual, and a pack expansion.
             justification: |
               The class declaration line shows the class as declared. Without the class key every type read as a
-              class, and without the written access every base read as public, so struct Crtp : Base<Crtp> was
-              shown as class Crtp : public Base<Crtp>, and virtual and pack-expansion bases lost what made them so.
+              class, and without the written access every base read as public, so `struct Crtp : Base<Crtp>` was
+              shown as `class Crtp : public Base<Crtp>`, and virtual and pack-expansion bases lost what made them so.
             children:
               - Clang-AstDump-ExposesDeclarationDetails
             tests:
@@ -879,7 +879,7 @@ sections:
               parameters of an abbreviated function template (marked isImplicit).
             justification: |
               An abbreviated function template (void f(Numeric auto x)) has no template header; the invented
-              parameter (x:auto) produced an invalid template <auto x> header and a Template Parameters row x:auto.
+              parameter (x:auto) produced an invalid `template <auto x>` header and a Template Parameters row x:auto.
             children:
               - Clang-AstDump-ExposesDeclarationDetails
             tests:
@@ -890,7 +890,7 @@ sections:
               with the template argument list written after its name (clang's arguments when the text cannot be
               read, none when the arguments are deduced).
             justification: |
-              An explicit specialization (template <> const int &max_of<int>(...)) was shown as an overload of the
+              An explicit specialization (`template <> const int &max_of<int>(...)`) was shown as an overload of the
               primary template, which reads as a different API.
             children:
               - Clang-AstDump-ExposesDeclarationDetails
@@ -991,7 +991,7 @@ sections:
               template parameters, its value, and its doc comment, and shall not return implicit or explicit
               instantiations.
             justification: |
-              A variable template specialization such as size_v<int> is a separate definition with its own
+              A variable template specialization such as `size_v<int>` is a separate definition with its own
               value and documentation. Instantiations add no declaration of their own, and older clang
               versions do not mark them, so they must be told apart from specializations reliably.
             tests:

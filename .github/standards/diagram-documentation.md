@@ -42,28 +42,34 @@ Do not add a diagram when it:
   Do not hand-draw a competing description of the same structure; a diagram derived from
   it is fine, and the model wins when they disagree.
 - **Simple flows and relationships** in design or verification documents may use
-  Mermaid: a fenced code block of class `mermaid`, or a `.mmd` file referenced as a picture,
-  which the documentation pipeline's CanvasNet filter draws.
+  Mermaid or PlantUML: a fenced code block of class `mermaid` or `plantuml`, or a `.mmd` or `.puml`
+  file referenced as a picture, which PrintMark draws natively.
 - **Illustrative or marketing-quality figures** (README, user guide): SVG.
-- **Data charts**: VegaLite, with the data file kept beside the spec.
-- **3D or physical objects**: OpenSCAD. Rare for software documentation.
+- **Data charts**: Vega-Lite, with the data file kept beside the spec.
+- **3D or physical objects**: OpenSCAD. Rare for software documentation. PrintMark cannot embed
+  OpenSCAD yet, so a committed PNG or SVG render is required in documents.
 - **Composite figures** (charts, models, or document pages arranged with labels): an SVG
-  that embeds the other sources.
+  that embeds the other sources. PrintMark never loads what a picture names, so a composite SVG
+  must be flattened to a self-contained SVG or rendered to a PNG before a document uses it.
 
 # Source and Rendered Output
 
 - **Always commit the source** (`.svg`, `.mmd`, `.scad`, `.vl.json`, and any data it uses). The
   source is the maintainable artifact and is reviewed like code.
-- **In documents built by the Pandoc pipeline, reference the source directly** (for example
-  `![Flow](flow.mmd)` or `![Sales](sales.vl.json)`) and commit no PNG: the CanvasNet filter draws
-  the picture during the build and caches it under `docs/generated/canvasnet/`, which is never
-  committed. Keep such a source beside the document that uses it, or in `docs/images/`, with its
-  embedded assets and data in that folder or below.
-- **Commit the rendered PNG only when a consumer outside the Pandoc pipeline cannot use the source
+- **In PrintMark documents, reference the source directly** (for example `![Flow](flow.mmd)`,
+  `![Sales](sales.vl.json)`, or a `.svg`) and commit no PNG: PrintMark draws the picture natively
+  as vector graphics during the build and keeps no cache. This covers SVG, Mermaid, PlantUML, and
+  Vega-Lite. Keep such a source beside the document that uses it, or in `docs/images/`, with its
+  embedded assets and data in that folder or below (list `docs/images` in the project's
+  `resource-path` when it is not beside the document).
+- **Sources PrintMark cannot embed yet** (PDF pages, Visio, PowerPoint, OpenSCAD; tracked as
+  demaconsulting/PrintMark#26) and composite SVGs: render them with the `canvasnet` CLI to SVG
+  (`flatten`) or PNG and reference the render from the document.
+- **Commit the rendered PNG when a consumer outside PrintMark cannot use the source
   directly.** For example, the README is published in the NuGet package, which does not reliably
   render external SVG, so its image is a committed PNG.
 - Composite SVGs that embed `.mmd`, `.scad`, `.vl.json`, or document files can only be drawn
-  by CanvasNet: outside the Pandoc pipeline a PNG (or a flattened SVG) is always required for them.
+  by CanvasNet: a PNG (or a flattened SVG) is always required for them.
 - For a figure with a committed PNG, keep the source and the PNG together in `docs/images/` with
   matching base names (`name.svg` and `name.png`).
 - In every case keep embedded assets and data in the source's folder or below, so a figure moves

@@ -128,8 +128,10 @@ words:
   - NOSONAR
   - ostream
   - pasteable
+  - pdfa
   - pointee
   - popas
+  - printmark
   - regcall
   - renderable
   - REQDOC
@@ -165,6 +167,7 @@ words:
   - vectorcall
   - venv
   - virtuals
+  - Visio
   - vmode
   - Werror
   - Wextra

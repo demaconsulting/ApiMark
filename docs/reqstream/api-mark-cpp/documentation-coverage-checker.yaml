@@ -54,7 +54,7 @@ sections:
             justification: |
               Template parameters must be enforced the same way as function parameters, so a template is held to
               the same documentation bar as a function. Enforcement for .NET and C++ checks that each declaration
-              has a summary and checks neither <param> nor @param text, so a missing @param is never reported; a
+              has a summary and checks neither `<param>` nor @param text, so a missing @param is never reported; a
               missing @tparam, being reported where @param would be, is not reported either. Completeness checking
               of @param, @tparam, and @return remains a possible future enhancement that would cover both together.
             tests:

@@ -86,7 +86,8 @@ verification approach.
 # Writing Guidelines
 
 - Name scenarios clearly ("Valid input returns parsed result", not "Test 1")
-- Use verbal cross-references - not markdown hyperlinks (break in PDF)
+- Use verbal cross-references - not markdown hyperlinks (links work only within the one compiled PDF; see
+  `technical-documentation.md`)
 - Use Mermaid diagrams to supplement (not replace) text
 
 # Quality Checks

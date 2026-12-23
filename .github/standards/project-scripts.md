@@ -94,23 +94,23 @@ VSTest runs `dotnet test <path> --logger trx`; both write results to `artifacts/
   afterwards. A scoped run never substitutes for the full gate; say which gates ran in your report.
 - **Documentation-only changes** need no build. Run `pwsh ./fix.ps1 -Changed`, then
   `pwsh ./lint.ps1 -All` before the pull request.
-- **Do not guess switches.** Run `pwsh ./<script> -Help` when unsure; a call without a scope fails.
+- **Do not guess switches.** Run the script with no arguments (or `-Help`) to see its usage.
 
 # Modifying the Scripts (ALL Agents)
 
 - **The three scripts belong to the project.** Extend them as the project grows: add checks,
   fixers, steps, tool versions, and optional focus parameters at the `[PROJECT-SPECIFIC]` blocks.
-- **`scripts/ProjectScripts.psm1` is shared verbatim.** It holds the logic common to every
-  repository (usage text, argument validation, changed-file discovery, project graph). It is
-  delivered by the Agents release zip, which is extracted into the repository root and so places
-  the module at `scripts/ProjectScripts.psm1`. Never edit it in a consuming repository; update it
-  only by extracting a newer release. If it must change for every
-  repository, change it in the Agents repository (`src/scripts/ProjectScripts.psm1`) instead.
+- **`scripts/ProjectScripts.psm1` is shared verbatim.** It holds the logic common to every repository (usage text,
+  argument validation, changed-file discovery, project graph). It is delivered by the Agents release zip, extracted into
+  the repository root. Never edit it in a consuming repository; update it only by extracting a newer release. If it must
+  change for every repository, change it in the Agents repository (`src/scripts/ProjectScripts.psm1`) instead.
 - **Repository-specific behavior** (extra checks or fixers, runtime-read maps, alias maps, project roots,
   input filters) goes in the `[PROJECT-SPECIFIC]` blocks of the scripts, never in the module.
 - **`-All` must keep doing the full job.** Adding a check or fixer means `-All` runs it; it must
   also appear in the usage text and be a valid `-Check` name.
 - **Never remove or weaken a check** (or a test step) to make lint or tests pass.
+- **A tool used in its own pipeline runs its fresh build** in scripts and CI, after its tests and `--validate`
+  pass; never pin its own release in `.config/dotnet-tools.json`.
 - **Keep the usage text accurate and short** (about 25 lines or fewer). Update it whenever
   switches, checks, or fixers change.
 - **`-DryRun` must reflect the real selection.** Whatever `-Changed`, `-Check`, or (where it exists) `-Project`

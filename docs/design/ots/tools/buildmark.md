@@ -24,7 +24,7 @@ BuildMark is installed as a `dotnet` tool via the `dotnet-tools.json` manifest a
 before the pipeline documentation step. It is invoked once per release pipeline run after the
 build and test steps succeed. The tool reads `GH_TOKEN`, `GITHUB_REPOSITORY`, and
 `GITHUB_RUN_ID` from the GitHub Actions environment and writes its output to
-`docs/build_notes/generated/build_notes.md`. That file is then consumed by Pandoc to produce
-the build-notes HTML, which WeasyPrint converts to the release PDF. No runtime configuration
+`docs/build_notes/generated/build_notes.md`. That file is then compiled by PrintMark into the
+build-notes release PDF. No runtime configuration
 file is required beyond the standard GitHub Actions environment variables. Disposal is implicit:
 the tool exits after writing its output file.

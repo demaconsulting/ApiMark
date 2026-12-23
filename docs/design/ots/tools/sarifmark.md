@@ -21,6 +21,6 @@ in the release artifacts and compliance review.
 SarifMark is installed as a `dotnet` tool via the `dotnet-tools.json` manifest. It is invoked
 during the CI pipeline after the CodeQL code scanning step produces its SARIF output file. The
 tool reads the SARIF file path from its command-line arguments and writes its markdown output to
-`docs/code_quality/generated/`. Pandoc then converts this markdown to HTML and WeasyPrint
-produces the code quality PDF. No initialization or disposal steps are required; the tool reads
+`docs/code_quality/generated/`. PrintMark then compiles this markdown into the code quality
+PDF. No initialization or disposal steps are required; the tool reads
 its input, writes its output, and exits.

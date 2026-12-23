@@ -1,0 +1,53 @@
+---
+# PrintMark OTS requirements
+#
+# Requirements for the PrintMark document compiler used to compile the Markdown documents to PDF.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: PrintMark Requirements
+        requirements:
+          - id: ApiMark-OTS-PrintMark
+            title: >-
+              PrintMark shall compile Markdown document collections to PDF documents that carry the
+              document metadata and content.
+            justification: |
+              DemaConsulting.PrintMark.Tool compiles the Markdown source of each documentation
+              collection directly to a PDF document as part of the documentation build pipeline. The
+              release documents must carry the expected title, author, and subject metadata and the
+              document content. CI compiles in strict mode, so a compilation that completes without
+              errors has also passed the PDF/A checks of PrintMark and resolved every link. The
+              self-validation of PrintMark shows that the installed tool compiles a sample to a PDF,
+              and FileAssert assertions on each generated PDF show that the documents of this
+              repository were compiled with their metadata, pages, and content.
+            tags: [ots]
+            tests:
+              - PrintMark_CompileSample
+              - PrintMark_BuildNotesPdf
+              - PrintMark_CodeQualityPdf
+              - PrintMark_ReviewPlanPdf
+              - PrintMark_ReviewReportPdf
+              - PrintMark_DesignPdf
+              - PrintMark_VerificationPdf
+              - PrintMark_UserGuidePdf
+              # NOTE: PrintMark_RequirementsPdf and PrintMark_TraceMatrixPdf cannot be listed here
+              # because they run AFTER ReqStream in the CI pipeline. ReqStream publishes the
+              # requirements document and trace matrix first, then those PDFs are compiled from the
+              # published Markdown - a temporal dependency that prevents their test evidence from
+              # being available at requirements-publishing time.
+
+          - id: ApiMark-OTS-PrintMark-Diagrams
+            title: PrintMark shall draw the diagrams and pictures referenced by the Markdown into the PDF documents.
+            justification: |
+              The design document shows the architecture views rendered from the SysML2 model and
+              Mermaid diagrams written in the Markdown, and the user guide shows pictures. A diagram
+              or picture that is missing from the PDF would leave the released document incomplete,
+              and strict mode keeps a missing picture a warning rather than an error, so the drawing
+              needs its own evidence. PrintMark writes an "[Image: ...]" placeholder for a diagram or
+              picture it cannot find or read; FileAssert asserts that the design and user guide PDFs
+              contain no such placeholder.
+            tags: [ots]
+            tests:
+              - PrintMark_DesignPdf
+              - PrintMark_UserGuidePdf
