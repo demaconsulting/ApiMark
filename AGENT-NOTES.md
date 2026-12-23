@@ -8,18 +8,18 @@
 
 ## Build, Test, and Tooling
 
-- [2026-12-15] Sub-agent shells did not inherit APIMARK_CLANG_PATH, so C++ tests could not find clang; setting it to
-  C:\Program Files\LLVM\22.1.8\bin\clang.exe fixed it (ApiMark.Cpp.Tests)
+- [2026-12-15] On Windows, clang was not on PATH but in a version-named folder under C:\Program Files\LLVM, and
+  sub-agent shells did not inherit APIMARK_CLANG_PATH; pointing it at that clang.exe fixed C++ tests (ApiMark.Cpp.Tests)
 - [2026-12-16] Agents working in a git worktree wrote into the main checkout via relative paths several times; absolute
   paths rooted at the worktree avoided it (worktree sessions)
-- [2026-12-18] ANTLR regeneration failed with the Java 1.8 on PATH; a JDK 11+ invoked by full path worked
+- [2026-12-18] ANTLR regeneration failed with an older Java first on PATH; a JDK 11+ invoked by its full path worked
   (src/ApiMark.Vhdl/VhdlAst/Grammar/PROVENANCE.md)
 - [2026-12-20] A test caps tool help cards at 6000 characters; help additions exceeded it in output.md and cpp.md, and
   trimming fixed it (ApiMark.Tool.Tests, #199, #204)
-- [2026-12-21] WSL clang 18.1.3 rejects [[deprecated]] on a concept, failing 2 C++ tests there while CI passes; a
-  WSL-only edit of the fixture let the rest run (DeprecatedConceptFixtures.h)
-- [2026-12-22] WSL had no network for fuzz runs; a WSL-only copy with NuGet audit off and FileAssert's hash-checked
-  libfuzzer-dotnet binary ran (fuzz/run-fuzz.ps1)
+- [2026-12-21] Ubuntu's clang 18.1.3 rejects [[deprecated]] on a concept, failing 2 C++ tests locally while CI passes;
+  a local-only edit of the fixture let the rest run (DeprecatedConceptFixtures.h)
+- [2026-12-22] When WSL had no network, local fuzz runs worked from a WSL-only copy with NuGet audit off and a
+  hash-checked libfuzzer-dotnet binary copied in from another fuzzing repository (fuzz/run-fuzz.ps1)
 - [2026-12-22] macOS CI Build job lost its runner about 47 minutes into Build several times; rerunning the failed job
   passed (#197)
 - [2026-12-23] PrintMark --strict failed on link-shaped prose (PM0006) and glyphs missing from its fonts (PM0035) that
