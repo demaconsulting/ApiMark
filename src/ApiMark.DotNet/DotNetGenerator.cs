@@ -1990,7 +1990,7 @@ public sealed class DotNetGeneratorOptions
     ///         in the index tables. A file and a <c>NamespaceDoc</c> class are two equal ways to write the
     ///         same text, so a namespace documented by both is an error. A namespace with no page (not in
     ///         the documented API) gets warning <c>APIMARK002</c> and its text is ignored. A blank value
-    ///         counts as no text. Keys are compared ordinally.
+    ///         counts as no text. Keys are compared exactly.
     ///     </para>
     /// </remarks>
     public IReadOnlyDictionary<string, string> NamespaceDocs { get; set; } = new Dictionary<string, string>();

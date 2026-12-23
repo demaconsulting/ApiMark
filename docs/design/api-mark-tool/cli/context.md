@@ -74,7 +74,7 @@ argument array.
 - `ReferencePaths`: used to resolve cross-assembly `<inheritdoc/>`.
 - `ExternalLinks`: blank values are skipped.
 - `NamespaceDocs`: split at the first `=` (the path may hold more); blank values are skipped; namespaces are
-  compared ordinally and trimmed, so mapping one namespace twice is an argument error.
+  trimmed and compared exactly (ordinal), so mapping one namespace twice is an argument error.
 - `EnforceDocs`: `Public`, `PublicAndProtected`, or `All`; absent disables enforcement.
 
 **Scope** (`DemaConsulting.FileScope.Scope`, read-only property) — the run's trusted scope,

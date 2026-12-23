@@ -168,7 +168,7 @@ public sealed class CppGeneratorOptions
     ///     description in the <c>api.md</c> table. A file and a namespace doc comment are two equal ways
     ///     to write the same text, so a namespace documented by both is an error. A namespace with no
     ///     page (no documented declarations) gets warning <c>APIMARK002</c> and its text is ignored. A
-    ///     blank value counts as no text. Keys are compared ordinally; the global namespace cannot be
+    ///     blank value counts as no text. Keys are compared exactly; the global namespace cannot be
     ///     mapped.
     /// </remarks>
     public IReadOnlyDictionary<string, string> NamespaceDocs { get; set; } = new Dictionary<string, string>();

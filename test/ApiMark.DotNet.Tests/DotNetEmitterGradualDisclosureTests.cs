@@ -1,6 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
-// cspell:ignore resetint resetstring undertie Bint Fyint xint
+// cspell:ignore resetint resetstring undertie Bint Fyint xint FEFF
 
 using System.Text.RegularExpressions;
 using ApiMark.Core;
