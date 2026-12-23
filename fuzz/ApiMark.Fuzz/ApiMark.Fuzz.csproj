@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Fuzz harness for ApiMark. This project is deliberately outside ApiMark.slnx and outside the project roots of
+       build.ps1, so the normal build and test runs never see it. Build it with 'pwsh ./fuzz/run-fuzz.ps1 -Mode Build'.
+       The libraries it references target net10.0 only, so the .NET 10 SDK is enough. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>ApiMark.Fuzz</AssemblyName>
+    <RootNamespace>ApiMark.Fuzz</RootNamespace>
+
+    <!-- Code Quality Configuration -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+  </PropertyGroup>
+
+  <!-- Fuzzing Dependencies -->
+  <ItemGroup>
+    <!-- SharpFuzz is pinned to an exact version: it must match the pinned sharpfuzz.commandline tool that instruments
+         the assemblies, and is bumped together with it. Only this executable references it; the code under test and
+         the replay tests do not. -->
+    <PackageReference Include="SharpFuzz" Version="[2.3.0]" />
+  </ItemGroup>
+
+  <!-- Code Analysis Dependencies -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="11.0.101">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.38.0.16364">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!-- Project References -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ApiMark.Cpp\ApiMark.Cpp.csproj" />
+  </ItemGroup>
+
+</Project>

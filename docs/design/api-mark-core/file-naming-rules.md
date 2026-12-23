@@ -57,7 +57,8 @@ The braces `{` and `}` are structural (NR-04, NR-13) and are kept.
 
 #### NR-07 Trailing dot and empty names
 
-A trailing dot becomes `_`. An empty name becomes `_`.
+A trailing dot becomes `_`. An empty name becomes `_`. The trailing dot is checked after the truncation of NR-09,
+so a truncated name never ends in a dot.
 
 #### NR-08 Windows reserved device names
 
@@ -67,7 +68,11 @@ superscript digit variants), `_` is appended to that part: `CON` is `CON_`, `Con
 #### NR-09 Unicode form and length
 
 Names are normalized to Unicode form C. A name longer than 200 UTF-16 code units is truncated (without
-splitting a surrogate pair); any collision this causes is resolved by NR-15.
+splitting a surrogate pair); any collision this causes is resolved by NR-15. The rules apply in this order: NR-06,
+the truncation, NR-07, then NR-08. When the suffix of NR-08 makes a name longer than 200 code units, the name is
+truncated again and NR-07 is applied again, so every escaped name is at most 200 code units long and legal. A name
+that is not well-formed UTF-16 (a lone surrogate) cannot be normalized and is rejected with `ArgumentException`; the
+names ApiMark reads are always well-formed.
 
 #### NR-10 Members
 

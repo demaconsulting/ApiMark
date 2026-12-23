@@ -18,6 +18,8 @@ sections:
               - MarkdownEscaper_Escape_Backslash_IsDoubled
               - MarkdownEscaper_Escape_AmpersandBeforeLetterOrHash_IsEscaped
               - MarkdownEscaper_Escape_ReferenceAmpersand_IsKept
+              - MarkdownEscaper_Escape_RandomText_IsSingleLineAndUnescapesToJoinedText
+              - MarkdownEscaper_Escape_RandomText_KeepsSlugOfJoinedText
           - id: ApiMarkCore-MarkdownEscaper-KeepInWordUnderscores
             title: MarkdownEscaper shall leave a run of underscores unescaped when both its neighbors are letters or digits, and escape every other underscore.
             justification: |
@@ -43,6 +45,7 @@ sections:
             tests:
               - MarkdownEscaper_Escape_LineBreaks_BecomeOneSpace
               - MarkdownEscaper_CodeSpan_LineBreaks_BecomeOneSpace
+              - MarkdownEscaper_Escape_RandomText_IsSingleLineAndUnescapesToJoinedText
           - id: ApiMarkCore-MarkdownEscaper-EscapeClosingHashes
             title: MarkdownEscaper shall backslash-escape the first number sign of a trailing run of number signs, followed only by spaces or tabs, that starts the text or follows a space or tab, and leave every other number sign unescaped.
             justification: |
@@ -68,6 +71,8 @@ sections:
               - MarkdownEscaper_EscapeCompact_LinkShapedPair_IsEscaped
               - MarkdownEscaper_EscapeCompact_OtherCharacters_EscapedAsEscape
               - MarkdownEscaper_EscapeCompact_EscapedHeading_KeepsSlugOfRawText
+              - MarkdownEscaper_EscapeCompact_RandomText_LeavesOnlyBalancedNonLinkBrackets
+              - MarkdownEscaper_Escape_RandomText_KeepsSlugOfJoinedText
           - id: ApiMarkCore-MarkdownEscaper-CodeSpanFence
             title: MarkdownEscaper shall write code as an inline code span without backslash escapes, with a fence longer than the longest backtick run of the code, with one space of padding when the code starts or ends with a backtick or starts and ends with a space and is not all spaces, and as an empty string when the code is empty.
             justification: |
@@ -95,6 +100,8 @@ sections:
               - MarkdownEscaper_EscapeHeadingSyntax_BlockQuoteAndListItemHeadings_AreEscaped
               - MarkdownEscaper_EscapeHeadingSyntax_ThematicBreakAfterBlankLine_IsKept
               - MarkdownEscaper_EscapeHeadingSyntax_AppliedTwice_SameAsOnce
+              - MarkdownEscaper_EscapeHeadingSyntax_RandomProse_IsIdempotent
+              - MarkdownEscaper_EscapeHeadingSyntax_RandomProse_OnlyInsertsBackslashBeforeHeadingMarkers
           - id: ApiMarkCore-MarkdownEscaper-KeepListItemFences
             title: MarkdownEscaper's prose heading escaping shall treat a fenced code block that opens inside a list item — right after the item's markers or at most three columns past the content column of the innermost open list item — as fenced code, copying its lines unchanged until its closing fence or the first non-blank line indented less than that content column.
             justification: |

@@ -13,6 +13,9 @@ documents:
   WeasyPrint, the SVG views rendered by SysML2Tools, and the analysis task recorded by SonarScanner,
   which has no self-validation.
 - **Test run**: xUnit is verified by the ApiMark tests it runs; if it did not work, no test could pass.
+- **Corpus replay**: SharpFuzz and LibFuzzer are verified by the replay tests of the committed fuzz corpus
+  (`test/ApiMark.Fuzz.Tests`), which run every seed, including the inputs of earlier findings, through the fuzz
+  targets that SharpFuzz instruments; the scheduled fuzz campaign is supplementary evidence.
 
 ## Verification Strategy
 

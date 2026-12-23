@@ -71,6 +71,7 @@ words:
   - desync
   - distinguishability
   - Dlanguage
+  - dnlib
   - docstrings
   - downcasting
   - DOWNTO
@@ -96,6 +97,7 @@ words:
   - Ldflda
   - libclang
   - libext
+  - libfuzzer
   - Linkification
   - linkified
   - linkifies
@@ -138,7 +140,9 @@ words:
   - sarif
   - Sensmetry
   - setext
+  - sharpfuzz
   - shopt
+  - slnx
   - sonarscanner
   - Stfld
   - swiftasynccall

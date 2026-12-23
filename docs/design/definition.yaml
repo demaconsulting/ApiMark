@@ -71,11 +71,13 @@ input-files:
   - docs/design/ots/tools/buildmark.md
   - docs/design/ots/tools/canvasnet.md
   - docs/design/ots/tools/fileassert.md
+  - docs/design/ots/tools/libfuzzer.md
   - docs/design/ots/tools/lintmark.md
   - docs/design/ots/tools/pandoc.md
   - docs/design/ots/tools/reqstream.md
   - docs/design/ots/tools/reviewmark.md
   - docs/design/ots/tools/sarifmark.md
+  - docs/design/ots/tools/sharpfuzz.md
   - docs/design/ots/tools/sonarmark.md
   - docs/design/ots/tools/sonarscanner.md
   - docs/design/ots/tools/sysml2tools.md

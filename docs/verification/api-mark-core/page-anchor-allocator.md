@@ -5,7 +5,9 @@
 PageAnchorAllocator is verified by unit tests in `PageAnchorAllocatorTests`. The unit has no
 dependencies to mock: each test creates an allocator (or calls the static `Slug`), adds headings
 and anchors, and asserts the returned ids against the ids GitHub (github-slugger) gives the same
-text, worked out by hand. No file system is used.
+text, worked out by hand. No file system is used. Property tests check the documented invariants over generated text
+and pages: each uses a fixed seed of the seeded generator `RandomText` (in `ApiMark.Core.TestHelpers`) and a fixed
+number of inputs, so a failure names its seed, iteration, and input and reproduces exactly.
 
 ### Test Environment
 
@@ -24,6 +26,10 @@ N/A - the standard .NET test runner is sufficient; the tests use only in-memory 
   slug returns `""` and is not recorded.
 - A heading added after an anchor throws `InvalidOperationException`; null text throws
   `ArgumentNullException`.
+- Over generated text and pages: a slug holds only hyphens and the characters listed above, never an ASCII upper-case
+  letter, is idempotent, and ignores surrounding spaces and tabs; every heading id and every non-empty anchor id of a
+  page is unique and is the slug or the slug followed by `-` and a positive number; an anchor id is empty exactly when
+  its slug is; a page gives the same ids every time; and a heading after any anchor throws.
 
 ### Test Scenarios
 
@@ -89,3 +95,14 @@ page has a heading `Baz`. Tested by `PageAnchorAllocator_AddAnchor_SlugOfHeading
 
 **Null text**: Verifies that `Slug`, `AddHeading`, and `AddAnchor` throw `ArgumentNullException`
 for null text. Tested by `PageAnchorAllocator_Methods_NullText_ThrowArgumentNullException`.
+
+**Property: slug characters and idempotence**: Verifies, over 1,000 generated texts, the slug properties above. Tested
+by `PageAnchorAllocator_Slug_RandomText_KeepsOnlyIdCharactersAndIsIdempotent`.
+
+**Property: unique, numbered, deterministic ids**: Verifies, over 300 generated pages whose heading and anchor texts
+mostly collide, the id properties above. Tested by
+`PageAnchorAllocator_AddHeadingThenAnchor_RandomSequence_IdsAreUniqueNumberedAndDeterministic`.
+
+**Property: no heading after an anchor**: Verifies, over 300 generated pages, that a heading added after an anchor,
+including an anchor whose id is empty, throws `InvalidOperationException`. Tested by
+`PageAnchorAllocator_AddHeading_AfterRandomAnchor_ThrowsInvalidOperationException`.

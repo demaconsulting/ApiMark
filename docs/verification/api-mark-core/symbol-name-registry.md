@@ -5,7 +5,10 @@
 SymbolNameRegistry, FileNameRules, and LinkPath are verified with unit tests in
 `test/ApiMark.Core.Tests` (`SymbolNameRegistryTests`, `FileNameRulesTests`, `LinkPathTests`) that call the
 real implementation. End-to-end uniqueness, legality, and link resolution are verified by
-`DotNetFileNamingTests`, `CppFileNamingTests`, `CppFixtureFileNamingTests`, and `VhdlFileNamingTests`.
+`DotNetFileNamingTests`, `CppFileNamingTests`, `CppFixtureFileNamingTests`, and `VhdlFileNamingTests`. Property tests
+check the documented invariants of `FileNameRules` and `LinkPath` over generated names and paths: each uses a fixed
+seed of the seeded generator `RandomText` (in `ApiMark.Core.TestHelpers`) and a fixed number of inputs, so a
+failure names its seed, iteration, and input and reproduces exactly.
 
 ### Test Environment
 
@@ -21,11 +24,29 @@ N/A - standard test environment using the .NET test runner is sufficient. The C+
 - The result does not depend on registration order, and generated paths are legal and unique without
   regard to case.
 - Registry misuse throws.
+- Over generated names, including names at the length limit: every escaped name is a non-empty legal segment of at most
+  200 code units, the transformed flag is set exactly when the name changed or holds braces, and a name that is already
+  legal, in form C, brace-free, and short enough is unchanged. Over generated paths: an escaped destination holds no
+  link-hostile character and decodes back to the raw destination, and a relative destination resolves to its target.
 
 ### Test Scenarios
 
 **FileNameRules tests** (`FileNameRules_Escape_*`, `FileNameRules_IsLegalSegment_*`): Verify each escape
 rule NR-06 to NR-09 with exact outputs and the legality predicate.
+
+**FileNameRules_Escape_DotAtTruncationBoundary_ReplacesTrailingDot** and
+**FileNameRules_Escape_LongestReservedName_StaysWithinMaxLength**: Verify the order of the rules at the length limit:
+a name whose truncation ends at a dot gets `_` in its place, and a reserved device name of the longest length stays at
+200 code units after its base name gets the `_` suffix, with no trailing dot. Regression tests for defects found by the
+property tests.
+
+**FileNameRules_Escape_RandomName_ReturnsLegalBoundedSegment**, **..._RandomName_TransformedFlagMatchesChange**,
+**..._RandomLegalName_IsUnchanged**: Verify the name properties above over 1,000 generated names (and 300 names with a
+dot, a surrogate pair, a space, or a decomposed letter at the length limit, some starting with a reserved device name).
+
+**LinkPath_Escape_RandomPath_RoundTripsWithoutLinkHostileCharacters**,
+**LinkPath_Relative_RandomPages_ResolvesToTarget**: Verify the path properties above over 1,000 generated destinations
+and pages whose names are escaped by `FileNameRules`.
 
 **SymbolNameRegistry_Resolve_UniqueNames_AreUnchanged**, **..._IdentityName_BeatsTransformedName**,
 **..._NamespaceAndType_NamespaceWins**, **..._ReservedName_KeepsNameAndDisplacesSymbol**,

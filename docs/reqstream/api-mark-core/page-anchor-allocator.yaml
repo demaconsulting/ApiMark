@@ -19,6 +19,7 @@ sections:
               - PageAnchorAllocator_Slug_AlphabeticSymbols_AreKept
               - PageAnchorAllocator_Slug_CapitalIWithDotAbove_LowerCasesLikeJavaScript
               - PageAnchorAllocator_Slug_NoIdCharacters_ReturnsEmpty
+              - PageAnchorAllocator_Slug_RandomText_KeepsOnlyIdCharactersAndIsIdempotent
           - id: ApiMarkCore-PageAnchorAllocator-NumberHeadingsLikeRenderer
             title: PageAnchorAllocator shall give the headings of a page, added in page order, the ids a renderer gives them, numbering a repeated base id -1, -2, and so on and skipping any id already taken, including an empty base id.
             justification: |
@@ -29,6 +30,7 @@ sections:
               - PageAnchorAllocator_AddHeading_GeneratedIdTaken_SkipsToNextNumber
               - PageAnchorAllocator_AddHeading_EmptySlug_NumbersFromEmpty
               - PageAnchorAllocator_AddHeading_EscapedAndRawText_ShareIdAndNumber
+              - PageAnchorAllocator_AddHeadingThenAnchor_RandomSequence_IdsAreUniqueNumberedAndDeterministic
           - id: ApiMarkCore-PageAnchorAllocator-AnchorsAvoidEveryId
             title: PageAnchorAllocator shall give each explicit anchor the base id of its text when that id is free, and otherwise number it past every heading id and every earlier anchor id of the page.
             justification: |
@@ -38,6 +40,7 @@ sections:
             tests:
               - PageAnchorAllocator_AddAnchor_SlugOfHeading_NumberedPastHeading
               - PageAnchorAllocator_AddAnchor_RepeatedText_NumberedPastHeadingsAndEarlierAnchors
+              - PageAnchorAllocator_AddHeadingThenAnchor_RandomSequence_IdsAreUniqueNumberedAndDeterministic
           - id: ApiMarkCore-PageAnchorAllocator-EmptySlugWritesNoAnchor
             title: PageAnchorAllocator shall return an empty id, and record nothing, for an anchor whose text has an empty base id.
             justification: |
@@ -45,6 +48,7 @@ sections:
               writes no anchor; it then takes no part in the numbering.
             tests:
               - PageAnchorAllocator_AddAnchor_EmptySlug_ReturnsEmptyAndRecordsNothing
+              - PageAnchorAllocator_AddHeadingThenAnchor_RandomSequence_IdsAreUniqueNumberedAndDeterministic
           - id: ApiMarkCore-PageAnchorAllocator-RejectHeadingAfterAnchor
             title: PageAnchorAllocator shall reject a heading added after the first anchor with InvalidOperationException.
             justification: |
@@ -53,6 +57,7 @@ sections:
               repeated id.
             tests:
               - PageAnchorAllocator_AddHeading_AfterAddAnchor_ThrowsInvalidOperationException
+              - PageAnchorAllocator_AddHeading_AfterRandomAnchor_ThrowsInvalidOperationException
           - id: ApiMarkCore-PageAnchorAllocator-RejectNullText
             title: PageAnchorAllocator shall reject null text with ArgumentNullException.
             justification: |

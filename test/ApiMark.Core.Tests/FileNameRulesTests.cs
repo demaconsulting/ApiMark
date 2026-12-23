@@ -1,4 +1,5 @@
 using ApiMark.Core;
+using ApiMark.Core.TestHelpers;
 using Xunit;
 
 namespace ApiMark.Core.Tests;
@@ -140,6 +141,48 @@ public class FileNameRulesTests
         Assert.True(transformed);
     }
 
+    /// <summary>
+    ///     Validates that an over-long name whose truncation ends at a dot is still a legal segment: the dot
+    ///     that truncation leaves at the end is replaced.
+    /// </summary>
+    /// <remarks>Regression test for a defect found by the property tests of this class.</remarks>
+    [Fact]
+    public void FileNameRules_Escape_DotAtTruncationBoundary_ReplacesTrailingDot()
+    {
+        // Arrange: a name whose last character after truncation is a dot
+        var name = new string('a', FileNameRules.MaxNameLength - 1) + ".tail";
+
+        // Act
+        var result = FileNameRules.Escape(name, out var transformed);
+
+        // Assert
+        Assert.Equal(new string('a', FileNameRules.MaxNameLength - 1) + "_", result);
+        Assert.True(FileNameRules.IsLegalSegment(result));
+        Assert.True(transformed);
+    }
+
+    /// <summary>
+    ///     Validates that a reserved device name of the longest length stays within the longest length after
+    ///     its base name gets the underscore suffix, and stays a legal segment.
+    /// </summary>
+    /// <remarks>Regression test for a defect found by the property tests of this class.</remarks>
+    [Fact]
+    public void FileNameRules_Escape_LongestReservedName_StaysWithinMaxLength()
+    {
+        // Arrange: a reserved base name followed by a dot, filled to the longest length, ending in a dot once
+        // the suffix pushes its last character out
+        var name = "CON." + new string('x', FileNameRules.MaxNameLength - 6) + ".y";
+
+        // Act
+        var result = FileNameRules.Escape(name, out var transformed);
+
+        // Assert
+        Assert.Equal(FileNameRules.MaxNameLength, result.Length);
+        Assert.Equal("CON_." + new string('x', FileNameRules.MaxNameLength - 6) + "_", result);
+        Assert.True(FileNameRules.IsLegalSegment(result));
+        Assert.True(transformed);
+    }
+
     /// <summary>Validates that a null name is rejected.</summary>
     [Fact]
     public void FileNameRules_Escape_NullName_ThrowsArgumentNullException()
@@ -216,5 +259,138 @@ public class FileNameRulesTests
     {
         // Arrange / Act / Assert
         Assert.True(FileNameRules.IsLegalSegment(name));
+    }
+
+    // =========================================================================
+    // Property tests: invariants checked over many generated inputs
+    // =========================================================================
+
+    /// <summary>The number of generated names each property test checks.</summary>
+    private const int PropertyIterations = 1000;
+
+    /// <summary>The number of generated names at the length limit each property test checks.</summary>
+    private const int LongNameIterations = 300;
+
+    /// <summary>
+    ///     The fragments of generated raw names: reserved device names, dots, braces, every replaced character,
+    ///     controls, and characters that Unicode normalization changes.
+    /// </summary>
+    private static readonly string[] NameFragments =
+    [
+        "CON", "con", "Prn", "aux", "NUL", "COM1", "com9", "LPT1", "COM\u00B9", "LPT\u00B3", "COM0", ".", "..", "...",
+        " ", "{", "}", "{2}", "<", ">", ":", "\"", "|", "?", "*", "\\", "/", "[", "]", "(", ")", "#", "%", "^", "`",
+        "\t", "\u007F", "\u0000", "a", "Z", "9", "-", "_", "\u00E9", "e\u0301", "\u1FEF", "\u212B", "\u65E5",
+        "\U0001F600", "x.y", ".ctor",
+    ];
+
+    /// <summary>The fragments of generated legal names: characters that no rule changes, and dots inside the name.</summary>
+    private static readonly string[] LegalFragments =
+    [
+        "a", "Z", "9", "-", "_", ".", "\u00E9", "\u65E5", "\U0001F600", "Con", "nul", "x.y", "COM1x", "LPT", "Type",
+    ];
+
+    /// <summary>The starts of generated names at the length limit: none, or a reserved device name with a dot.</summary>
+    private static readonly string[] LongNameStarts = ["", "CON.", "con.", "COM1.", "nul.", "a."];
+
+    /// <summary>The pieces placed at the length limit: dots, a surrogate pair, a space, and a decomposed letter.</summary>
+    private static readonly string[] LimitPieces = [".", "\U0001F600", "..", " ", "a", "e\u0301", ".x"];
+
+    /// <summary>
+    ///     Validates, over generated names, including names at the length limit, that the escaped name is a
+    ///     non-empty legal segment (no replaced character, no trailing dot or space, no reserved device base
+    ///     name) of at most <see cref="FileNameRules.MaxNameLength"/> characters.
+    /// </summary>
+    [Fact]
+    public void FileNameRules_Escape_RandomName_ReturnsLegalBoundedSegment()
+    {
+        // Arrange
+        var random = new RandomText(181_009);
+
+        foreach (var (iteration, name) in NextNames(random))
+        {
+            // Act
+            var result = FileNameRules.Escape(name, out _);
+
+            // Assert
+            var input = random.Describe(iteration, name);
+            Assert.True(result.Length > 0, $"An empty name for {input}");
+            Assert.True(result.Length <= FileNameRules.MaxNameLength, $"A name of {result.Length} characters for {input}");
+            Assert.True(FileNameRules.IsLegalSegment(result), $"The illegal segment \"{RandomText.Visible(result)}\" for {input}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated names, that the transformed flag is set exactly when the escaped name
+    ///     differs from the raw name or holds structural braces.
+    /// </summary>
+    [Fact]
+    public void FileNameRules_Escape_RandomName_TransformedFlagMatchesChange()
+    {
+        // Arrange
+        var random = new RandomText(181_010);
+
+        foreach (var (iteration, name) in NextNames(random))
+        {
+            // Act
+            var result = FileNameRules.Escape(name, out var transformed);
+
+            // Assert
+            var expected = result != name || name.Contains('{') || name.Contains('}');
+            Assert.True(transformed == expected, $"Transformed is {transformed} for {random.Describe(iteration, name)}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated names that are already legal segments in Unicode form C, without braces, and
+    ///     within the length limit, that escaping keeps them unchanged and does not report them as transformed.
+    /// </summary>
+    [Fact]
+    public void FileNameRules_Escape_RandomLegalName_IsUnchanged()
+    {
+        // Arrange
+        var random = new RandomText(181_011);
+        var checkedNames = 0;
+
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            var name = random.NextString(LegalFragments, 12, fragmentPercent: 100);
+            if (!FileNameRules.IsLegalSegment(name) || !name.IsNormalized() || name.Length > FileNameRules.MaxNameLength)
+            {
+                continue;
+            }
+
+            // Act
+            var result = FileNameRules.Escape(name, out var transformed);
+
+            // Assert
+            var input = random.Describe(iteration, name);
+            Assert.True(result == name, $"The legal name became \"{RandomText.Visible(result)}\" for {input}");
+            Assert.False(transformed, $"A legal name reported as transformed for {input}");
+            checkedNames++;
+        }
+
+        // Most generated names are legal, so the property was checked many times, not vacuously
+        Assert.True(checkedNames > PropertyIterations / 2, $"Only {checkedNames} legal names were generated");
+    }
+
+    /// <summary>
+    ///     Generates the raw names of the name properties: random names from the fragment pool, then names with a
+    ///     chosen piece at the length limit.
+    /// </summary>
+    /// <param name="random">The generator.</param>
+    /// <returns>Each iteration number and its name.</returns>
+    private static IEnumerable<(int Iteration, string Name)> NextNames(RandomText random)
+    {
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            yield return (iteration, random.NextString(NameFragments, 10));
+        }
+
+        for (var iteration = 0; iteration < LongNameIterations; iteration++)
+        {
+            var position = FileNameRules.MaxNameLength + random.Next(-2, 2);
+            var name = random.NextStringWithPieceAt(random.Pick(LongNameStarts), position, random.Pick(LimitPieces), NameFragments);
+            yield return (PropertyIterations + iteration, name);
+        }
     }
 }

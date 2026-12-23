@@ -1,4 +1,5 @@
 using ApiMark.Core;
+using ApiMark.Core.TestHelpers;
 using DemaConsulting.FileScope;
 using Xunit;
 
@@ -550,4 +551,350 @@ public sealed class MarkdownEscaperTests
         var lines = File.ReadAllLines(Path.Join(scratch.Path, "page.md"));
         Assert.Equal(@"| \\a\|b\\ | `a\|b` |", lines[2]);
     }
+
+    // =========================================================================
+    // Property tests: invariants checked over many generated inputs
+    // =========================================================================
+
+    /// <summary>The number of generated inputs each property test checks.</summary>
+    private const int PropertyIterations = 1000;
+
+    /// <summary>
+    ///     The fragments of generated code-derived text: every character the escaper treats specially, in the
+    ///     contexts its rules depend on, and characters whose slug or whitespace class is unusual.
+    /// </summary>
+    private static readonly string[] CodeFragments =
+    [
+        "\\", "`", "``", "*", "_", "__", "a_b", "_x", "x_", "[", "]", "[]", "[,]", "](", "(", ")", "[a](b)", "<", ">",
+        "<int>", "&", "&amp;", "&#", "& ", "~", "$", "#", " #", "##", "# ", "|", " ", "  ", "\t", "\n", "\r\n", "\r",
+        " \n ", "\u00A0", "\u2028", "\u0085", "a", "Z", "9", "-", "=", "\u00E9", "e\u0301", "\u65E5\u672C",
+        "\U0001F600", "\u0130", "\u03A3", "\u24B6", "\u200B", "operator*", "int[,]", "std::vector<int>",
+    ];
+
+    /// <summary>
+    ///     The lines of generated doc-comment prose: headings and near-headings, setext underlines, thematic
+    ///     breaks, fences, list items, block quotes, and indented code.
+    /// </summary>
+    private static readonly string[] ProseLines =
+    [
+        "# Usage", "## Step", "###### Six", "####### Seven", "#", "#1", "#region", "   # three", "    # four",
+        "\t# tab", "- ## Item", "1. # One", "1) # One", "* # Star", "> # Quote", "> > ## Deep", "Title", "---", "===",
+        "  ---  ", "- - -", "***", "___", "```", "~~~", "````", "```cs", "- ```", "1. ~~~", "  text", "", " ",
+        "\\# escaped", "text #", "a = b", "x - y", "\u00A0# nbsp", "-", "=", "- item", "  - nested",
+    ];
+
+    /// <summary>
+    ///     Validates, over generated code-derived text, that <see cref="MarkdownEscaper.Escape"/> writes one
+    ///     line, adds only backslash escapes of ASCII punctuation, and loses nothing: removing the escapes gives
+    ///     the text with each line-breaking whitespace run joined to one space.
+    /// </summary>
+    [Fact]
+    public void MarkdownEscaper_Escape_RandomText_IsSingleLineAndUnescapesToJoinedText()
+    {
+        // Arrange
+        var random = new RandomText(181_001);
+
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            var text = random.NextString(CodeFragments, 16);
+
+            // Act
+            var escaped = MarkdownEscaper.Escape(text);
+
+            // Assert: one line, only escapes of ASCII punctuation, and the joined text once they are removed
+            var input = random.Describe(iteration, text);
+            Assert.True(escaped.AsSpan().IndexOfAny('\r', '\n') < 0, $"Line break in the output for {input}");
+            var unescaped = RemoveBackslashEscapes(escaped, out var problem);
+            Assert.True(problem == null, $"{problem} for {input}");
+            Assert.True(unescaped == JoinLinesReference(text), $"The escapes do not undo to the joined text for {input}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated code-derived text, that <see cref="MarkdownEscaper.EscapeCompact"/> writes
+    ///     one line that unescapes to the joined text, that the square brackets it leaves unescaped are balanced
+    ///     and never directly followed by <c>(</c>, and that it equals <see cref="MarkdownEscaper.Escape"/> for
+    ///     text without square brackets.
+    /// </summary>
+    [Fact]
+    public void MarkdownEscaper_EscapeCompact_RandomText_LeavesOnlyBalancedNonLinkBrackets()
+    {
+        // Arrange
+        var random = new RandomText(181_002);
+
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            var text = random.NextString(CodeFragments, 16);
+
+            // Act
+            var escaped = MarkdownEscaper.EscapeCompact(text);
+
+            // Assert: the shared rules, then the bracket policy
+            var input = random.Describe(iteration, text);
+            Assert.True(escaped.AsSpan().IndexOfAny('\r', '\n') < 0, $"Line break in the output for {input}");
+            var unescaped = RemoveBackslashEscapes(escaped, out var problem);
+            Assert.True(problem == null, $"{problem} for {input}");
+            Assert.True(unescaped == JoinLinesReference(text), $"The escapes do not undo to the joined text for {input}");
+            var hazard = FindLinkHazard(escaped);
+            Assert.True(hazard == null, $"{hazard} for {input}");
+            if (text.AsSpan().IndexOfAny('[', ']') < 0)
+            {
+                Assert.True(escaped == MarkdownEscaper.Escape(text), $"EscapeCompact differs from Escape for {input}");
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated code-derived text, that escaping never changes a heading id: the GitHub slug
+    ///     of the output of <see cref="MarkdownEscaper.Escape"/> and of <see cref="MarkdownEscaper.EscapeCompact"/>
+    ///     equals the slug of the text as it renders, with its line breaks joined.
+    /// </summary>
+    [Fact]
+    public void MarkdownEscaper_Escape_RandomText_KeepsSlugOfJoinedText()
+    {
+        // Arrange
+        var random = new RandomText(181_003);
+
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            var text = random.NextString(CodeFragments, 16);
+            var expected = PageAnchorAllocator.Slug(JoinLinesReference(text));
+
+            // Act
+            var slug = PageAnchorAllocator.Slug(MarkdownEscaper.Escape(text));
+            var compactSlug = PageAnchorAllocator.Slug(MarkdownEscaper.EscapeCompact(text));
+
+            // Assert
+            var input = random.Describe(iteration, text);
+            Assert.True(slug == expected, $"Escape changed the slug for {input}");
+            Assert.True(compactSlug == expected, $"EscapeCompact changed the slug for {input}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated doc-comment prose, that <see cref="MarkdownEscaper.EscapeHeadingSyntax"/>
+    ///     is idempotent: escaping its output again changes nothing.
+    /// </summary>
+    [Fact]
+    public void MarkdownEscaper_EscapeHeadingSyntax_RandomProse_IsIdempotent()
+    {
+        // Arrange
+        var random = new RandomText(181_004);
+
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            var prose = NextProse(random);
+
+            // Act
+            var once = MarkdownEscaper.EscapeHeadingSyntax(prose);
+            var twice = MarkdownEscaper.EscapeHeadingSyntax(once);
+
+            // Assert
+            Assert.True(twice == once, $"A second pass changed the output for {random.Describe(iteration, prose)}");
+        }
+    }
+
+    /// <summary>
+    ///     Validates, over generated doc-comment prose, that <see cref="MarkdownEscaper.EscapeHeadingSyntax"/>
+    ///     changes nothing but inserting at most one backslash per line, each directly before a <c>#</c>,
+    ///     <c>=</c>, or <c>-</c> (so the words and the line endings are kept), and that it returns the same
+    ///     instance when it inserts none.
+    /// </summary>
+    [Fact]
+    public void MarkdownEscaper_EscapeHeadingSyntax_RandomProse_OnlyInsertsBackslashBeforeHeadingMarkers()
+    {
+        // Arrange
+        var random = new RandomText(181_005);
+
+        for (var iteration = 0; iteration < PropertyIterations; iteration++)
+        {
+            var prose = NextProse(random);
+
+            // Act
+            var escaped = MarkdownEscaper.EscapeHeadingSyntax(prose);
+
+            // Assert
+            var input = random.Describe(iteration, prose);
+            var problem = FindForeignChange(prose, escaped);
+            Assert.True(problem == null, $"{problem} for {input}");
+            if (escaped == prose)
+            {
+                Assert.True(ReferenceEquals(escaped, prose), $"An unchanged result is a new instance for {input}");
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Builds generated prose: lines of heading-like syntax and of random text, with mixed line endings.
+    /// </summary>
+    /// <param name="random">The generator.</param>
+    /// <returns>The prose.</returns>
+    private static string NextProse(RandomText random)
+    {
+        var builder = new System.Text.StringBuilder();
+        var lines = random.Next(1, 9);
+        for (var line = 0; line < lines; line++)
+        {
+            builder.Append(random.Chance(70) ? random.Pick(ProseLines) : random.NextString(CodeFragments, 4));
+            if (line < lines - 1 || random.Chance(30))
+            {
+                builder.Append(random.NextLineEnding());
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Removes the backslash escapes from escaped text, reading it left to right as a renderer does.
+    /// </summary>
+    /// <param name="escaped">The escaped text.</param>
+    /// <param name="problem">
+    ///     Set to a description of the first backslash that is not followed by an ASCII punctuation character,
+    ///     which the escaper never writes; null when there is none.
+    /// </param>
+    /// <returns>The text with every escape replaced by the character it protects.</returns>
+    private static string RemoveBackslashEscapes(string escaped, out string? problem)
+    {
+        problem = null;
+        var builder = new System.Text.StringBuilder(escaped.Length);
+        for (var i = 0; i < escaped.Length; i++)
+        {
+            if (escaped[i] != '\\')
+            {
+                builder.Append(escaped[i]);
+                continue;
+            }
+
+            if (i + 1 >= escaped.Length || !IsAsciiPunctuation(escaped[i + 1]))
+            {
+                problem ??= $"A backslash at index {i} does not escape ASCII punctuation";
+                builder.Append('\\');
+                continue;
+            }
+
+            builder.Append(escaped[++i]);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     The documented line-joining rule, written independently of the escaper: every whitespace run that
+    ///     contains a carriage return or line feed becomes one space, and every other character is kept.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The text on one line.</returns>
+    private static string JoinLinesReference(string text)
+    {
+        var builder = new System.Text.StringBuilder(text.Length);
+        var i = 0;
+        while (i < text.Length)
+        {
+            if (!char.IsWhiteSpace(text[i]))
+            {
+                builder.Append(text[i++]);
+                continue;
+            }
+
+            var start = i;
+            while (i < text.Length && char.IsWhiteSpace(text[i]))
+            {
+                i++;
+            }
+
+            var run = text[start..i];
+            builder.Append(run.AsSpan().IndexOfAny('\r', '\n') >= 0 ? " " : run);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Finds a square bracket that could form or break a link in escaped text: an unescaped <c>]</c> without
+    ///     an open partner, an unescaped <c>]</c> directly followed by <c>(</c>, or an unescaped <c>[</c> that is
+    ///     never closed.
+    /// </summary>
+    /// <param name="escaped">The escaped text.</param>
+    /// <returns>A description of the hazard; null when there is none.</returns>
+    private static string? FindLinkHazard(string escaped)
+    {
+        var depth = 0;
+        for (var i = 0; i < escaped.Length; i++)
+        {
+            switch (escaped[i])
+            {
+                case '\\':
+                    // An escaped character is literal
+                    i++;
+                    break;
+
+                case '[':
+                    depth++;
+                    break;
+
+                case ']' when depth == 0:
+                    return $"An unescaped ']' without a partner at index {i}";
+
+                case ']':
+                    depth--;
+                    if (i + 1 < escaped.Length && escaped[i + 1] == '(')
+                    {
+                        return $"An unescaped ']' followed by '(' at index {i}";
+                    }
+
+                    break;
+            }
+        }
+
+        return depth == 0 ? null : "An unescaped '[' that is never closed";
+    }
+
+    /// <summary>
+    ///     Compares escaped prose with the original and describes the first change that is not a single
+    ///     backslash inserted directly before a <c>#</c>, <c>=</c>, or <c>-</c>, at most once per line.
+    /// </summary>
+    /// <param name="original">The original prose.</param>
+    /// <param name="escaped">The escaped prose.</param>
+    /// <returns>A description of the first foreign change; null when there is none.</returns>
+    private static string? FindForeignChange(string original, string escaped)
+    {
+        var o = 0;
+        var e = 0;
+        var insertedOnLine = false;
+        while (o < original.Length || e < escaped.Length)
+        {
+            if (o < original.Length && e < escaped.Length && original[o] == escaped[e])
+            {
+                // A line break starts a new line, which may get its own backslash
+                insertedOnLine &= original[o] is not ('\r' or '\n');
+                o++;
+                e++;
+                continue;
+            }
+
+            var inserted = e < escaped.Length && escaped[e] == '\\' && o < original.Length && original[o] is '#' or '=' or '-';
+            if (!inserted)
+            {
+                return $"A change other than an inserted backslash at index {o} of the original";
+            }
+
+            if (insertedOnLine)
+            {
+                return $"A second backslash on one line at index {o} of the original";
+            }
+
+            insertedOnLine = true;
+            e++;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Determines whether a character is ASCII punctuation, the only characters a Markdown backslash escapes.
+    /// </summary>
+    /// <param name="c">The character.</param>
+    /// <returns>True for the ASCII characters that are neither letters, digits, controls, nor the space.</returns>
+    private static bool IsAsciiPunctuation(char c) => c is (>= '!' and <= '/') or (>= ':' and <= '@') or (>= '[' and <= '`') or (>= '{' and <= '~');
 }

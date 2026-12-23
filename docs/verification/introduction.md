@@ -116,6 +116,7 @@ test/
 ├── ApiMark.Core.Tests/        - unit tests for Core contracts
 ├── ApiMark.DotNet.Tests/      - unit tests for DotNetGenerator and TypeNameSimplifier
 ├── ApiMark.Cpp.Tests/         - unit tests for CppGenerator
+├── ApiMark.Fuzz.Tests/        - corpus replay tests of the fuzz harness
 ├── ApiMark.Vhdl.Tests/        - unit tests for VhdlGenerator
 ├── ApiMark.MSBuild.Tests/     - unit tests for ApiMarkTask
 ├── ApiMark.MSBuild.PackageTests/ - integration tests for the MSBuild NuGet package
@@ -138,10 +139,11 @@ OTS items:
 - **Antlr4.Runtime.Standard**: integration verification that the ANTLR4 runtime correctly executes the
   lexer and parser generated from ApiMark's own VHDL grammars, verified indirectly through the
   VhdlLexer, VhdlBodySkipper, and VhdlAstParser test suites.
-- **OTS tools** (BuildMark, CanvasNet, FileAssert, LintMark, Pandoc, ReqStream, ReviewMark,
-  SarifMark, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and
+- **OTS tools** (BuildMark, CanvasNet, FileAssert, LibFuzzer, LintMark, Pandoc, ReqStream, ReviewMark,
+  SarifMark, SharpFuzz, SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, WeasyPrint, xUnit, and
   YamlLint): verified by the evidence they produce in CI, namely their self-validation results,
-  FileAssert checks of their output, or, for xUnit, the test run itself.
+  FileAssert checks of their output, for xUnit, the test run itself, or, for SharpFuzz and LibFuzzer, the
+  corpus replay tests.
 
 Shared Packages:
 
@@ -295,7 +297,7 @@ Local items have parallel artifacts in:
 - Source: `src/ApiMark.Core/`, `src/ApiMark.Cpp/`, `src/ApiMark.DotNet/`,
   `src/ApiMark.Vhdl/`, `src/ApiMark.MSBuild/`, `src/ApiMark.Tool/`
 - Tests: `test/ApiMark.Core.TestHelpers/`, `test/ApiMark.Core.Tests/`, `test/ApiMark.Cpp.Tests/`,
-  `test/ApiMark.DotNet.Tests/`, `test/ApiMark.Vhdl.Tests/`,
+  `test/ApiMark.Fuzz.Tests/`, `test/ApiMark.DotNet.Tests/`, `test/ApiMark.Vhdl.Tests/`,
   `test/ApiMark.MSBuild.Tests/`, `test/ApiMark.MSBuild.PackageTests/`, `test/ApiMark.Tool.Tests/`
 - Fixtures: `test/ApiMark.DotNet.Fixtures/`, `test/ApiMark.Cpp.Fixtures/`
 

@@ -34,6 +34,15 @@ output/
 # Agent logs
 .agent-logs/
 
+# Fuzzing: downloaded tools, working corpora, and run artifacts (see fuzz/README.md). The build output of the
+# harness is under fuzz/bin, which the rules above already ignore. The seed corpora under fuzz/corpus are committed.
+fuzz/.tools/
+fuzz/work/
+fuzz/**/crash-*
+fuzz/**/leak-*
+fuzz/**/oom-*
+fuzz/**/timeout-*
+
 # OS
 .DS_Store
 Thumbs.db

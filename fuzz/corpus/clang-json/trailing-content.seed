@@ -1,0 +1,2 @@
+{"id":"0x1","kind":"TranslationUnitDecl","loc":{},"range":{"begin":{},"end":{}},"inner":[{"id":"0x2","kind":"CXXRecordDecl","loc":{"offset":1,"file":"/apimark-fuzz/include/api.h","line":1,"col":8,"tokLen":1},"name":"Done","tagUsed":"struct","completeDefinition":true,"inner":[{"id":"0x21","kind":"FieldDecl","loc":{"offset":20,"col":9,"tokLen":1},"name":"DoneField","type":{"qualType":"int"}}]}]}
+{"id":"0x9","kind": not json at all

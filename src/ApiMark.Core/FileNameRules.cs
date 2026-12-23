@@ -68,8 +68,12 @@ public static class FileNameRules
     ///     Set to <see langword="true"/> when the result differs from <paramref name="rawName"/> or contains
     ///     structural braces, that is, when the name is not the plain "identity" name of the symbol.
     /// </param>
-    /// <returns>A legal, non-empty segment.</returns>
+    /// <returns>A legal, non-empty segment of at most <see cref="MaxNameLength"/> characters.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="rawName"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    ///     Thrown when <paramref name="rawName"/> is not well-formed UTF-16 (it holds a lone surrogate), so it
+    ///     cannot be normalized to Unicode form C.
+    /// </exception>
     public static string Escape(string rawName, out bool transformed)
     {
         ArgumentNullException.ThrowIfNull(rawName);
@@ -86,12 +90,11 @@ public static class FileNameRules
             transformed |= isStructural || isReplaced;
         }
 
+        // Truncate first, so that the end-of-name rules below see the final last character
+        TruncateToMaxLength(builder, ref transformed);
+
         // Windows silently strips trailing dots and spaces, so they must not appear.
-        if (builder.Length > 0 && builder[^1] == '.')
-        {
-            builder[^1] = ReplacementCharacter;
-            transformed = true;
-        }
+        ReplaceTrailingDot(builder, ref transformed);
 
         if (builder.Length == 0)
         {
@@ -99,15 +102,48 @@ public static class FileNameRules
             transformed = true;
         }
 
-        if (builder.Length > MaxNameLength)
+        var text = GuardReservedName(builder.ToString(), ref transformed);
+
+        // The reserved-name suffix can push a name of the longest length one character over it; truncating
+        // again can leave a dot at the end, so the end-of-name rule is applied again. The suffixed base name
+        // is at the start of the name, so truncation never makes it reserved again.
+        if (text.Length > MaxNameLength)
         {
-            var length = char.IsHighSurrogate(builder[MaxNameLength - 1]) ? MaxNameLength - 1 : MaxNameLength;
-            builder.Length = length;
-            transformed = true;
+            builder.Clear().Append(text);
+            TruncateToMaxLength(builder, ref transformed);
+            ReplaceTrailingDot(builder, ref transformed);
+            text = builder.ToString();
         }
 
-        var text = builder.ToString();
-        return GuardReservedName(text, ref transformed);
+        return text;
+    }
+
+    /// <summary>
+    ///     Truncates a name to <see cref="MaxNameLength"/> characters without splitting a surrogate pair.
+    /// </summary>
+    /// <param name="builder">The name, changed in place.</param>
+    /// <param name="transformed">Set to <see langword="true"/> when the name was truncated.</param>
+    private static void TruncateToMaxLength(StringBuilder builder, ref bool transformed)
+    {
+        if (builder.Length > MaxNameLength)
+        {
+            builder.Length = char.IsHighSurrogate(builder[MaxNameLength - 1]) ? MaxNameLength - 1 : MaxNameLength;
+            transformed = true;
+        }
+    }
+
+    /// <summary>
+    ///     Replaces a dot at the end of a name with the replacement character.
+    /// </summary>
+    /// <param name="builder">The name, changed in place.</param>
+    /// <param name="transformed">Set to <see langword="true"/> when the last character was replaced.</param>
+    private static void ReplaceTrailingDot(StringBuilder builder, ref bool transformed)
+    {
+        if (builder.Length > 0 && builder[^1] == '.')
+        {
+            builder[^1] = ReplacementCharacter;
+            transformed = true;
+        }
     }
 
     /// <summary>

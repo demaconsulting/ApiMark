@@ -1228,6 +1228,14 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   documents read back by `ExtractDeclarations`) when the walk ends or fails.
 - An unreadable header loses only the use-site doc comments (or concept text) read
   from it; parsing continues.
+- A location whose file path cannot be resolved (a path that holds a NUL character,
+  which `Path.GetFullPath` rejects) is treated by `IsOwned` as a file that is not
+  owned, so the declarations attributed to it are not documented; parsing continues.
+- A location value of a JSON type clang does not print — an `offset` or `line` that is
+  not a number, or a `file` that is not a string, in a node's `loc`, its `spellingLoc`
+  or `expansionLoc`, a `range`, or any other object the replay probes as a location — is
+  ignored as if it were not printed (a nested object or array is skipped whole), so a
+  change to the shape of clang's output cannot fail pruning; parsing continues.
 
 ### External Interfaces
 
