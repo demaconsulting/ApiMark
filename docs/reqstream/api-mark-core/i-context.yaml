@@ -20,6 +20,18 @@ sections:
               channel (for example stderr or a build-system error log) without
               parsing message content.
             tests: [IContext_WriteError_CapturesMessage_InErrors]
+          - id: ApiMarkCore-IContext-DefineWriteWarningMethod
+            title: >-
+              IContext shall provide a WriteWarning method that writes a coded warning as the single informational
+              line "Warning {code}: {message}", does not mark the run as failed, and throws ArgumentNullException for a
+              null code or message.
+            justification: |
+              Advice such as a long inline description must not fail a build by itself, but a build system
+              must be able to recognize it and let the user silence it by its code. One shared format keeps
+              every coded warning recognizable by the MSBuild task.
+            tests:
+              - IContext_WriteWarning_WritesCodedWarningLine
+              - IContext_WriteWarning_NullArguments_Throw
           - id: ApiMarkCore-IContext-RejectNullWriteLine
             title: IContext implementations shall throw ArgumentNullException when WriteLine is called with a null message.
             justification: |

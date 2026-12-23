@@ -18,7 +18,7 @@ sections:
               behavior matches the requested documentation target.
             tests: [Program_Main_DotNetCommand_GeneratesExpectedOutput]
           - id: ApiMarkTool-Program-SupportDotNetOptions
-            title: Program shall support the dotnet language with --assembly, --xml-doc, --output, --visibility, --include-obsolete, --exclude, --reference-paths, --external-link, and --library-description options.
+            title: Program shall support the dotnet language with --assembly, --xml-doc, --output, --visibility, --include-obsolete, --exclude, --reference-paths, --external-link, --library-description, --library-description-file, and --namespace-doc options.
             justification: |
               The .NET workflow requires explicit control over the compiled assembly,
               XML documentation file, output location, visible API surface, whether
@@ -62,7 +62,7 @@ sections:
               - Program_Main_Vhdl_EnforceDocsNoViolations_ExitsZeroAndReportsZeroUndocumented
               - Program_Main_Vhdl_WithInvalidEnforceDocsValue_ReturnsNonZeroExitCode
           - id: ApiMarkTool-Program-SupportCppOptions
-            title: Program shall support the cpp language with --includes, --output, --visibility, --include-obsolete, --library-name, --library-description, --defines, --cpp-standard, --api-headers, --clang-path, --clang-timeout-ms, and --clang-arg options.
+            title: Program shall support the cpp language with --includes, --output, --visibility, --include-obsolete, --library-name, --library-description, --library-description-file, --namespace-doc, --defines, --cpp-standard, --api-headers, --clang-path, --clang-timeout-ms, and --clang-arg options.
             justification: |
               C++ documentation generation requires at minimum the public include root(s) and
               output directory. The --includes option is required; the tool validates its
@@ -84,7 +84,7 @@ sections:
               - Program_Main_CppWithClangArgTarget_DocumentsTargetSpecificHeader
               - Program_Main_CppWithClangArgX86Target_ReportsClangError
           - id: ApiMarkTool-Program-SupportVhdlOptions
-            title: Program shall support the vhdl language with --source, --output, --library-name, --library-description, and --format options.
+            title: Program shall support the vhdl language with --source, --output, --library-name, --library-description, --library-description-file, and --format options.
             justification: |
               VHDL documentation generation requires at least one --source glob pattern.
               The tool validates that at least one --source is provided and returns a non-zero
@@ -116,6 +116,67 @@ sections:
               option does in the usage text prevents that misreading.
             tests:
               - Program_Main_WithHelpFlag_DescribesDepthAsFirstHeadingLevel
+          - id: ApiMarkTool-Program-RejectInlineAndFileDescription
+            title: Program shall reject a non-blank --library-description combined with a non-blank --library-description-file with an error message naming both options and both MSBuild properties, and exit code 1, before any output is generated.
+            justification: |
+              Both options set the same landing text, so each would be expected to appear. Silently
+              preferring one would hide a contradictory configuration, for example from MSBuild properties
+              merged from several files. A blank value counts as not given, as MSBuild forwards no empty
+              property.
+            tests:
+              - Program_Main_LibraryDescriptionAndFile_ReturnsNonZeroAndNamesBoth
+          - id: ApiMarkTool-Program-ReadLandingTextFile
+            title: Program shall read the file named by --library-description-file, resolved against the current folder, as UTF-8 without its byte order mark and pass its text to the generator as the library description, treat a file holding only white space as no description, and fail with exit code 1 and a message naming the file before any page is written when the file does not exist or is not valid UTF-8.
+            justification: |
+              A Markdown file can be linted and reviewed, needs no XML escaping, and can be the package
+              README itself, so the landing text and the README never drift apart. A missing or
+              mis-encoded file is a configuration error that must not silently produce a page without
+              its landing text or with replacement characters.
+            tests:
+              - Program_Main_LibraryDescriptionFile_WritesTextWithDemotedHeadings
+              - Program_Main_LibraryDescriptionFile_SingleFile_HeadingsBelowTitle
+              - Program_Main_LibraryDescriptionFileMissing_ReturnsNonZeroAndNamesFile
+              - Program_Main_LibraryDescriptionFileInvalidUtf8_ReturnsNonZero
+              - Program_Main_LibraryDescriptionFileWithBomAndCrLf_OutputHasNoBomAndLfOnly
+              - Program_Main_LibraryDescriptionFileEmpty_FallsBackToAssemblyDescription
+              - Program_Main_LibraryDescriptionFilePathWithSpacesAndNonAscii_Read
+              - Program_Main_LibraryDescriptionFileRelativePath_ResolvedAgainstCurrentDirectory
+              - Program_Main_VhdlLibraryDescriptionFile_WritesDemotedLandingText
+              - Program_Main_CppLibraryDescriptionFile_WritesDemotedLandingText
+          - id: ApiMarkTool-Program-WarnLongInlineDescription
+            title: Program shall write coded warning APIMARK001, suggesting --library-description-file, when the inline --library-description is longer than 20 lines or 2,000 characters after its line endings are converted to LF and its trailing line endings removed, shall not warn at exactly 20 lines or 2,000 characters or for a description file, and shall not change the exit code.
+            justification: |
+              Long landing text in a build property must be XML-escaped, cannot be linted, and drifts from
+              the README it usually repeats. The warning points users to the file option, but long inline
+              text is still valid, so it never fails a run. CRLF counts as one line break so the count does
+              not depend on the platform the text was written on.
+            tests:
+              - Program_Main_InlineDescription21Lines_WarnsApimark001ExitsZero
+              - Program_Main_InlineDescription20Lines_NoWarning
+              - Program_Main_InlineDescriptionCrLf20Lines_NoWarning
+              - Program_Main_InlineDescription2001Chars_Warns
+              - Program_Main_InlineDescription2000Chars_NoWarning
+              - Program_Main_LibraryDescriptionFileLong_NoWarning
+          - id: ApiMarkTool-Program-ReadNamespaceDocFiles
+            title: Program shall read the file of each --namespace-doc value, resolved against the current folder, as UTF-8 without its byte order mark and pass its text to the dotnet or cpp generator as that namespace's text, treat a file holding only white space as no text, and fail with exit code 1 and a message naming the namespace and the file before any page is written when the file does not exist or is not valid UTF-8.
+            justification: |
+              A namespace text kept in a Markdown file can be linted and reviewed like any other document.
+              A missing or mis-encoded file is a configuration error that must not silently produce a
+              namespace page without its text or with replacement characters; naming the namespace tells
+              the user which mapping is wrong.
+            tests:
+              - Program_Main_NamespaceDoc_SingleFile_WritesTextBelowNamespaceHeading
+              - Program_Main_NamespaceDoc_SummaryInIndexTable
+              - Program_Main_NamespaceDocEmptyFile_NoTextAndNoConflict
+              - Program_Main_NamespaceDocMissingOrInvalidFile_ReturnsNonZeroNamingNamespaceAndFile
+              - Program_Main_CppNamespaceDoc_WritesNamespaceText
+          - id: ApiMarkTool-Program-RejectNamespaceDocsForVhdl
+            title: Program shall reject --namespace-doc for the vhdl subcommand with an error message naming the option and exit code 1, before any output is generated.
+            justification: |
+              VHDL has no namespaces, so a mapping could never be used; silently ignoring it would hide a
+              configuration error.
+            tests:
+              - Program_Main_NamespaceDoc_Vhdl_ReturnsNonZero
           - id: ApiMarkTool-Program-RejectTitleWithNoTitle
             title: Program shall reject --title combined with --no-title, in either output format, with an error message naming both options and exit code 1 before any output is generated.
             justification: |

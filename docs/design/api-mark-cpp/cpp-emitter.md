@@ -28,6 +28,9 @@ accumulator populated during `CppGenerator.Parse`.
 - `QualifiedName`: `string` — the qualifier of the namespace's declarations in signatures, comments, type links,
   and coverage reports; empty for the global namespace (defaults to `DisplayName` when not given).
 - `Doc`: `CppDocComment?` — optional namespace documentation.
+- `File`: `MarkdownFragment?` (settable) — the namespace text from a Markdown file
+  (`CppGeneratorOptions.NamespaceDocs`), set by `CppGenerator` only for a namespace without a doc comment; the
+  emitters write it in place of `Doc`.
 - `IsInline`: `bool` (init) — whether the namespace is an inline namespace, copied from `CppNamespaceDecl.IsInline`;
   drives `BuildInlineNamespaceNote`.
 - `Classes`: `List<CppClass>` — owned classes and structs.
@@ -126,7 +129,8 @@ supplies non-null values).
 
 - **GetSummary** — returns the `@brief` or first-paragraph summary (used for table description cells and bullet
   entries).
-- **GetNamespaceDescription** — returns the namespace summary or the standard
+- **GetNamespaceDescription** — returns the `Summary` (first prose paragraph) of the namespace's
+  Markdown `File` when it has one, otherwise the summary of its doc comment, otherwise the standard
   no-description placeholder.
 
 #### Shared documentation rendering (`CppEmitter.Documentation.cs`)

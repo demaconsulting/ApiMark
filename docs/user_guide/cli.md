@@ -187,6 +187,72 @@ and on Linux is byte for byte the same and passes Markdown linting:
 If git converts line endings in a repository that commits the output (`core.autocrlf`), mark the output folder with
 `eol=lf` in `.gitattributes`: a page whose bytes changed since ApiMark wrote it is not deleted as a stale page.
 
+### Landing Text
+
+The text at the top of `api.md`, below its title, comes from `--library-description <text>` or, for longer text,
+from a Markdown file with `--library-description-file <path>`, for example the package README. Both options work for
+`dotnet`, `cpp`, and `vhdl`; giving both is an error (exit code 1). Without either, .NET uses the assembly's
+`AssemblyDescriptionAttribute` and the other languages write no landing text.
+
+- The file is read as UTF-8; a byte-order mark is removed and CRLF line endings become LF. A file that does not exist
+  or is not valid UTF-8 stops the run before any page is written. An empty file counts as no landing text. A relative
+  path is relative to the current folder (with MSBuild, to the project folder).
+- The text is Markdown, from either option. Its headings move below the page title: the shallowest heading becomes
+  level 2 on gradual pages, and in single-file output it becomes the namespace level (the level of Entities and
+  Packages for VHDL). The other headings keep their distance from it, and none goes deeper than level 6. A README
+  that starts at `#` can therefore be used as it is.
+- Fenced and indented code blocks and raw HTML blocks are copied unchanged, so a `# comment` in a shell sample stays
+  code. Heading syntax inside a block quote or a list item is shown as text.
+- Links and images are written as they are and resolve relative to the generated page, so use absolute URLs (for
+  example `https://github.com/...`) in a README that is also the landing text.
+- When the text has headings, a `## Namespaces` heading is written before the namespace table of gradual `api.md`
+  (.NET and C++), so the table is not read as part of the text's last section.
+
+```bash
+# Use the package README as the landing text of api.md
+apimark dotnet --assembly bin/MyLib.dll --xml-doc bin/MyLib.xml --output api --library-description-file README.md
+```
+
+### Namespace Text
+
+For `dotnet` and `cpp`, the text of a namespace page can come from a UTF-8 Markdown file with
+`--namespace-doc <namespace>=<path>`, repeated once per namespace. It is one of two equal ways to write a namespace's
+text: the other is a `NamespaceDoc` class in .NET or a doc comment on the namespace in C++ (see the *.NET* and *C++*
+guides). Each namespace uses one of them.
+
+- `<namespace>` is the language's qualified name (`MyLib.Io` in .NET, `mylib::io` in C++); the value is split at its
+  first `=`, so the path may contain `=`. A value without a namespace or a path, or the same namespace twice, is an
+  error (exit code 1). The `vhdl` subcommand rejects the option, because VHDL has no namespaces.
+- The file is read like the landing-text file: UTF-8, a byte-order mark removed, relative to the current folder (with
+  MSBuild, the project folder). A missing or invalid file stops the run before any page is written; an empty file
+  counts as no text.
+- Its headings move below the page heading in the same way: the shallowest becomes level 2 on the namespace page, and
+  the type level in single-file output. On a .NET namespace page with headed text, the child-namespace and type tables
+  get `## Namespaces` and `## Types` headings.
+- Its first prose paragraph (not a heading, code, table, or HTML) is the namespace's description in the namespace
+  tables, as the summary of a `NamespaceDoc` class or a doc comment is.
+- A namespace that also has a `NamespaceDoc` class or a doc comment stops the run with an error naming it. A file for a
+  namespace that has no page gives warning `APIMARK002` and is ignored.
+
+```bash
+# Take the text of the MyLib.Io namespace page from a Markdown file
+apimark dotnet --assembly bin/MyLib.dll --xml-doc bin/MyLib.xml --output api --namespace-doc MyLib.Io=docs/ns/MyLib.Io.md
+```
+
+### Warnings
+
+Some advice is written as a coded warning line, `Warning APIMARK<number>: <message>`, on standard output. A warning
+never changes the exit code. The MSBuild package reports these lines as MSBuild warnings with that code, so `NoWarn`
+can silence them (see the *MSBuild* guide).
+
+| Code | Meaning |
+| --- | --- |
+| `APIMARK001` | The inline `--library-description` is over 20 lines or 2,000 characters |
+| `APIMARK002` | A `--namespace-doc` file names a namespace that has no page; the file is ignored |
+
+The lines and characters are counted after CRLF line endings become LF and trailing line endings are removed; exactly
+20 lines or 2,000 characters do not warn, and a description file is never counted.
+
 ## Built-in Help
 
 The `help` command prints help topics that explain each task with worked examples, for people

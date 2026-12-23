@@ -47,6 +47,39 @@ public sealed class IContextTests
     }
 
     /// <summary>
+    ///     Verifies that <see cref="IContext.WriteWarning"/> writes one coded warning line,
+    ///     <c>Warning {code}: {message}</c>, to the informational channel, not the error channel.
+    /// </summary>
+    [Fact]
+    public void IContext_WriteWarning_WritesCodedWarningLine()
+    {
+        // Arrange: a fresh in-memory context, used through the interface's default method
+        IContext context = new InMemoryContext();
+
+        // Act
+        context.WriteWarning("APIMARK001", "The library description is long.");
+
+        // Assert: one line in the coded format, and no error (a warning never fails the run)
+        var memory = (InMemoryContext)context;
+        Assert.Equal(["Warning APIMARK001: The library description is long."], memory.Lines);
+        Assert.Empty(memory.Errors);
+    }
+
+    /// <summary>
+    ///     Verifies that <see cref="IContext.WriteWarning"/> rejects a null code or message.
+    /// </summary>
+    [Fact]
+    public void IContext_WriteWarning_NullArguments_Throw()
+    {
+        // Arrange
+        IContext context = new InMemoryContext();
+
+        // Act / Assert
+        Assert.Throws<ArgumentNullException>(() => context.WriteWarning(null!, "message"));
+        Assert.Throws<ArgumentNullException>(() => context.WriteWarning("APIMARK001", null!));
+    }
+
+    /// <summary>
     ///     Verifies that an <see cref="InMemoryContext"/> correctly routes informational
     ///     messages to the informational channel and error messages to the error channel
     ///     without cross-contamination.

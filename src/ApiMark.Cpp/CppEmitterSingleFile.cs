@@ -93,10 +93,11 @@ internal sealed class CppEmitterSingleFile
             writer.WriteHeading(depth, config.Title ?? $"{_emitter.Options.LibraryName} API Reference");
         }
 
-        // Emit optional library description paragraph
+        // The landing text is Markdown: its headings move to the namespace level, so its sections
+        // are siblings of the namespaces (see MarkdownFragment)
         if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))
         {
-            writer.WriteParagraph(_emitter.Options.Description);
+            MarkdownFragment.Parse(_emitter.Options.Description).Write(writer, depth + 1);
         }
 
         foreach (var (_, nsDecls) in _namespaceDecls)
@@ -112,8 +113,17 @@ internal sealed class CppEmitterSingleFile
                 writer.WriteParagraph(inlineNote);
             }
 
-            // The namespace's own documentation, when it has a doc comment
-            CppEmitter.WriteDocumentation(writer, nsDecls.Doc, InlineLayout with { WritePlaceholder = false });
+            // The namespace's own documentation: its Markdown file, with its shallowest heading at the
+            // type level so its sections are siblings of the declarations (see MarkdownFragment), or
+            // its doc comment. A namespace never has both (CppGenerator rejects that)
+            if (nsDecls.File is { } namespaceFile)
+            {
+                namespaceFile.Write(writer, depth + 2);
+            }
+            else
+            {
+                CppEmitter.WriteDocumentation(writer, nsDecls.Doc, InlineLayout with { WritePlaceholder = false });
+            }
 
             // Emit each class as an H{depth+2} section
             foreach (var cls in nsDecls.Classes)

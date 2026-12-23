@@ -81,6 +81,93 @@ public class CppEmitterSingleFileTests
         Assert.True(factory.HasWriter("", "api"));
     }
 
+    /// <summary>
+    ///     Validates that with no title the headings of a Markdown landing text start at the namespace
+    ///     level, which is the configured depth.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_NoTitleLandingTextWithHeadings_AtNamespaceLevel()
+    {
+        // Arrange: depth 2 without a title puts the namespaces at H2
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        emitter.Options.Description = "Intro.\n\n# Building\n\n### Deep";
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 2, OmitTitle = true };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: # at H2 and ### at H4 (offset kept), before the H2 namespace heading
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var intro = operations.IndexOf(new ParagraphOperation("Intro."));
+        Assert.True(intro >= 0);
+        Assert.Equal(new HeadingOperation(2, "Building"), operations[intro + 1]);
+        Assert.Equal(new HeadingOperation(4, "Deep"), operations[intro + 2]);
+        Assert.Equal(new HeadingOperation(2, "testlib"), operations[intro + 3]);
+    }
+
+    /// <summary>
+    ///     Validates that with compact members a landing-text heading whose id equals a member entry's
+    ///     id is seen by the page's anchor allocator, so the entry is numbered past it.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique()
+    {
+        // Arrange: find the first member entry and its id on a page without a landing text
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, CompactMembers = true };
+        var baselineFactory = new InMemoryMarkdownWriterFactory();
+        var (baselineEmitter, baselineDecls, baselineResolver) = BuildData();
+        new CppEmitterSingleFile(baselineEmitter, baselineDecls, baselineResolver).Emit(baselineFactory, config, new InMemoryContext());
+        var entry = baselineFactory.GetWriter("", "api").Operations.OfType<ParagraphOperation>()
+            .Select(p => System.Text.RegularExpressions.Regex.Match(p.Text, "^<a id=\"([^\"]+)\"></a>\\*\\*(.+)\\*\\*$"))
+            .First(m => m.Success);
+        var entryId = entry.Groups[1].Value;
+
+        // Arrange: a landing text whose heading has the same text as the entry
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        emitter.Options.Description = $"## {entry.Groups[2].Value}";
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: the entry no longer takes the heading's id
+        var paragraphs = factory.GetWriter("", "api").Operations.OfType<ParagraphOperation>().ToList();
+        Assert.DoesNotContain(paragraphs, p => p.Text.StartsWith($"<a id=\"{entryId}\">", StringComparison.Ordinal));
+        Assert.Contains(paragraphs, p => p.Text.StartsWith($"<a id=\"{entryId}-", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file is written right after the namespace heading, in place of
+    ///     the doc comment, with its shallowest heading at the type level (depth+2) and the others kept
+    ///     relative to it and clamped at level 6.
+    /// </summary>
+    [Fact]
+    public void CppEmitterSingleFile_Emit_NamespaceFileWithHeadings_AtTypeLevel()
+    {
+        // Arrange: depth 3 puts the namespaces at H4 and the types at H5
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildData();
+        nsDecls["testlib"].File = MarkdownFragment.Parse("# Overview\n\nNamespace text.\n\n## Details\n\n### Deeper");
+        var config = new EmitConfig { Format = OutputFormat.SingleFile, HeadingDepth = 3 };
+
+        // Act
+        new CppEmitterSingleFile(emitter, nsDecls, resolver).Emit(factory, config, new InMemoryContext());
+
+        // Assert: # → H5, ## → H6, ### clamped at H6, right after the H4 namespace heading
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var namespaceIndex = operations.IndexOf(new HeadingOperation(4, "testlib"));
+        Assert.True(namespaceIndex >= 0);
+        MarkdownOperation[] expected =
+        [
+            new HeadingOperation(5, "Overview"),
+            new ParagraphOperation("Namespace text."),
+            new HeadingOperation(6, "Details"),
+            new HeadingOperation(6, "Deeper"),
+        ];
+        Assert.Equal(expected, operations.Skip(namespaceIndex + 1).Take(expected.Length));
+    }
+
     /// <summary>Validates that the api file contains a library-name heading.</summary>
     [Fact]
     public void CppEmitterSingleFile_Emit_MinimalData_ApiFileContainsLibraryNameHeading()

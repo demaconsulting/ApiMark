@@ -123,6 +123,30 @@ public partial class VhdlEmitterGradualDisclosureTests
         Assert.True(factory.HasWriter("", "api"), "Expected api index page to be created");
     }
 
+    /// <summary>
+    ///     Validates that the headings of a Markdown landing text move below the api index title with
+    ///     their relative levels kept, before the Entities section.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedBelowTitle()
+    {
+        // Arrange: a landing text starting at # with a quoted heading, which stays text
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildMinimalData();
+        emitter.Options.Description = "# Cores\n\n> # Note\n\n## Clocking";
+
+        // Act
+        new VhdlEmitterGradualDisclosure(emitter, fileModels).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: title, ## Cores, the escaped quote, ### Clocking, then ## Entities
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new HeadingOperation(1, "TestLib API Reference"), operations[0]);
+        Assert.Equal(new HeadingOperation(2, "Cores"), operations[1]);
+        Assert.Equal(new ParagraphOperation("> \\# Note"), operations[2]);
+        Assert.Equal(new HeadingOperation(3, "Clocking"), operations[3]);
+        Assert.Equal(new HeadingOperation(2, "Entities"), operations[4]);
+    }
+
     /// <summary>Validates that the gradual-disclosure emitter creates an entity page.</summary>
     [Fact]
     public void VhdlEmitterGradualDisclosure_Emit_MinimalData_CreatesEntityPage()

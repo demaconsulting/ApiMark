@@ -64,9 +64,11 @@ internal sealed class VhdlEmitterSingleFile
             writer.WriteHeading(depth, config.Title ?? $"{_emitter.Options.LibraryName} API Reference");
         }
 
+        // The landing text is Markdown: its headings move to the level of the Entities and Packages
+        // sections, so they are siblings (see MarkdownFragment)
         if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))
         {
-            writer.WriteParagraph(_emitter.Options.Description);
+            MarkdownFragment.Parse(_emitter.Options.Description).Write(writer, depth + 1);
         }
 
         // Entities section

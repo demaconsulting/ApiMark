@@ -38,6 +38,22 @@ if any, is managed entirely by the implementing class.
   in the order it was passed relative to other error messages on the same
   instance.
 
+**IContext.WriteWarning** (default interface method): Writes a coded warning —
+advice that never fails the run but that a build system can recognize by its
+code and let the user silence.
+
+- *Parameters*: `string code` — the warning code, for example `APIMARK001`;
+  `string message` — the warning text on one line. Neither may be null.
+- *Returns*: `void`
+- *Algorithm*: writes the single line `Warning {code}: {message}` through
+  `WriteLine`, so it goes to the informational channel and does not set a
+  failing exit code.
+- *Contract*: the line format is parsed by the ApiMark MSBuild task, which
+  reports `Warning APIMARK<digits>: ...` lines as MSBuild warnings with that code
+  (see *ApiMarkTask*), a duplicated plain-text contract. An implementation that
+  overrides the method must keep the format.
+- *Errors*: throws `ArgumentNullException` for a null code or message.
+
 ### Error Handling
 
 IContext itself defines no error-handling contract; it is an interface.
@@ -55,7 +71,8 @@ on other units, OTS items, or shared packages.
   `Parse` method parameter and call `WriteLine` to report informational
   messages and `WriteError` to report errors or warnings during generation.
 - **Program** — passes a `Cli.Context` instance (which implements IContext) to
-  the IApiGenerator implementation's `Parse` method.
+  the IApiGenerator implementation's `Parse` method, and writes the `APIMARK001`
+  long-description warning through `WriteWarning`.
 - **InMemoryContext** (test helper) — implements IContext for unit tests,
   capturing messages in in-memory lists so test code can assert on emitted
   output.

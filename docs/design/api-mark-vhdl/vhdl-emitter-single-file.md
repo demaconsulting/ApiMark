@@ -96,7 +96,9 @@ file.
      the first block, as for every language's single file (entities, packages, sections, and
      subprograms share names).
   2. Write the H{depth} title heading (`config.Title` or `{LibraryName} API Reference`)
-     unless `OmitTitle` is set, then the optional description.
+     unless `OmitTitle` is set, then the optional library description through
+     `MarkdownFragment.Write(writer, depth + 1)` (see *MarkdownFragment*), whose shallowest heading is at
+     the level of the Entities and Packages sections.
   3. Write Entities section: H{depth+1} heading, then for each entity delegate to
      `EmitEntitySection`.
   4. Write Packages section: H{depth+1} heading, then for each package delegate to
@@ -173,6 +175,8 @@ published and an earlier `api.md` is kept; the exception propagates.
 
 ### Dependencies
 
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
+  headings demoted below the page heading.
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
   shared helpers (`GetSummary`, `GetKindText`, `BuildSubprogramLabels`, `WriteTests`, `WriteTestsParagraph`,
   `WriteFileDescription`, `WritePackageMembers`, `FormatArchitectureInternals`, `IdentifiersEqual`,

@@ -158,6 +158,22 @@ public sealed class CppGeneratorOptions
     public ApiVisibility? EnforceDocsVisibility { get; set; }
 
     /// <summary>
+    ///     Gets or sets the namespace overview texts read from Markdown files, keyed by the namespace's
+    ///     C++ qualified name (for example <c>mylib::rendering</c>). Defaults to empty (no namespace files).
+    /// </summary>
+    /// <remarks>
+    ///     Each value is a Markdown document written on the namespace's page in place of the text a
+    ///     Doxygen comment on the namespace would give, with its headings below the page heading (see
+    ///     <see cref="ApiMark.Core.MarkdownFragment"/>); its first prose paragraph is the namespace's
+    ///     description in the <c>api.md</c> table. A file and a namespace doc comment are two equal ways
+    ///     to write the same text, so a namespace documented by both is an error. A namespace with no
+    ///     page (no documented declarations) gets warning <c>APIMARK002</c> and its text is ignored. A
+    ///     blank value counts as no text. Keys are compared exactly; the global namespace cannot be
+    ///     mapped.
+    /// </remarks>
+    public IReadOnlyDictionary<string, string> NamespaceDocs { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
     ///     Returns a shallow copy of this instance with <see cref="PublicIncludeRoots"/>
     ///     replaced by <paramref name="publicIncludeRoots"/> and every other property
     ///     unchanged.
@@ -187,5 +203,6 @@ public sealed class CppGeneratorOptions
         ClangTimeoutMilliseconds = ClangTimeoutMilliseconds,
         WorkingDirectory = WorkingDirectory,
         EnforceDocsVisibility = EnforceDocsVisibility,
+        NamespaceDocs = NamespaceDocs,
     };
 }

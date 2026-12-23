@@ -38,6 +38,8 @@ apimark dotnet [options]
 | `--external-link <Assembly=path>` | Link a referenced assembly's types to its ApiMark documentation (see below) |
 | `--reference-paths <path>` | Path to a referenced assembly DLL (repeatable; see below) |
 | `--library-description <text>` | Optional description for the `api.md` introduction paragraph (see below) |
+| `--library-description-file <path>` | Read that description from a Markdown file (see below) |
+| `--namespace-doc <Namespace=path>` | Text of a namespace page from a Markdown file (repeatable; see *Namespaces*) |
 | `--enforce-docs <value>` | Enable documentation-coverage enforcement (default: disabled; see below) |
 | `--enforce-docs-severity <value>` | Severity when undocumented items are found (default: `Warning`; see below) |
 
@@ -51,6 +53,11 @@ Option details:
 - `--reference-paths <path>`: used to resolve cross-assembly `<inheritdoc/>`; also accepts `@<file>` to read
   paths/flags from a response file, one argument per line.
 - `--library-description <text>`: overrides the assembly's compiled `AssemblyDescriptionAttribute` when set.
+- `--library-description-file <path>`: reads the description from a Markdown file instead, relative to the current
+  folder; its headings move below the `api.md` title. It cannot be combined with `--library-description`. See
+  *Landing Text* in the *Command-Line Interface* guide.
+- `--namespace-doc <Namespace=path>`: reads the text of the page of `Namespace` (for example `MyLib.Io`) from a
+  Markdown file, relative to the current folder. Repeatable, once per namespace. See *Namespaces* below.
 - `--enforce-docs <value>`: enables documentation-coverage enforcement at the given visibility tier: `Public`,
   `PublicAndProtected`, or `All`.
 - `--enforce-docs-severity <value>`: `Warning` (report only) or `Error` (fail the build).
@@ -63,7 +70,9 @@ constructs.
 ### Namespaces
 
 Each namespace that contains at least one documented type gets a namespace summary page.
-To provide a description for the namespace itself, declare an
+The text of a namespace can be written in either of two ways; use whichever suits the namespace.
+
+**A `NamespaceDoc` class.** Declare an
 `internal static class NamespaceDoc` inside that namespace and attach the
 namespace-level XML doc comment (`/// <summary>`, and optionally `/// <remarks>` and
 `/// <example>`) to it. ApiMark recognizes this carrier class by its exact shape
@@ -71,7 +80,24 @@ namespace-level XML doc comment (`/// <summary>`, and optionally `/// <remarks>`
 from the output. Its `<summary>`, `<remarks>`, and `<example>` are all surfaced on the
 namespace page — the summary and remarks as paragraphs and the example as its structured
 parts: prose is rendered as paragraphs and code as fenced code blocks (a single example
-may therefore produce multiple paragraphs and/or code blocks).
+may therefore produce multiple paragraphs and/or code blocks). The summary is the
+namespace's description in the namespace tables, and `<see cref>` references become links.
+
+**A Markdown file.** Map the namespace to a UTF-8 Markdown file with
+`--namespace-doc <Namespace>=<path>` (MSBuild: an `ApiMarkNamespaceDocs` item, see below). The file's text is written
+on the namespace page below the page heading, its headings moved down the same way as the landing text (see *Landing
+Text* in the *Command-Line Interface* guide): the shallowest heading becomes level 2, or the type level in single-file
+output. When the text has headings, the child-namespace and type tables get `## Namespaces` and `## Types` headings.
+The first prose paragraph of the file is the namespace's description in the namespace tables.
+
+```bash
+apimark dotnet --assembly bin/MyLib.dll --xml-doc bin/MyLib.xml --output api \
+  --namespace-doc MyLib.Io=docs/ns/MyLib.Io.md
+```
+
+A namespace uses one of the two: a namespace that has both a `NamespaceDoc` class and a file stops the run with an
+error naming the namespace. A file for a namespace that has no page (a misspelled name, or a namespace whose types
+are all excluded or not visible) gives warning `APIMARK002` and is ignored. An empty file counts as no text.
 
 Types declared without a namespace (the C# global namespace) are documented under a
 synthetic namespace named `(global namespace)`: its page is `global-namespace.md`, its
@@ -875,6 +901,7 @@ After the next `dotnet build`, documentation is written to `$(MSBuildProjectDire
 | `ApiMarkIncludeObsolete` | `false` | Include `[Obsolete]` members in generated output |
 | `ApiMarkExclude` | (empty) | Wildcard patterns identifying namespaces/types to exclude (see below) |
 | `ApiMarkLibraryDescription` | *(unset)* | Optional description for the `api.md` introduction paragraph (see below) |
+| `ApiMarkLibraryDescriptionFile` | *(unset)* | Markdown file with that description, such as `README.md` (see below) |
 | `ApiMarkReferencePaths` | Auto-populated from `@(ReferencePath)` | Paths to referenced assembly DLLs (see below) |
 | `ApiMarkDisableReferencePathsHarvest` | `false` | Set to `true` to disable auto-population (see below) |
 | `ApiMarkEnforceDocs` | (unset) | Enforcement visibility tier for documentation-coverage checking (see below) |
@@ -886,7 +913,13 @@ Property details:
   ApiMark documentation (relative path or `http(s)` URL); forwarded as `--external-link`.
 - `ApiMarkExclude`: semicolon-separated wildcard patterns identifying namespaces/types to exclude, e.g.
   `Antlr4.*;MyNamespace.Generated.*`.
-- `ApiMarkLibraryDescription`: when set, overrides the assembly's compiled `AssemblyDescriptionAttribute`.
+- `ApiMarkLibraryDescription`: when set, overrides the assembly's compiled `AssemblyDescriptionAttribute`. Longer
+  than 20 lines or 2,000 characters, it gives warning `APIMARK001` (see the *MSBuild* guide).
+- `ApiMarkLibraryDescriptionFile`: a Markdown file, relative to the project folder, whose text is the description,
+  for example the package README; not together with `ApiMarkLibraryDescription`.
+- `ApiMarkNamespaceDocs` (items, not a property): each item's `Include` is a Markdown file, relative to the project
+  folder, and its required `Namespace` metadata the namespace whose page text it is; forwarded as `--namespace-doc`.
+  It is the Markdown-file way to write a namespace's text, next to the `NamespaceDoc` class (see *Namespaces*).
 - `ApiMarkReferencePaths`: semicolon-separated paths to referenced assembly DLLs, used to resolve cross-assembly
   `<inheritdoc/>`. Auto-populated from the project's resolved `@(ReferencePath)` items when not explicitly set; set
   explicitly to a non-empty list to override. When non-empty, `ApiMarkTask` automatically forwards the paths via a
@@ -919,10 +952,18 @@ See the *MSBuild Integration* section for common properties (`ApiMarkOutputDir`,
   <!-- Add a one-line description to api.md (overrides AssemblyDescriptionAttribute) -->
   <ApiMarkLibraryDescription>A fast, reliable serialization library.</ApiMarkLibraryDescription>
 
+  <!-- Or use the package README as the landing text of api.md instead -->
+  <!-- <ApiMarkLibraryDescriptionFile>README.md</ApiMarkLibraryDescriptionFile> -->
+
   <!-- Include the generated api/ folder in the NuGet package -->
   <ApiMarkPackDocs>true</ApiMarkPackDocs>
 
   <!-- Disable generation entirely (e.g., for test projects) -->
   <DisableApiMark>true</DisableApiMark>
 </PropertyGroup>
+
+<ItemGroup>
+  <!-- Optional: take the text of a namespace page from a Markdown file instead of a NamespaceDoc class -->
+  <ApiMarkNamespaceDocs Include="docs/ns/MyLib.Io.md" Namespace="MyLib.Io" />
+</ItemGroup>
 ```

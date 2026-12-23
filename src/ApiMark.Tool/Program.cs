@@ -1,4 +1,6 @@
+// cspell:ignore FEFF
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Xml;
 using ApiMark.Core;
@@ -40,6 +42,21 @@ internal static class Program
 
     /// <summary>The <c>vhdl</c> language subcommand identifier.</summary>
     private const string VhdlLanguageId = "vhdl";
+
+    /// <summary>
+    ///     The most lines an inline <c>--library-description</c> may have without
+    ///     <see cref="LongInlineDescriptionWarningCode"/>; a longer text belongs in a Markdown file.
+    /// </summary>
+    private const int MaxInlineDescriptionLines = 20;
+
+    /// <summary>
+    ///     The most characters an inline <c>--library-description</c> may have without
+    ///     <see cref="LongInlineDescriptionWarningCode"/>.
+    /// </summary>
+    private const int MaxInlineDescriptionCharacters = 2000;
+
+    /// <summary>The code of the warning for a long inline library description.</summary>
+    private const string LongInlineDescriptionWarningCode = "APIMARK001";
 
     /// <summary>
     ///     Gets the application version string.
@@ -206,6 +223,25 @@ internal static class Program
             return;
         }
 
+        // Reject a landing text given twice: the inline text and the file would each be expected to
+        // appear, so silently preferring one would hide a configuration error. A blank value counts
+        // as not given, as MSBuild forwards no empty property.
+        if (!string.IsNullOrWhiteSpace(context.LibraryDescription) && !string.IsNullOrWhiteSpace(context.LibraryDescriptionFile))
+        {
+            context.WriteError(
+                "Error: --library-description and --library-description-file cannot be used together " +
+                "(MSBuild: ApiMarkLibraryDescription and ApiMarkLibraryDescriptionFile).");
+            return;
+        }
+
+        // Reject namespace doc files for VHDL, which has no namespaces, so a mapping is never
+        // silently dropped
+        if (context.Language == VhdlLanguageId && context.NamespaceDocs.Length > 0)
+        {
+            context.WriteError("Error: --namespace-doc is not supported for the vhdl subcommand; VHDL has no namespaces.");
+            return;
+        }
+
         // Enforce the single-file format depth constraint: the single-file emitter writes member
         // headings at depth+3 (assembly at depth, namespace at depth+1, type at depth+2, member
         // at depth+3), so depth > 3 would produce H7+ headings which CommonMark does not support.
@@ -226,11 +262,18 @@ internal static class Program
         // --enforce-docs is validated per-subcommand in CreateGenerator, then applied uniformly
         // below via IDocumentationCoverageCapable for whichever language generator is active.
 
+        // A long inline landing text is advice, never an error: suggest the Markdown file instead
+        WarnOnLongInlineDescription(context);
+
         try
         {
-            // Construct the generator and parse symbols first; documentation coverage (when
-            // requested) must be checked before Emit, which disposes the parsed assembly
-            var generator = CreateGenerator(context);
+            // Read the landing text and the namespace doc files first, so a missing or unreadable file
+            // fails before any page is written; then construct the generator and parse symbols.
+            // Documentation coverage (when requested) must be checked before Emit, which disposes the
+            // parsed assembly
+            var landingText = ReadLandingText(context);
+            var namespaceDocs = ReadNamespaceDocs(context);
+            var generator = CreateGenerator(context, landingText, namespaceDocs);
             var emitter = generator.Parse(context);
 
             if (!string.IsNullOrEmpty(context.EnforceDocs) && generator is IDocumentationCoverageCapable coverageCapable)
@@ -442,6 +485,156 @@ internal static class Program
     }
 
     /// <summary>
+    ///     Warns, with code <see cref="LongInlineDescriptionWarningCode"/>, when the inline
+    ///     <c>--library-description</c> is longer than <see cref="MaxInlineDescriptionLines"/> lines or
+    ///     <see cref="MaxInlineDescriptionCharacters"/> characters.
+    /// </summary>
+    /// <param name="context">The parsed options; receives the warning.</param>
+    /// <remarks>
+    ///     Long landing text in a build property has to be XML-escaped, cannot be linted, and drifts
+    ///     from the package README it usually repeats; a Markdown file avoids all three. The text is
+    ///     measured after its line endings are converted to <c>\n</c> and its trailing line endings
+    ///     removed, so <c>\r\n</c> counts as one line break and a final line ending adds no line.
+    ///     Exactly the limit does not warn. The warning never changes the exit code, and a
+    ///     <c>--library-description-file</c> is never measured.
+    /// </remarks>
+    private static void WarnOnLongInlineDescription(Context context)
+    {
+        if (string.IsNullOrEmpty(context.LibraryDescription))
+        {
+            return;
+        }
+
+        // Measure the text as it will be written: \n line endings, no trailing line breaks
+        var text = context.LibraryDescription
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .TrimEnd('\n');
+        var lines = text.Length == 0 ? 0 : text.Count(c => c == '\n') + 1;
+        if (lines <= MaxInlineDescriptionLines && text.Length <= MaxInlineDescriptionCharacters)
+        {
+            return;
+        }
+
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var lineWord = lines == 1 ? "line" : "lines";
+        ((IContext)context).WriteWarning(
+            LongInlineDescriptionWarningCode,
+            $"The library description is {lines.ToString(culture)} {lineWord} " +
+            $"({text.Length.ToString("N0", culture)} characters) long; consider moving it to a Markdown file " +
+            "with --library-description-file (MSBuild: ApiMarkLibraryDescriptionFile), for example the package README.");
+    }
+
+    /// <summary>
+    ///     Returns the landing text of <c>api.md</c>: the content of the <c>--library-description-file</c>
+    ///     when one was given, otherwise the inline <c>--library-description</c>.
+    /// </summary>
+    /// <param name="context">The parsed options.</param>
+    /// <returns>
+    ///     The landing text, or <see langword="null"/> when none was given or the file holds only white
+    ///     space, so .NET falls back to the assembly's <c>AssemblyDescriptionAttribute</c>.
+    /// </returns>
+    /// <remarks>
+    ///     The file is an input the operator names, so it is read with plain .NET I/O (see the
+    ///     FileScope design). A relative path is resolved against the current directory through the
+    ///     run's scope, as <c>--output</c> is. The file must be UTF-8; a leading byte order mark is
+    ///     removed, and line endings are left for the Markdown writer to convert.
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">Thrown when the file does not exist; the message names the path as given and in full.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the file is not valid UTF-8.</exception>
+    /// <exception cref="IOException">Thrown when the file cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the file may not be read.</exception>
+    private static string? ReadLandingText(Context context)
+    {
+        if (string.IsNullOrWhiteSpace(context.LibraryDescriptionFile))
+        {
+            return context.LibraryDescription;
+        }
+
+        return ReadMarkdownFile(context, context.LibraryDescriptionFile, "Library description file", string.Empty);
+    }
+
+    /// <summary>
+    ///     Reads the namespace doc files of <c>--namespace-doc</c> into the namespace texts given to the
+    ///     generator.
+    /// </summary>
+    /// <param name="context">The parsed options.</param>
+    /// <returns>
+    ///     The text of each file by namespace (ordinal); a file that holds only white space is left out,
+    ///     as no text.
+    /// </returns>
+    /// <remarks>
+    ///     Each entry is split at its first <c>=</c>; <see cref="Context"/> already rejected malformed
+    ///     entries and namespaces given twice. The files are read like the
+    ///     <c>--library-description-file</c> (see <see cref="ReadMarkdownFile"/>).
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">Thrown when a file does not exist; the message names the namespace and the path.</exception>
+    /// <exception cref="InvalidDataException">Thrown when a file is not valid UTF-8.</exception>
+    /// <exception cref="IOException">Thrown when a file cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when a file may not be read.</exception>
+    private static Dictionary<string, string> ReadNamespaceDocs(Context context)
+    {
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in context.NamespaceDocs)
+        {
+            var separator = entry.IndexOf('=');
+            var namespaceName = entry.Substring(0, separator).Trim();
+            var path = entry.Substring(separator + 1).Trim();
+            var text = ReadMarkdownFile(context, path, "Namespace doc file", $" for namespace '{namespaceName}'");
+            if (text is not null)
+            {
+                texts[namespaceName] = text;
+            }
+        }
+
+        return texts;
+    }
+
+    /// <summary>
+    ///     Reads a UTF-8 Markdown file the operator named on the command line.
+    /// </summary>
+    /// <param name="context">The parsed options; its scope resolves a relative path.</param>
+    /// <param name="path">The path as given.</param>
+    /// <param name="kind">What the file is, for the messages (for example <c>Library description file</c>).</param>
+    /// <param name="qualifier">Text after the quoted path in the messages (for example <c> for namespace 'N'</c>); may be empty.</param>
+    /// <returns>The text without a leading byte order mark, or <see langword="null"/> when the file holds only white space.</returns>
+    /// <remarks>
+    ///     The file is an input the operator names, so it is read with plain .NET I/O (see the
+    ///     FileScope design). A relative path is resolved against the current directory through the
+    ///     run's scope, as <c>--output</c> is. The file must be UTF-8; a leading byte order mark is
+    ///     removed, and line endings are left for the Markdown writer to convert.
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">Thrown when the file does not exist; the message names the path as given and in full.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the file is not valid UTF-8.</exception>
+    /// <exception cref="IOException">Thrown when the file cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the file may not be read.</exception>
+    private static string? ReadMarkdownFile(Context context, string path, string kind, string qualifier)
+    {
+        // Resolve the path the way --output is resolved, and name both forms in the errors
+        var fullPath = context.Scope.Resolve(path);
+        if (!File.Exists(fullPath))
+        {
+            throw new FileNotFoundException($"{kind} '{path}'{qualifier} was not found ('{fullPath}').", fullPath);
+        }
+
+        // Decode strictly, so a file in another encoding fails instead of writing replacement characters
+        var bytes = File.ReadAllBytes(fullPath);
+        string text;
+        try
+        {
+            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new InvalidDataException($"{kind} '{path}'{qualifier} is not valid UTF-8 ('{fullPath}').");
+        }
+
+        // Remove the byte order mark; a file with no text is no text at all
+        text = text.TrimStart('\uFEFF');
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    /// <summary>
     ///     Converts <c>Assembly=path</c> entries into an assembly-name-to-path dictionary.
     ///     Later entries for the same assembly replace earlier ones. Entries without a
     ///     name before the <c>=</c> are ignored defensively (<see cref="Context"/> already
@@ -470,6 +663,14 @@ internal static class Program
     ///     Constructs and returns an <see cref="IApiGenerator"/> configured from the parsed context.
     /// </summary>
     /// <param name="context">Fully parsed CLI context.</param>
+    /// <param name="landingText">
+    ///     The library description (landing text of <c>api.md</c>) from <see cref="ReadLandingText"/>,
+    ///     or <see langword="null"/> when none was given.
+    /// </param>
+    /// <param name="namespaceDocs">
+    ///     The namespace texts from <see cref="ReadNamespaceDocs"/>, by namespace; given to the .NET and
+    ///     C++ generators (the VHDL subcommand rejects <c>--namespace-doc</c> before this is called).
+    /// </param>
     /// <returns>A configured generator ready for <c>Parse</c> to be called.</returns>
     /// <exception cref="ArgumentException">
     ///     Thrown when <see cref="Context.Visibility"/> is not a recognized
@@ -479,7 +680,7 @@ internal static class Program
     ///     Thrown when <see cref="Context.Language"/> identifies an unrecognized or
     ///     not-yet-implemented language subcommand.
     /// </exception>
-    private static IApiGenerator CreateGenerator(Context context)
+    private static IApiGenerator CreateGenerator(Context context, string? landingText, IReadOnlyDictionary<string, string> namespaceDocs)
     {
         // Resolve the visibility: an explicit --visibility wins; otherwise dotnet defaults to
         // PublicAndProtected (protected members are part of the inheritance API surface) while
@@ -534,7 +735,8 @@ internal static class Program
 
                 // Restores parity with cpp/vhdl: the dotnet backend previously silently
                 // ignored --library-description / ApiMarkLibraryDescription.
-                LibraryDescription = context.LibraryDescription,
+                LibraryDescription = landingText,
+                NamespaceDocs = namespaceDocs,
             }),
 
             // Construct a CppGenerator from the cpp-specific options; cast visibility via its
@@ -543,7 +745,7 @@ internal static class Program
             CppLanguageId => new CppGenerator(new CppGeneratorOptions
             {
                 LibraryName = cppLibraryName,
-                Description = context.LibraryDescription ?? string.Empty,
+                Description = landingText ?? string.Empty,
                 PublicIncludeRoots = context.Includes,
                 ApiHeaderPatterns = context.ApiHeaders,
                 Defines = context.Defines,
@@ -556,13 +758,14 @@ internal static class Program
                 // --clang-arg values go to clang verbatim, after the arguments derived above
                 AdditionalCompilerArguments = context.ClangArgs,
                 EnforceDocsVisibility = cppEnforceDocsVisibility,
+                NamespaceDocs = namespaceDocs,
             }),
 
             // Construct a VhdlGenerator from the vhdl-specific options
             VhdlLanguageId => new VhdlGenerator(new VhdlGeneratorOptions
             {
                 LibraryName = !string.IsNullOrEmpty(context.LibraryName) ? context.LibraryName : defaultLibraryName,
-                Description = context.LibraryDescription ?? string.Empty,
+                Description = landingText ?? string.Empty,
                 Sources = new List<string>(context.Sources),
                 EnforceDocsVisibility = vhdlEnforceDocsVisibility,
             }),

@@ -34,6 +34,15 @@ on non-Windows environments.
 - `ApiMarkFormat` is forwarded as the `--format` argument when set; it is omitted when not set.
 - For .NET and C++ projects, `ApiMarkLibraryDescription` is forwarded as
   `--library-description` when set.
+- `ApiMarkLibraryDescriptionFile` makes a README, in a folder with a space and a non-ASCII letter and named
+  relative to the project folder, the landing text of `api.md` with its headings demoted; the file is an
+  `UpToDateCheckInput` item; an edit to only the file reaches the page on the next build; and setting both
+  description properties fails the build.
+- A long `ApiMarkLibraryDescription` gives MSBuild warning `APIMARK001` without failing the build, and
+  `NoWarn` suppresses it.
+- `ApiMarkNamespaceDocs` items, named relative to the project folder, make their Markdown files the text of their
+  namespace pages; the files are `UpToDateCheckInput` items; an item for a namespace without a page gives MSBuild
+  warning `APIMARK002`; an item without `Namespace` metadata fails the build.
 - For C++ projects, `ApiMarkClangPath` is forwarded as `--clang-path` when set.
 - For C++ projects, `ApiMarkClangTimeoutMs` is forwarded as `--clang-timeout-ms` when set.
 - For C++ projects, `ApiMarkClangArgs` set on a `.vcxproj` build reaches clang through the packaged `.targets`
@@ -263,3 +272,27 @@ is recorded with the version it was packed with instead of the `0.0.0` placehold
 a package when its name equals the package name or continues it after a dot (`Mono.Cecil.Mdb` belongs
 to `Mono.Cecil`). This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary`.
+
+**Landing text from a README**: Builds the sample library from another folder with
+`ApiMarkLibraryDescriptionFile` naming, relative to the project folder, a README with a byte order mark and CRLF line
+endings in a folder whose name has a space and a non-ASCII letter. Asserts the README is the landing text with its
+`#` and `##` headings at `##` and `###`, followed by `## Namespaces`, with no CR or byte order mark in the page;
+that `dotnet msbuild -getItem:UpToDateCheckInput` lists the README; and that after editing only the README the next
+build writes the new text and not the old. This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_LibraryDescriptionFile_WritesReadmeTracksAndRegenerates`.
+
+**Both description properties fail the build**: Builds with `ApiMarkLibraryDescription` and
+`ApiMarkLibraryDescriptionFile` both set and asserts a failed build whose error names both properties. This scenario
+is tested by `ApiMarkMsbuild_NuGetPackage_DotNetProject_LibraryDescriptionAndFile_FailBuild`.
+
+**Coded warning shown and suppressed**: Builds with a 2,001-character `ApiMarkLibraryDescription` and asserts a
+successful build that shows `warning APIMARK001` with the file suggestion; builds again with
+`-p:NoWarn=APIMARK001` and asserts a successful build without `APIMARK001`. This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_LongInlineDescription_WarnsWithCodeAndNoWarnSuppresses`.
+
+**Namespace doc items**: Builds the packed SampleLib fixture with two `ApiMarkNamespaceDocs` items whose files sit in
+a folder with a space and a non-ASCII letter, from another working folder, and checks the namespace page text with
+its headings demoted before `## Types`, the first paragraph in `api.md`, MSBuild warning `APIMARK002` for the item
+whose namespace has no page, both files listed by `-getItem:UpToDateCheckInput`, and a failed build naming the item
+once its `Namespace` metadata is removed (requirement `ApiMarkMsbuild-NamespaceDocItems`). Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_NamespaceDocItems_WriteNamespaceText`.

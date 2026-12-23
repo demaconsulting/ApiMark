@@ -94,6 +94,22 @@ language may come before or after it, in any order (more in [[dotnet]],
 Any argument can also come from a file as @FILE (more in
 [[response-files]]).
 
+## Landing text
+
+The text at the top of api.md comes from --library-description TEXT or,
+for `dotnet`, `cpp`, and `vhdl`, from a UTF-8 Markdown file such as the
+README with --library-description-file PATH; giving both exits 1. The text
+is Markdown. Its first heading level becomes level 2 on gradual pages and
+the namespace level in a single file; the other headings keep their
+distance, up to level 6. Code blocks and HTML are kept, headings in quotes
+and lists stay text, and links are kept as written, so use absolute URLs.
+An inline text over 20 lines or 2,000 characters prints
+`Warning APIMARK001`, which suggests the file and never changes the exit
+code. For `dotnet` and `cpp`, --namespace-doc NS=PATH reads the text of a
+namespace page the same way; its headings start at level 2, or at the type
+level in a single file. A namespace that has no page prints
+`Warning APIMARK002`.
+
 ## Order
 
 --version, when the arguments parse, prints only the version and skips

@@ -16,6 +16,12 @@ namespace ApiMark.Cpp;
 /// </remarks>
 public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
 {
+    /// <summary>
+    ///     The code of the warning for a namespace doc file whose namespace is not in the documented
+    ///     API; the .NET generator uses the same code for the same warning.
+    /// </summary>
+    internal const string UnknownNamespaceDocWarningCode = "APIMARK002";
+
     /// <summary>Configuration controlling which headers, roots, visibility, and other parse options to apply.</summary>
     private readonly CppGeneratorOptions _options;
 
@@ -74,6 +80,7 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///       <item>Run clang with <c>-ast-dump=json</c> on all candidate headers via <see cref="ClangAstParser"/>.</item>
     ///       <item>Log any clang diagnostic errors from system headers via the context output channel.</item>
     ///       <item>Walk the parsed namespaces, applying the deprecated filter.</item>
+    ///       <item>Attach the <see cref="CppGeneratorOptions.NamespaceDocs"/> texts to their namespaces.</item>
     ///       <item>Build the intra-library type map by flattening owned types from each namespace.</item>
     ///       <item>Construct and return a <see cref="CppEmitter"/> wrapping the resolved namespace declarations.</item>
     ///     </list>
@@ -98,7 +105,9 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
     ///     runs.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    ///     Thrown when clang cannot be located or exits with an error and produces no JSON output.
+    ///     Thrown when clang cannot be located or exits with an error and produces no JSON output,
+    ///     or when a namespace has both a doc comment and a text in
+    ///     <see cref="CppGeneratorOptions.NamespaceDocs"/>.
     /// </exception>
     public IApiEmitter Parse(IContext context)
     {
@@ -142,6 +151,9 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
         {
             CollectResultNamespace(ns, namespaceDecls);
         }
+
+        // Attach the namespace texts from Markdown files to the namespaces that get a page
+        AttachNamespaceFiles(namespaceDecls, context);
 
         // Build the intra-library type map for link resolution.
 
@@ -541,6 +553,56 @@ public sealed class CppGenerator : IApiGenerator, IDocumentationCoverageCapable
         if (!result.ContainsKey(key))
         {
             result[key] = new CppEmitter.NamespaceDeclarations(displayName, ns.Doc, ns.QualifiedName) { IsInline = ns.IsInline };
+        }
+    }
+
+    /// <summary>
+    ///     Parses the namespace texts of <see cref="CppGeneratorOptions.NamespaceDocs"/> and attaches each
+    ///     to its namespace's <see cref="CppEmitter.NamespaceDeclarations.File"/>.
+    /// </summary>
+    /// <remarks>
+    ///     A blank text counts as no text. A qualified name with no namespace page gets warning
+    ///     <see cref="UnknownNamespaceDocWarningCode"/> and its text is ignored, so a misspelled name or
+    ///     a namespace whose declarations are all filtered out is reported but never fails the run. A
+    ///     namespace that also has a Doxygen doc comment is an error: both are full ways to write the
+    ///     namespace text, and silently preferring one would hide the other's edits.
+    /// </remarks>
+    /// <param name="namespaceDecls">The documented namespaces; their <c>File</c> is set.</param>
+    /// <param name="context">Receives the warnings.</param>
+    /// <exception cref="InvalidOperationException">Thrown when a namespace has both a text and a doc comment; the message names the namespace.</exception>
+    private void AttachNamespaceFiles(SortedDictionary<string, CppEmitter.NamespaceDeclarations> namespaceDecls, IContext context)
+    {
+        var byQualifiedName = namespaceDecls.Values
+            .Where(n => !string.IsNullOrEmpty(n.QualifiedName))
+            .ToDictionary(n => n.QualifiedName, StringComparer.Ordinal);
+        foreach (var (qualifiedName, markdown) in _options.NamespaceDocs.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(markdown))
+            {
+                continue;
+            }
+
+            if (!byQualifiedName.TryGetValue(qualifiedName, out var nsDecls))
+            {
+                context.WriteWarning(
+                    UnknownNamespaceDocWarningCode,
+                    $"The namespace doc file for '{qualifiedName}' is ignored: the namespace is not in the documented API " +
+                    "(check the qualified name, for example mylib::detail, and the header, visibility, and deprecated options).");
+                continue;
+            }
+
+            if (nsDecls.Doc is not null)
+            {
+                throw new InvalidOperationException(
+                    $"Namespace '{qualifiedName}' is documented both by a doc comment on the namespace and by a namespace doc file " +
+                    "(--namespace-doc, MSBuild ApiMarkNamespaceDocs); keep one of them.");
+            }
+
+            var fragment = MarkdownFragment.Parse(markdown);
+            if (!fragment.IsEmpty)
+            {
+                nsDecls.File = fragment;
+            }
         }
     }
 }

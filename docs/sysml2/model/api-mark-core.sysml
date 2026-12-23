@@ -11,6 +11,7 @@ package ApiMarkCore {
     public import ApiMarkCore_IMarkdownWriterFactory::*;
     public import ApiMarkCore_IMarkdownWriter::*;
     public import ApiMarkCore_MarkdownEscaper::*;
+    public import ApiMarkCore_MarkdownFragment::*;
     public import ApiMarkCore_OutputManifest::*;
     public import ApiMarkCore_PageAnchorAllocator::*;
     public import ApiMarkCore_PathHelpers::*;
@@ -45,6 +46,7 @@ package ApiMarkCore {
         part compactHeadingMarkdownWriter : CompactHeadingMarkdownWriter;
         part pageAnchorAllocator : PageAnchorAllocator;
         part markdownEscaper : MarkdownEscaper;
+        part markdownFragment : MarkdownFragment;
         part pathHelpers : PathHelpers;
         part outputManifest : OutputManifest;
         part symbolNameRegistry : SymbolNameRegistry;

@@ -41,11 +41,16 @@ iterates all namespaces and types, writing namespace summary and type pages.
 The H1 heading text is `EmitConfig.Title` (passed down by `Emit`) when supplied,
 otherwise `{AssemblyName} API Reference`; the `API Reference` breadcrumb label on the
 other pages is navigation, not the title, and does not change.
-After writing the H1 heading, the method emits the introductory description
-paragraph resolved via `DotNetEmitter.GetAssemblyDescription`: an
+After writing the H1 heading, the method emits the landing text resolved via
+`DotNetEmitter.GetAssemblyDescription`: an
 explicitly-supplied `DotNetGeneratorOptions.LibraryDescription` option takes
 precedence when present; otherwise the compiled `AssemblyDescriptionAttribute`
-value is emitted as a fallback when present on the assembly. The
+value is emitted as a fallback when present on the assembly. The text is Markdown and
+is written through `MarkdownFragment.Write(apiWriter, 2)` (see *MarkdownFragment*), so its
+shallowest heading becomes `##` and its other headings keep their offsets; text without
+headings is one paragraph, as before. When the text wrote at least one heading, a
+`## Namespaces` heading follows it, before the "Start here" line and the namespace table,
+so the table is not read as part of the text's last section. The
 all-namespaces table uses three columns: `Namespace`, `Types`, and `Description`,
 where `Types` contains the direct type count for each namespace: the types declared
 directly in it (`ByNamespace`), which are exactly the rows of its namespace page's type
@@ -62,15 +67,27 @@ single namespace.
 - *Returns*: `void`
 - *Algorithm*: Computes the namespace folder path and splits it into subfolder
   and short name; creates the namespace page writer via `factory.CreateMarkdown`;
-  writes an H1 heading with the namespace name; if a namespace description is
+  writes an H1 heading with the namespace name; if the namespace has a Markdown text in
+  `NamespaceFiles`, writes it through `MarkdownFragment.Write(nsWriter, 2)` below the
+  breadcrumb, so its shallowest heading becomes `##`; otherwise, if a namespace description is
   present in `NamespaceDescriptions`, emits its summary as a paragraph, then the
   remarks paragraph (when present), the structured example blocks (each code block fenced with its own
   language, prose blocks as paragraphs), and the `**See also:**` paragraph of its `<seealso>` references
-  (`NamespaceDescription.GetSeeAlso`, the first carrier that has any), mirroring the type-level rendering;
+  (`NamespaceDescription.GetSeeAlso`, the first carrier that has any), mirroring the type-level rendering
+  (`DotNetGenerator` guarantees a namespace never has both);
   writes a table of
   immediate child namespaces (in ordinal order) with links when any exist; writes a table of all
   visible types in the namespace (columns: Type, Description), with each type
-  name linked to its type page; calls `WriteTypePage` for each type.
+  name linked to its type page; calls `WriteTypePage` for each type. When the Markdown text wrote
+  at least one heading, `## Namespaces` precedes the child-namespace table and `## Types` the type
+  table, so neither table is read as part of the text's last section; without headings the page
+  is unchanged.
+
+**NamespaceRowDescription** (private static): The description cell of a namespace row in the
+`api.md` namespace table and the child-namespace table: the `Summary` (first prose paragraph)
+of the namespace's Markdown text when it has one, otherwise `NamespaceTableDescription` of its
+`NamespaceDoc` description (summary, else single-line remarks), otherwise the
+"No description provided." placeholder.
 
 **WriteTypePage** (private): Writes the Markdown type page for a single
 `TypeDefinition`.
@@ -598,6 +615,8 @@ this class.
 
 ### Dependencies
 
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text
+  with their headings demoted below the page heading.
 - **DotNetEmitter** — parent emitter providing shared static helpers.
 - **DotNetAstModel** — provides assembly data, including `CrefTargets` and
   `MemberPageIndex` used for cref cross-reference linking.

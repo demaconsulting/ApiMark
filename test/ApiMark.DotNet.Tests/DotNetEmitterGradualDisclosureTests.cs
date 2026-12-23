@@ -1,6 +1,6 @@
 // Copyright (c) DemaConsulting LLC. All rights reserved.
 // Licensed under the MIT License.
-// cspell:ignore resetint resetstring undertie Bint Fyint xint
+// cspell:ignore resetint resetstring undertie Bint Fyint xint FEFF
 
 using System.Text.RegularExpressions;
 using ApiMark.Core;
@@ -135,6 +135,57 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.DoesNotContain(paragraphs, p => p.Text.Contains("Test fixture assemblies", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    ///     Validates that the headings of a Markdown landing text move below the api index title, keep
+    ///     their relative levels, and that the namespace map then gets a heading of its own.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded()
+    {
+        // Arrange: a README-style landing text that starts at #
+        var options = BuildOptions();
+        options.LibraryDescription = "# Widgets\n\nIntro.\n\n## Usage\n\nUse it.";
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: one H1 (the title); the text's # and ## become ## and ###; then ## Namespaces
+        // before the Start here line and the namespace table
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Single(operations.OfType<HeadingOperation>(), h => h.Level == 1);
+        Assert.Equal(new HeadingOperation(2, "Widgets"), operations[1]);
+        Assert.Equal(new ParagraphOperation("Intro."), operations[2]);
+        Assert.Equal(new HeadingOperation(3, "Usage"), operations[3]);
+        Assert.Equal(new ParagraphOperation("Use it."), operations[4]);
+        Assert.Equal(new HeadingOperation(2, "Namespaces"), operations[5]);
+        Assert.StartsWith("**Start here:**", Assert.IsType<ParagraphOperation>(operations[6]).Text, StringComparison.Ordinal);
+        Assert.IsType<TableOperation>(operations[7]);
+    }
+
+    /// <summary>
+    ///     Validates that a plain landing text without headings is written as the same single paragraph
+    ///     as before, with no extra Namespaces heading.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading()
+    {
+        // Arrange: inline Markdown with a list, but no heading
+        var options = BuildOptions();
+        options.LibraryDescription = "A *fast* library.\n\n- one\n- two";
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the text is the paragraph right after the title, and no Namespaces heading is added
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new ParagraphOperation("A *fast* library.\n\n- one\n- two"), operations[1]);
+        Assert.DoesNotContain(new HeadingOperation(2, "Namespaces"), operations);
+    }
+
     /// <summary>Validates that the gradual-disclosure emitter creates a namespace page for the fixture namespace.</summary>
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_ValidModel_CreatesNamespacePage()
@@ -232,7 +283,99 @@ public class DotNetEmitterGradualDisclosureTests
         Assert.DoesNotContain("No description provided", row[^1], StringComparison.Ordinal);
     }
 
-    /// <summary>Validates that a type's <c>&lt;remarks&gt;</c> numbered list is rendered as ordered Markdown items on the type page.</summary>
+    /// <summary>
+    ///     Validates that a namespace doc file is written on its namespace page below the breadcrumb, its
+    ///     headings demoted relative to level 2 and clamped at 6, its code fence and setext heading
+    ///     handled, and that the child-namespace and type tables then get headings of their own.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_NamespaceFileWithHeadings_DemotedWithTableHeadings()
+    {
+        // Arrange: Inner has a child namespace and types, and no NamespaceDoc class
+        var options = BuildOptions();
+        options.NamespaceDocs = new Dictionary<string, string>
+        {
+            ["ApiMark.DotNet.Fixtures.Inner"] =
+                "# Inner\n\nThe inner types.\n\n```sh\n# not a heading\n```\n\nSetext\n------\n\n###### Deepest\n\nEnd.",
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: title, breadcrumb, then the text (# → ##, setext ## → ###, ###### → clamped ######),
+        // then ## Namespaces and its table, then ## Types and its table
+        var operations = factory.Writers["ApiMark.DotNet.Fixtures/Inner"].Operations;
+        Assert.Equal(1, Assert.IsType<HeadingOperation>(operations[0]).Level);
+        Assert.IsType<ParagraphOperation>(operations[1]);
+        MarkdownOperation[] text =
+        [
+            new HeadingOperation(2, "Inner"),
+            new ParagraphOperation("The inner types.\n\n```sh\n# not a heading\n```"),
+            new HeadingOperation(3, "Setext"),
+            new HeadingOperation(6, "Deepest"),
+            new ParagraphOperation("End."),
+            new HeadingOperation(2, "Namespaces"),
+        ];
+        Assert.Equal(text, operations.Skip(2).Take(text.Length));
+        Assert.Equal("Namespace", Assert.IsType<TableOperation>(operations[8]).Headers[0]);
+        Assert.Equal(new HeadingOperation(2, "Types"), operations[9]);
+        Assert.Equal("Type", Assert.IsType<TableOperation>(operations[10]).Headers[0]);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file without headings is written as one paragraph and adds no
+    ///     table headings.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_PlainNamespaceFile_NoTableHeadings()
+    {
+        // Arrange
+        var options = BuildOptions();
+        options.NamespaceDocs = new Dictionary<string, string> { ["ApiMark.DotNet.Fixtures.Inner"] = "\uFEFFInner text\r\nover two lines.\r\n" };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the text without its BOM and with LF, right after the breadcrumb; no added headings
+        var operations = factory.Writers["ApiMark.DotNet.Fixtures/Inner"].Operations;
+        Assert.Equal(new ParagraphOperation("Inner text\nover two lines."), operations[2]);
+        Assert.IsType<TableOperation>(operations[3]);
+        Assert.DoesNotContain(operations, o => o is HeadingOperation { Level: 2 });
+    }
+
+    /// <summary>
+    ///     Validates that the first prose paragraph of a namespace doc file is the namespace's
+    ///     description in the api index table and in its parent's child-namespace table.
+    /// </summary>
+    [Fact]
+    public void DotNetEmitterGradualDisclosure_Emit_NamespaceFile_SummaryInIndexAndChildTables()
+    {
+        // Arrange: a heading and a code block come before the first prose paragraph
+        var options = BuildOptions();
+        options.NamespaceDocs = new Dictionary<string, string>
+        {
+            ["ApiMark.DotNet.Fixtures.Inner"] = "# Inner\n\n```\ncode\n```\n\nNested *helper*\ntypes.\n\nSecond paragraph.",
+        };
+        var factory = new InMemoryMarkdownWriterFactory();
+        var emitter = (DotNetEmitter)new DotNetGenerator(options).Parse(new InMemoryContext());
+
+        // Act
+        new DotNetEmitterGradualDisclosure(emitter, emitter.Model).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: the api index row and the root namespace page's child row
+        var indexTable = factory.GetWriter("", "api").Operations.OfType<TableOperation>()
+            .Single(t => t.Headers.Contains("Types", StringComparer.Ordinal));
+        var indexRow = indexTable.Rows.Single(r => r[0].Contains("[ApiMark.DotNet.Fixtures.Inner]", StringComparison.Ordinal));
+        Assert.Equal("Nested *helper* types.", indexRow[^1]);
+        var childTable = factory.Writers["ApiMark.DotNet.Fixtures"].Operations.OfType<TableOperation>()
+            .Single(t => string.Equals(t.Headers[0], "Namespace", StringComparison.Ordinal));
+        var childRow = childTable.Rows.Single(r => r[0].StartsWith("[ApiMark.DotNet.Fixtures.Inner]", StringComparison.Ordinal));
+        Assert.Equal("Nested *helper* types.", childRow[^1]);
+    }
     [Fact]
     public void DotNetEmitterGradualDisclosure_Emit_TypeWithListRemarks_RendersNumberedListInMarkdown()
     {

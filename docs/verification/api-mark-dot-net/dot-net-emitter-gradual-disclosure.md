@@ -678,3 +678,20 @@ constructor. Tested by
 that the compiler copies onto the constructor. Expected: the constructor page's description is
 ``Initializes a new instance of the `DocPoint3` record.`` in both formats, never the type summary. Tested by
 `DotNetEmitterGradualDisclosure_Emit_DerivedRecordPrimaryConstructor_UsesStandardSummary`.
+
+**Landing text headings nest below the title**: Verifies that a landing text starting at `#` is written with
+its `#` and `##` headings at levels 2 and 3, followed by a `## Namespaces` heading before the "Start here"
+line and the namespace table, and that a landing text without headings is the same single paragraph as before,
+with no added heading (boundary: plain-text regression). These scenarios are tested by
+`DotNetEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded` and
+`DotNetEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading`.
+
+**Namespace text from a Markdown file**: Verifies that a namespace's Markdown text is written on its namespace page
+right after the breadcrumb, with `#` at level 2, a setext `---` heading one level deeper, a `######` heading clamped at
+level 6, and a code fence with a `#` line unchanged, followed by `## Namespaces` before the child-namespace table and
+`## Types` before the type table; that a text without headings (with a byte order mark and CRLF line endings) is one
+LF paragraph with no added headings; and that its first prose paragraph, after a heading and a code block, is the
+namespace's description in the `api.md` table and in its parent's child-namespace table. These scenarios are tested by
+`DotNetEmitterGradualDisclosure_Emit_NamespaceFileWithHeadings_DemotedWithTableHeadings`,
+`DotNetEmitterGradualDisclosure_Emit_PlainNamespaceFile_NoTableHeadings`, and
+`DotNetEmitterGradualDisclosure_Emit_NamespaceFile_SummaryInIndexAndChildTables`.

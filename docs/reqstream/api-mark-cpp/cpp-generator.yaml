@@ -323,6 +323,40 @@ sections:
               - ApiMarkCpp-ClangAstParser-ParseNamespaceDocComments
             tests:
               - CppGenerator_Generate_NamespaceDoc_ShownInApiIndexAndNamespacePage
+          - id: ApiMarkCpp-CppGenerator-UseNamespaceDocFiles
+            title: >-
+              CppGenerator shall accept Markdown namespace texts by C++ qualified name in
+              CppGeneratorOptions.NamespaceDocs and render the text of each namespace that has a page on its
+              namespace page and under its heading in the single file, with its headings demoted, and its first
+              prose paragraph as its description in api.md, treating a blank text as no text.
+            justification: |
+              A namespace text can be written in a Markdown file instead of a Doxygen comment on the
+              namespace; both are supported ways to document a namespace.
+            children:
+              - ApiMarkCpp-CppEmitter-NamespaceDescriptionFromFile
+              - ApiMarkCpp-CppEmitterGradualDisclosure-WriteNamespaceFile
+              - ApiMarkCpp-CppEmitterSingleFile-WriteNamespaceFile
+            tests:
+              - CppGenerator_Generate_NamespaceDoc_WrittenOnPageAndInIndex
+          - id: ApiMarkCpp-CppGenerator-RejectNamespaceDocWithDocComment
+            title: >-
+              CppGenerator shall fail the parse with an InvalidOperationException naming the namespace when a
+              namespace has both a non-blank NamespaceDocs text and a doc comment.
+            justification: |
+              Both sources set the same namespace text, so each would be expected to appear. Silently
+              preferring one would hide edits made to the other.
+            tests:
+              - CppGenerator_Parse_NamespaceDocAndDocComment_ThrowsNamingNamespace
+          - id: ApiMarkCpp-CppGenerator-WarnNamespaceDocWithoutPage
+            title: >-
+              CppGenerator shall write coded warning APIMARK002 naming the qualified name, and ignore the text,
+              for a NamespaceDocs entry whose namespace has no page.
+            justification: |
+              A misspelled name, a .NET-style name such as a.b, or a namespace with no documented
+              declarations would otherwise drop the text without notice. It does not make the documentation
+              wrong, so it is a warning that build systems can recognize and silence, not an error.
+            tests:
+              - CppGenerator_Parse_NamespaceDocForUndocumentedNamespace_WarnsApimark002
           - id: ApiMarkCpp-CppGenerator-ProduceConsistentOutputFileStructure
             title: CppGenerator shall produce output files following a consistent naming convention.
             justification: |

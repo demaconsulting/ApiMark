@@ -100,6 +100,12 @@ links, short 8.3 names, and case is verified in the tool, through `OutputManifes
 - For C++ builds, `ApiMarkLibraryName` is forwarded as `--library-name` when set.
 - For .NET and C++ builds, `ApiMarkLibraryDescription` is forwarded as
   `--library-description` when set.
+- For .NET and C++ builds, `ApiMarkLibraryDescriptionFile` is forwarded as `--library-description-file`, unchanged
+  with a leading `@` escaped, also together with `ApiMarkLibraryDescription`, and omitted when empty.
+- A tool output line `Warning APIMARK<digits>: <message>` is logged as an MSBuild warning with that code and
+  message, once per `Execute` however many output items repeat it; a `Warning:` line without a code stays a message.
+- For .NET and C++ builds, each `ApiMarkNamespaceDocs` item is forwarded as `--namespace-doc Namespace=FullPath`; an
+  item without `Namespace` metadata fails the build before the tool runs.
 - For C++ builds, `ApiMarkClangPath` is forwarded as `--clang-path` when set.
 - For C++ builds, `ApiMarkClangTimeoutMs` is forwarded as `--clang-timeout-ms` when set.
 - For C++ builds, each non-empty, trimmed `;`-separated entry of `ApiMarkClangArgs` is forwarded as its own
@@ -558,3 +564,26 @@ fully covered by the four `LogToolOutputLine` unit tests, and the end-to-end pat
 the NuGet package and building a fixture project, which the existing Error-severity package test
 already exercises for property binding; adding a second full pack/build cycle would substantially
 lengthen the package test run for a gap limited to a single log-method choice.
+
+**Description file forwarded**: Verifies that `ApiMarkLibraryDescriptionFile` is forwarded as
+`--library-description-file` followed by the path as given for `dotnet` and `cpp` builds, that both description
+properties are forwarded when both are set, that an empty file property is omitted, and that a leading `@` is
+escaped. These scenarios are tested by `ApiMarkTask_DotNet_LibraryDescriptionFile_ForwardedToTool`,
+`ApiMarkTask_Cpp_LibraryDescriptionFile_ForwardedToTool`,
+`ApiMarkTask_BuildArguments_InlineAndFileDescription_BothForwardedEmptyFileOmitted`, and
+`ApiMarkTask_BuildArguments_LibraryDescriptionFileStartingWithAt_Escaped`.
+
+**Coded tool warnings**: Verifies that `Warning APIMARK001: <message>` is logged as one MSBuild warning with code
+`APIMARK001` and the message without the prefix, that a `Warning:` line without a code stays a message, and that two
+output items whose runs both write the same coded line give one warning per `Execute` (two runs of the task give
+two). These scenarios are tested by `ApiMarkTask_LogToolOutputLine_CodedWarning_LoggedAsWarningWithCode`,
+`ApiMarkTask_LogToolOutputLine_WarningLineWithoutCode_LoggedAsMessage`, and
+`ApiMarkTask_Execute_SameCodedWarningFromEachOutput_LoggedOnce`.
+
+**Namespace doc items forwarded**: Verifies that each `ApiMarkNamespaceDocs` item is forwarded as `--namespace-doc`
+followed by `Namespace=FullPath`, in item order, with the namespace trimmed and a full path with spaces and `=` kept,
+for `dotnet` and `cpp` builds (with a C++ qualified name), that no flag is forwarded without items, and that an item
+without `Namespace` metadata fails `Execute` with one error naming the item before the tool is looked for. These
+scenarios are tested by `ApiMarkTask_DotNet_NamespaceDocItems_ForwardedAsNamespaceEqualsFullPath`,
+`ApiMarkTask_Cpp_NamespaceDocItems_ForwardedToTool`, and
+`ApiMarkTask_Execute_NamespaceDocItemWithoutNamespace_FailsWithError`.

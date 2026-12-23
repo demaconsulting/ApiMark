@@ -292,14 +292,14 @@ internal sealed partial class CppEmitter : IApiEmitter
     internal static string? GetSummary(CppDocComment? doc) => doc?.Summary;
 
     /// <summary>
-    ///     Derives a one-line description for a namespace from its doc comment, used as the
-    ///     description in <c>api.md</c>.
+    ///     Derives a one-line description for a namespace, used as the description in <c>api.md</c>: the
+    ///     first prose paragraph of its Markdown file, or the summary of its doc comment.
     /// </summary>
     /// <param name="nsDecls">The namespace declarations to inspect.</param>
     /// <returns>A short description, or <see cref="NoDescriptionPlaceholder"/> when none is found.</returns>
     internal static string GetNamespaceDescription(NamespaceDeclarations nsDecls)
     {
-        return GetSummary(nsDecls.Doc) ?? NoDescriptionPlaceholder;
+        return (nsDecls.File is { } file ? file.Summary : GetSummary(nsDecls.Doc)) ?? NoDescriptionPlaceholder;
     }
 
     // =========================================================================
@@ -1378,6 +1378,13 @@ internal sealed partial class CppEmitter : IApiEmitter
 
         /// <summary>Gets the doc comment attached to the namespace declaration, if any.</summary>
         public CppDocComment? Doc { get; }
+
+        /// <summary>
+        ///     Gets or sets the namespace text from a Markdown file (<see cref="CppGeneratorOptions.NamespaceDocs"/>),
+        ///     written in place of <see cref="Doc"/>; <see langword="null"/> when the namespace has none. Set by
+        ///     <see cref="CppGenerator"/> only for a namespace without a doc comment.
+        /// </summary>
+        public MarkdownFragment? File { get; set; }
 
         /// <summary>
         ///     Gets a value indicating whether the namespace is an inline namespace, whose declarations are also members

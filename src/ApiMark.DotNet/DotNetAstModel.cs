@@ -149,6 +149,7 @@ internal sealed record NamespaceDescription(
 /// <param name="ByNamespace">Visible types grouped by their namespace name.</param>
 /// <param name="RootNamespaces">Root namespaces identified during parse.</param>
 /// <param name="NamespaceDescriptions">Optional namespace descriptions sourced from NamespaceDoc carriers.</param>
+/// <param name="NamespaceFiles">Namespace texts from Markdown files, by namespace; never for a namespace with a carrier.</param>
 /// <param name="XmlDocs">Documentation index for namespace-level lookups.</param>
 /// <param name="Resolver">Type link resolver for namespace page table cells.</param>
 internal sealed record NamespaceDocContext(
@@ -156,6 +157,7 @@ internal sealed record NamespaceDocContext(
     IReadOnlyDictionary<string, IReadOnlyList<TypeDefinition>> ByNamespace,
     IReadOnlyList<string> RootNamespaces,
     IReadOnlyDictionary<string, NamespaceDescription> NamespaceDescriptions,
+    IReadOnlyDictionary<string, MarkdownFragment> NamespaceFiles,
     XmlDocReader XmlDocs,
     TypeLinkResolver Resolver);
 
@@ -175,6 +177,10 @@ internal sealed record NamespaceDocContext(
 /// <param name="ByNamespace">Visible types grouped by namespace.</param>
 /// <param name="RootNamespaces">Root namespaces identified during parse.</param>
 /// <param name="NamespaceDescriptions">Namespace descriptions from NamespaceDoc carriers.</param>
+/// <param name="NamespaceFiles">
+///     Namespace texts from Markdown files (<see cref="DotNetGeneratorOptions.NamespaceDocs"/>), by
+///     namespace; only namespaces that get a page and have no NamespaceDoc carrier.
+/// </param>
 /// <param name="Resolver">Type link resolver for gradual-disclosure output.</param>
 /// <param name="Options">Generator configuration options.</param>
 /// <param name="CrefTargets">
@@ -195,6 +201,7 @@ internal sealed record DotNetAstModelArgs(
     IReadOnlyDictionary<string, IReadOnlyList<TypeDefinition>> ByNamespace,
     IReadOnlyList<string> RootNamespaces,
     IReadOnlyDictionary<string, NamespaceDescription> NamespaceDescriptions,
+    IReadOnlyDictionary<string, MarkdownFragment> NamespaceFiles,
     TypeLinkResolver Resolver,
     DotNetGeneratorOptions Options,
     CrefTargetResolver CrefTargets,
@@ -222,6 +229,7 @@ internal sealed class DotNetAstModel
         ByNamespace = args.ByNamespace;
         RootNamespaces = args.RootNamespaces;
         NamespaceDescriptions = args.NamespaceDescriptions;
+        NamespaceFiles = args.NamespaceFiles;
         Resolver = args.Resolver;
         Options = args.Options;
 
@@ -255,6 +263,12 @@ internal sealed class DotNetAstModel
 
     /// <summary>Gets the optional namespace descriptions sourced from NamespaceDoc carriers.</summary>
     internal IReadOnlyDictionary<string, NamespaceDescription> NamespaceDescriptions { get; }
+
+    /// <summary>
+    ///     Gets the namespace texts from Markdown files, by namespace. A namespace is in at most one of
+    ///     this and <see cref="NamespaceDescriptions"/>.
+    /// </summary>
+    internal IReadOnlyDictionary<string, MarkdownFragment> NamespaceFiles { get; }
 
     /// <summary>Gets the type link resolver for gradual-disclosure output.</summary>
     internal TypeLinkResolver Resolver { get; }

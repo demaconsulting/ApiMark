@@ -50,6 +50,30 @@ public class VhdlEmitterSingleFileTests
         Assert.True(factory.HasWriter("", "api"), "Expected api writer to be created");
     }
 
+    /// <summary>
+    ///     Validates that the headings of a Markdown landing text start at the level of the Entities
+    ///     section, below the title, with their relative levels kept.
+    /// </summary>
+    [Fact]
+    public void VhdlEmitterSingleFile_Emit_LandingTextWithHeadings_AtSectionLevel()
+    {
+        // Arrange: a setext and an ATX heading
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, fileModels) = BuildMinimalData();
+        emitter.Options.Description = "Overview\n========\n\nIntro.\n\n## Wiring";
+
+        // Act
+        new VhdlEmitterSingleFile(emitter, fileModels).Emit(factory, new EmitConfig { Format = OutputFormat.SingleFile }, new InMemoryContext());
+
+        // Assert: the setext H1 at H2 and the ## at H3, then the H2 Entities section
+        var operations = factory.GetWriter("", "api").Operations.ToList();
+        var overview = operations.IndexOf(new HeadingOperation(2, "Overview"));
+        Assert.True(overview > 0);
+        Assert.Equal(new ParagraphOperation("Intro."), operations[overview + 1]);
+        Assert.Equal(new HeadingOperation(3, "Wiring"), operations[overview + 2]);
+        Assert.Equal(new HeadingOperation(2, "Entities"), operations[overview + 3]);
+    }
+
     /// <summary>Builds data with two entities for multi-entity tests.</summary>
     private static (VhdlEmitter emitter, IReadOnlyList<VhdlFileModel> fileModels) BuildTwoEntityData()
     {

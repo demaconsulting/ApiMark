@@ -69,11 +69,15 @@ single `api.md` file.
   same name in different types and repeated section names are duplicate headings by design).
   It then writes the H{depth} title heading
   (`config.Title`, or `{LibraryName} API Reference` when it is `null`) unless
-  `OmitTitle` is set, the optional description paragraph, and
+  `OmitTitle` is set, the optional library description through
+  `MarkdownFragment.Write(writer, depth + 1)` (see *MarkdownFragment*; its shallowest heading at the
+  namespace level, its headings through `WriteHeading` so compact anchors stay unique), and
   iterates over namespaces. Within each namespace iteration, writes an H{depth+1}
   namespace heading (`nsDecls.DisplayName`, `(global namespace)` for the global namespace; declarations are
   qualified with `nsDecls.QualifiedName`, which is empty for the global namespace, so they read unqualified), for an
   inline namespace the note of `CppEmitter.BuildInlineNamespaceNote` right under the heading, and the
+  namespace's Markdown `File` through `MarkdownFragment.Write(writer, depth + 2)` (its shallowest heading at
+  the type level, so its sections are siblings of the declarations) when it has one, otherwise the
   namespace's doc comment (`WriteDocumentation` without the
   placeholder; nothing when it has none), then calls `WriteSingleFileClassSection`,
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
@@ -188,6 +192,8 @@ without wrapping. No additional error handling is performed.
 
 ### Dependencies
 
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text
+  with their headings demoted below the page heading.
 - **CppEmitter** — parent emitter providing options, visibility helpers, comment
   extractors, signature builders, and `GetIncludePath`.
 - **CppAstModel** — consumes `CppClass`, `CppFunction`, `CppField`, `CppEnum`,

@@ -639,3 +639,12 @@ targeting pack's `System.Runtime.dll` (with its XML beside it) of the running ma
 the test is skipped when no such pack exists. Expected: `DocChainLeaf.ToString` shows the summary of
 `Object.ToString` (reached through two base classes) and `DocStringComparer.Compare` that of
 `IComparer<T>.Compare`. Tested by `DotNetGenerator_Parse_FrameworkInheritDoc_ResolvesFromTargetingPackXml`.
+
+**Namespace doc files**: Verifies that a `NamespaceDocs` text for a documented namespace without a `NamespaceDoc`
+class reaches the model, that a blank text counts as no text even for a namespace with a `NamespaceDoc` class, that a
+text for a namespace that also has a `NamespaceDoc` class fails the parse with an `InvalidOperationException` naming
+the namespace, and that a text for a namespace not in the assembly, or whose types are all excluded, writes one
+`Warning APIMARK002` line naming it and is ignored. These scenarios are tested by
+`DotNetGenerator_Parse_NamespaceDocs_ValidTextInModelBlankIgnored`,
+`DotNetGenerator_Parse_NamespaceDocAndCarrier_ThrowsNamingNamespace`, and
+`DotNetGenerator_Parse_NamespaceDocForUndocumentedNamespace_WarnsApimark002`.

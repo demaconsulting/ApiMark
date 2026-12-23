@@ -15,4 +15,7 @@ package ApiMarkVhdl_VhdlEmitterSingleFile {
 
     // Escapes VHDL names, including extended identifiers, so they render literally in Markdown
     dependency VhdlEmitterSingleFile to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
+
+    // Writes the library description as Markdown, its headings demoted below the page heading
+    dependency VhdlEmitterSingleFile to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

@@ -71,6 +71,7 @@ sections:
                 children:
                   - ApiMarkTool-Cli-Context-ParseLibraryName
                   - ApiMarkTool-Cli-Context-ParseLibraryDescription
+                  - ApiMarkTool-Cli-Context-ParseLibraryDescriptionFile
                   - ApiMarkTool-Cli-Context-ParseDefines
                   - ApiMarkTool-Cli-Context-ParseCppStandard
                 tests:
@@ -95,6 +96,15 @@ sections:
                   by any single language backend.
                 tests:
                   - Context_Create_WithLibraryDescriptionOption_SetsLibraryDescription
+              - id: ApiMarkTool-Cli-Context-ParseLibraryDescriptionFile
+                title: Context shall parse the --library-description-file option, shared by the dotnet, C++, and VHDL subcommands, and store its path as given in the LibraryDescriptionFile property, rejecting the option without a value or followed by another option.
+                justification: |
+                  The landing text can come from a Markdown file such as the package README. The path is
+                  kept as given so the program can resolve it against the current folder and name it as the
+                  user wrote it in error messages.
+                tests:
+                  - Context_Create_WithLibraryDescriptionFile_SetsProperty
+                  - Context_Create_LibraryDescriptionFileWithoutValue_Throws
               - id: ApiMarkTool-Cli-Context-ParseDefines
                 title: Context shall parse the --defines option and store the comma-separated values in the Defines array.
                 justification: |
@@ -352,6 +362,17 @@ sections:
                   - Context_Create_WithMalformedExternalLink_ThrowsArgumentException
                   - Context_Create_WithExternalLinkMissingValue_ThrowsArgumentException
                   - Context_Create_WithExternalLinkFlagAsValue_ThrowsArgumentException
+              - id: ApiMarkTool-Cli-Context-ParseNamespaceDocs
+                title: Context shall parse repeatable --namespace-doc options, retaining each non-blank Namespace=path value in order in NamespaceDocs (empty by default), split at the first "=" so the path may hold more, and shall throw ArgumentException naming --namespace-doc when the value is missing, is another option, lacks a non-blank namespace, a "=" separator, or a non-blank path, or maps a namespace already mapped.
+                justification: |
+                  A namespace page's text can come from a Markdown file, one per namespace. A malformed value
+                  or a namespace mapped to two files would silently drop text, so it fails fast with a message
+                  naming the option. Namespaces are compared exactly, as the languages do.
+                tests:
+                  - Context_Create_WithNamespaceDocs_Repeatable_CollectsEntries
+                  - Context_Create_NamespaceDocMalformed_Throws
+                  - Context_Create_NamespaceDocDuplicateNamespace_Throws
+                  - Context_Create_NamespaceDocWithoutValue_Throws
               - id: ApiMarkTool-Cli-Context-VisibilityDefaultsToNull
                 title: Context shall leave Visibility null when --visibility is not supplied, deferring to the per-language default applied by Program.
                 justification: |

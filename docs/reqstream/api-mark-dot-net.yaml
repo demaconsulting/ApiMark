@@ -21,6 +21,9 @@ sections:
           - ApiMarkDotNet-DotNetGenerator-ExcludeNamespaceDocCarrierFromTypeListing
           - ApiMarkDotNet-DotNetGenerator-UseNamespaceDocSummaryAsNamespaceDescription
           - ApiMarkDotNet-DotNetGenerator-UseNamespaceDocRemarksAndExamples
+          - ApiMarkDotNet-DotNetGenerator-AcceptNamespaceDocs
+          - ApiMarkDotNet-DotNetGenerator-RejectNamespaceDocWithCarrier
+          - ApiMarkDotNet-DotNetGenerator-WarnNamespaceDocWithoutPage
           - ApiMarkDotNet-DotNetGenerator-RejectMissingAssemblyPath
           - ApiMarkDotNet-DotNetGenerator-RejectMissingXmlDocPath
           - ApiMarkDotNet-DotNetGenerator-RejectNullOptions
@@ -122,6 +125,9 @@ sections:
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNestedTypePages
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitOperatorsSummaryDocumentation
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitAssemblyDescription
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-NestLandingTextHeadings
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-WriteNamespaceFile
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-NamespaceFileSummaryInTables
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-SuppressPlaceholderWhenRemarksPresent
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-ExtractBuildMemberPageIndex
           - ApiMarkDotNet-DotNetEmitterGradualDisclosure-WireCrefLinkContextThroughPageWriters
@@ -166,6 +172,8 @@ sections:
           - ApiMarkDotNet-DotNetEmitterSingleFile-CompactMembersAsAnchoredEntries
           - ApiMarkDotNet-DotNetEmitterSingleFile-RejectCompactLevelBeforeOpening
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitAssemblyDescription
+          - ApiMarkDotNet-DotNetEmitterSingleFile-NestLandingTextHeadings
+          - ApiMarkDotNet-DotNetEmitterSingleFile-WriteNamespaceFile
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocSummary
           - ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocRemarksAndExamples
           - ApiMarkDotNet-DotNetEmitterSingleFile-SuppressPlaceholderWhenRemarksPresent
@@ -225,6 +233,7 @@ sections:
           - ApiMarkDotNet-DotNetAstModel-HoldCrefTargets
           - ApiMarkDotNet-DotNetAstModel-HoldMemberPageIndex
           - ApiMarkDotNet-DotNetAstModel-ExposeNamespaceDescriptions
+          - ApiMarkDotNet-DotNetAstModel-HoldNamespaceFiles
           - ApiMarkDotNet-XmlDocReader-ProvideMemberDocumentationFromXmlFile
           - ApiMarkDotNet-XmlDocReader-RenderXmlDocLists
           - ApiMarkDotNet-XmlDocReader-InheritDoc

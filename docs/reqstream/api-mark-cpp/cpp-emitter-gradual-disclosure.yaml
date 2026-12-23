@@ -37,6 +37,8 @@ sections:
               - ApiMarkCpp-CppEmitterGradualDisclosure-LegalFileNames
               - ApiMarkCpp-CppEmitterGradualDisclosure-ReservedPageNames
               - ApiMarkCpp-CppEmitterGradualDisclosure-IndexUsesConfiguredTitle
+              - ApiMarkCpp-CppEmitterGradualDisclosure-NestLandingTextHeadings
+              - ApiMarkCpp-CppEmitterGradualDisclosure-WriteNamespaceFile
               - ApiMarkCpp-CppEmitterGradualDisclosure-CompleteEveryPage
               - ApiMarkCpp-CppEmitterGradualDisclosure-RenderNamesLiterally
             tests: [CppEmitterGradualDisclosure_Emit_MinimalData_CreatesApiIndexPage]
@@ -358,3 +360,18 @@ sections:
             tests:
               - CppEmitterGradualDisclosure_Emit_MarkdownSignificantNames_EscapesHeadingsLinkTextAndCells
               - CppEmitterGradualDisclosure_Emit_TemplateBase_InheritsShowsAngleBrackets
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-NestLandingTextHeadings
+            title: CppEmitterGradualDisclosure shall write the library description on the api index page as Markdown whose shallowest heading is at level 2, below the page title, and, when the description has headings, shall write a level-2 Namespaces heading before the namespace table; a description without headings shall be written as one unchanged paragraph.
+            justification: |
+              A package README used as the landing text starts at #; written as it is, it would add a
+              second page title, and the namespace table would read as part of its last section.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded
+              - CppEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading
+          - id: ApiMarkCpp-CppEmitterGradualDisclosure-WriteNamespaceFile
+            title: CppEmitterGradualDisclosure shall write a namespace's Markdown text on its namespace page in place of its doc comment, with its shallowest heading at level 2, before the headed declaration tables, and shall use its first prose paragraph as the namespace's description on the api index page.
+            justification: |
+              A namespace text written as a Markdown document may start at #; written as it is, it would add
+              a second page title. The tables that follow already have headings of their own.
+            tests:
+              - CppEmitterGradualDisclosure_Emit_NamespaceFile_WrittenOnPageAndSummaryInIndex

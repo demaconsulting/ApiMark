@@ -118,15 +118,14 @@ examples:
 ---
 `{{tool}} cpp` runs clang to read C++ headers with Doxygen comments, such as
 `///` or `/** */` with @brief, @param, @return, @throws, @see, and @warning
-(full file: [[#header]]). Install LLVM clang first to generate pages.
+([[#header]]). Install LLVM clang first.
 
 ```shell
 {{tool}} cpp --includes include --output api
 ```
 
 Without --api-headers, every .h, .hpp, .hxx, and .h++ file below each
-include folder is documented, and each folder must exist (example:
-[[#missing-root]]).
+include folder is documented, and each folder must exist ([[#missing-root]]).
 
 ## Options
 
@@ -135,6 +134,8 @@ include folder is documented, and each folder must exist (example:
 - --output DIR: The folder for the pages. Required.
 - --library-name NAME: The top heading; default: the output folder.
 - --library-description TEXT: The text at the top of api.md.
+- --library-description-file PATH: The same, from a Markdown file.
+- --namespace-doc NS=PATH: Text of namespace NS (`a::b`) from a Markdown file.
 - --defines A,B: Preprocessor definitions, such as `MYLIB_API=,NDEBUG`.
 - --cpp-standard STD: The language standard; default c++17.
 - --visibility VALUE: Public (default), PublicAndProtected, or All.
@@ -145,21 +146,21 @@ include folder is documented, and each folder must exist (example:
   repeatable.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
---includes and --api-headers may be repeated. --api-headers globs are
+--includes, --api-headers, and --namespace-doc may be repeated. --api-headers globs are
 relative to the current folder; the last matching one decides, and `!`
-excludes (example: [[#api-headers]]). A glob ending in `*` or `**` selects
+excludes ([[#api-headers]]). A glob ending in `*` or `**` selects
 only headers; one without wildcards must name a file. Folder links found
 are skipped. Quote globs.
 
 ## Arguments for clang
 
 Each --clang-arg value goes to clang as given, in order, after the tool's
-own arguments, so `-std=c++20` replaces --cpp-standard (example:
-[[#clang-arg]]). Headers written for another target may also need
-`--sysroot` or `-isystem`. A value may start with `-` but may not be one of
-the tool's options, such as `-v`; use clang's long form, `--verbose`. Write
-`@@FILE` to give clang its own `@FILE`. A missing value is an error
-(example: [[#missing-clang-arg]]).
+own arguments, so `-std=c++20` replaces --cpp-standard ([[#clang-arg]]).
+Headers written for another target may also need `--sysroot` or
+`-isystem`. A value may start with `-` but may not be one of the tool's
+options, such as `-v`; use clang's long form, `--verbose`. Write `@@FILE`
+to give clang its own `@FILE`. A missing value is an error
+([[#missing-clang-arg]]).
 
 ## What is documented
 
@@ -200,14 +201,13 @@ The tool runs --clang-path, else the APIMARK_CLANG_PATH variable, else
 Windows the LLVM clang of Visual Studio, then
 `C:\Program Files\LLVM\bin\clang.exe`. --clang-path and APIMARK_CLANG_PATH
 name clang itself, not its folder; a missing path is an error. On the PATH, only `clang` is found, so name `clang-18`
-etc. with the variable (example: [[#clang-path]]). For clang in another folder, such as
-`C:\Program Files\LLVM\VERSION\bin`, point the variable or --clang-path at
-clang.exe there (example: [[#clang-path-windows]]). clang must finish within --clang-timeout-ms,
+etc. with the variable ([[#clang-path]]). For clang in another folder, such as
+`C:\Program Files\LLVM\VERSION\bin`, name clang.exe there
+([[#clang-path-windows]]). clang must finish within --clang-timeout-ms,
 else APIMARK_CLANG_TIMEOUT_MS, else 120000 ms.
 
 ## CI
 
 Install clang on the runner too. On Ubuntu, install it with apt-get after
 the steps that set up the tool (steps: [[#ci-clang]], after
-[[getting-started#ci-steps]]). On Windows, install LLVM with its installer,
-which puts clang in `C:\Program Files\LLVM\bin`.
+[[getting-started#ci-steps]]). On Windows, install LLVM with its installer.

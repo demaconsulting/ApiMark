@@ -179,10 +179,16 @@ internal sealed class CppEmitterGradualDisclosure
         using var writer = factory.CreateMarkdown("", "api");
         writer.WriteHeading(1, title ?? $"{_emitter.Options.LibraryName} API Reference");
 
-        // Emit optional library description paragraph
-        if (!string.IsNullOrWhiteSpace(_emitter.Options.Description))
+        // The landing text is Markdown: its headings move below the page title (see MarkdownFragment)
+        var landingHeadings = string.IsNullOrWhiteSpace(_emitter.Options.Description)
+            ? 0
+            : MarkdownFragment.Parse(_emitter.Options.Description).Write(writer, 2);
+
+        // After a landing text with headings, the namespace map gets a heading of its own, so it is
+        // not read as part of the text's last section
+        if (landingHeadings > 0)
         {
-            writer.WriteParagraph(_emitter.Options.Description);
+            writer.WriteHeading(2, "Namespaces");
         }
 
         if (namespaces.Count == 0)
@@ -1094,11 +1100,20 @@ internal sealed class CppEmitterGradualDisclosure
         // Accumulate external type references found in type-column cells on this page
         var externalTypes = new SortedSet<CppExternalTypeInfo>();
 
-        // The namespace's own documentation, when it has a doc comment
-        CppEmitter.WriteDocumentation(
-            writer,
-            nsDecls.Doc,
-            CreateLayout(2, cppResolver, string.Empty, externalTypes, nsDecls.QualifiedName) with { WritePlaceholder = false });
+        // The namespace's own documentation: its Markdown file, with its headings below the page
+        // heading (see MarkdownFragment), or its doc comment. A namespace never has both (CppGenerator
+        // rejects that); the tables below all have headings of their own
+        if (nsDecls.File is { } namespaceFile)
+        {
+            namespaceFile.Write(writer, 2);
+        }
+        else
+        {
+            CppEmitter.WriteDocumentation(
+                writer,
+                nsDecls.Doc,
+                CreateLayout(2, cppResolver, string.Empty, externalTypes, nsDecls.QualifiedName) with { WritePlaceholder = false });
+        }
 
         // Type table — one row per owned class or struct, sorted alphabetically with each
         // specialization right after its primary template

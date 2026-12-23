@@ -242,3 +242,15 @@ exceptions, and see-also line of a method section. Tested by
 **Global namespace section**: Verifies both headings and the signatures `int c_api(int x)`, `// Widget::size`, and
 `void global::in_global()`. Tested by
 `CppEmitterSingleFile_Emit_GlobalNamespace_WritesGlobalNamespaceHeadingAndUnqualifiedSignatures`.
+
+**Landing text headings at the namespace level**: Verifies that without a title at depth 2 a description's `#`
+heading is at level 2 and its `###` at level 4 (the skipped level kept), before the level-2 namespace heading.
+This scenario is tested by `CppEmitterSingleFile_Emit_NoTitleLandingTextWithHeadings_AtNamespaceLevel`.
+
+**Landing heading colliding with a compact entry**: Verifies that with compact members a description heading with the
+text of the first member entry makes that entry's anchor numbered past the heading id. This scenario is tested by
+`CppEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique`.
+
+**Namespace text from a Markdown file**: Verifies at depth 3 that a namespace's Markdown text is written right after
+the H4 namespace heading with its `#` at H5 (the type level), `##` at H6, and `###` clamped at H6 (boundary). This
+scenario is tested by `CppEmitterSingleFile_Emit_NamespaceFileWithHeadings_AtTypeLevel`.

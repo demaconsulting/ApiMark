@@ -156,6 +156,17 @@ reviews:
       - docs/verification/api-mark-core/markdown-escaper.md
       - src/ApiMark.Core/MarkdownEscaper.cs
       - test/ApiMark.Core.Tests/MarkdownEscaperTests.cs
+  - id: ApiMark-Core-MarkdownFragment
+    title: Review that ApiMark Core MarkdownFragment Implementation is Correct
+    context:
+      - docs/design/api-mark-core.md
+      - docs/reqstream/api-mark-core.yaml
+    paths:
+      - docs/reqstream/api-mark-core/markdown-fragment.yaml
+      - docs/design/api-mark-core/markdown-fragment.md
+      - docs/verification/api-mark-core/markdown-fragment.md
+      - src/ApiMark.Core/MarkdownFragment.cs
+      - test/ApiMark.Core.Tests/MarkdownFragmentTests.cs
   - id: ApiMark-Core-IContext
     title: Review that ApiMark Core IContext Implementation is Correct
     context:

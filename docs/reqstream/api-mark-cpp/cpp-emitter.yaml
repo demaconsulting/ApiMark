@@ -23,6 +23,7 @@ sections:
               - ApiMarkCpp-CppEmitter-BuildEnumDeclaration
               - ApiMarkCpp-CppEmitter-BuildTypeSignatures
               - ApiMarkCpp-CppEmitter-BuildInlineNamespaceNote
+              - ApiMarkCpp-CppEmitter-NamespaceDescriptionFromFile
               - ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
               - ApiMarkCpp-CppEmitter-BuildParameterDeclarators
               - ApiMarkCpp-CppEmitter-BuildFunctionSignatures
@@ -134,6 +135,16 @@ sections:
               Both output formats mark an inline namespace with the same text.
             tests:
               - CppEmitter_BuildInlineNamespaceNote_InlineNamespace_NamesEnclosingNamespace
+          - id: ApiMarkCpp-CppEmitter-NamespaceDescriptionFromFile
+            title: >-
+              CppEmitter shall describe a namespace in api.md by the first prose paragraph of its Markdown
+              text when it has one, otherwise by the summary of its doc comment, otherwise by the
+              no-description placeholder.
+            justification: |
+              The api.md table gives each namespace a one-line description whichever way the namespace was
+              documented, so readers and AI agents can choose where to read next.
+            tests:
+              - CppEmitter_GetNamespaceDescription_FileOrDocComment_UsesFileSummaryFirst
           - id: ApiMarkCpp-CppEmitter-BuildTemplateAndVariableDeclarations
             title: >-
               CppEmitter shall render the template header of a templated declaration (template <> for

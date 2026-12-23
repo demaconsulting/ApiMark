@@ -1,5 +1,7 @@
 # MSBuild Integration
 
+<!-- cspell:ignore warnaserror -->
+
 The `DemaConsulting.ApiMark.MSBuild` NuGet package adds an MSBuild task that runs
 automatically after every build, generating API reference documentation in Markdown
 alongside the compiled output.
@@ -27,6 +29,74 @@ Set `ApiMarkLanguage` explicitly to override automatic detection.
 | `ApiMarkLanguage` | _(inferred)_ | Override language detection: `dotnet` or `cpp` |
 | `ApiMarkPackDocs` | `false` | Include the `api/` folder in the NuGet package (C# only) |
 | `DisableApiMark` | _(unset)_ | Set to `true` to disable generation entirely |
+
+`ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` set the text at the top of `api.md`, and
+`ApiMarkNamespaceDocs` items the text of namespace pages (see *Landing and Namespace Text*).
+
+## Landing and Namespace Text
+
+The text at the top of `api.md` can come from a Markdown file instead of a project property, so a package README that
+is already packed with `PackageReadmeFile` can also be the landing text of the API reference, with no copy to keep in
+step and no XML escaping:
+
+```xml
+<PropertyGroup>
+  <PackageReadmeFile>README.md</PackageReadmeFile>
+  <ApiMarkLibraryDescriptionFile>README.md</ApiMarkLibraryDescriptionFile>
+</PropertyGroup>
+```
+
+- A relative path is relative to the project folder. The file is read as UTF-8, and its headings move below the page
+  title, so a README that starts at `#` can be used as it is (see *Landing Text* in the *Command-Line Interface*
+  guide). Use absolute URLs for links and images in the file, because they are written as they are.
+- Setting both `ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` fails the build. An empty
+  `ApiMarkLibraryDescription` is not passed, so it never conflicts.
+- Every build regenerates the pages, so an edit to only the Markdown file is picked up by the next `dotnet build`. The
+  file is also added as an `UpToDateCheckInput` item, so the Visual Studio fast up-to-date check of SDK projects
+  (`.csproj`) rebuilds the project when only the file changed. The Visual Studio up-to-date check of C++ projects
+  (`.vcxproj`) does not read these items: after editing only the Markdown file there, rebuild the project.
+
+The text of a namespace page can also come from a Markdown file, as an `ApiMarkNamespaceDocs` item whose `Include` is
+the file and whose required `Namespace` metadata names the namespace (`MyLib.Io` in .NET, `mylib::io` in C++). This is
+one of two equal ways to write a namespace's text, next to a `NamespaceDoc` class in .NET or a doc comment on the
+namespace in C++; each namespace uses one of them:
+
+```xml
+<ItemGroup>
+  <ApiMarkNamespaceDocs Include="docs/ns/MyLib.md" Namespace="MyLib" />
+  <ApiMarkNamespaceDocs Include="docs/ns/MyLib.Io.md" Namespace="MyLib.Io" />
+</ItemGroup>
+```
+
+- A relative `Include` is relative to the project folder; each item is passed to the tool as
+  `--namespace-doc <Namespace>=<full path>` (see *Namespace Text* in the *Command-Line Interface* guide).
+- An item without `Namespace` metadata fails the build, naming the item. A namespace that is also documented by a
+  `NamespaceDoc` class or a doc comment fails the build, naming the namespace. A file for a namespace that has no page
+  gives warning `APIMARK002`.
+- The files are `UpToDateCheckInput` items too, with the same Visual Studio C++ limitation as above.
+
+## Warnings
+
+ApiMark reports advice as MSBuild warnings with an `APIMARK` code:
+
+| Code | Meaning |
+| --- | --- |
+| `APIMARK001` | `ApiMarkLibraryDescription` is over 20 lines or 2,000 characters |
+| `APIMARK002` | An `ApiMarkNamespaceDocs` item names a namespace that has no page; the file is ignored |
+
+An `APIMARK` warning does not fail the build unless you promote it to an error, as you can any MSBuild warning, for
+example by listing its code in `WarningsAsErrors` or by building with `-warnaserror`. The standard `NoWarn` property
+silences it:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);APIMARK001</NoWarn>
+</PropertyGroup>
+```
+
+A warning is reported once per build, even when several `ApiMarkOutput` items run the tool. `NoWarn` works through
+`MSBuildWarningsAsMessages`, which the common MSBuild targets fill from it; a project without the common targets can
+set `MSBuildWarningsAsMessages` directly.
 
 ## Multiple Output Trees
 

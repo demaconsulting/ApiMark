@@ -143,3 +143,5 @@ delimiters need.
   wrap the `api.md` writer with `maxHeadingLevel` set to the type (or entity and package)
   level when `EmitConfig.CompactMembers` is set, after checking that level with
   `ValidateMaxHeadingLevel` before the writer is created.
+- **MarkdownFragment** (ApiMarkCore) — writes the headings of the `api.md` landing text through the
+  same writer, so each is registered as a heading and no compact entry repeats its id.

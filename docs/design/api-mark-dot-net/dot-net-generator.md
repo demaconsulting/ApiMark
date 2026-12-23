@@ -104,6 +104,11 @@ override-with-fallback resolution is performed by
 `DotNetEmitterSingleFile` and `DotNetEmitterGradualDisclosure` (see their
 respective designs).
 
+**DotNetGeneratorOptions.NamespaceDocs**: `IReadOnlyDictionary<string, string>` —
+Markdown namespace texts keyed by namespace name (ordinal), an alternative to a
+`NamespaceDoc` class for each namespace. Defaults to empty. A blank text counts as no
+text. See *Namespace doc files* below.
+
 **ExternalTypeInfo**: See `TypeLinkResolver` design for the `ExternalTypeInfo` data record.
 
 **DotNetAstModel** (internal sealed class): Holds all pre-parsed assembly data
@@ -215,6 +220,19 @@ memory and returns a `DotNetEmitter` ready to emit.
   stored in the `NamespaceDescriptions`
   dictionary of `DotNetAstModel`, keyed by namespace name, for use when writing
   namespace pages.
+- *Namespace doc files*: A namespace's text can instead come from a Markdown document in
+  `DotNetGeneratorOptions.NamespaceDocs` (namespace name to text, read from the files of
+  `--namespace-doc` by the Tool). A `NamespaceDoc` class and a file are two equal ways to
+  write the same text. After `byNamespace` is built, the private `BuildNamespaceFiles`
+  helper walks the entries in ordinal order: a blank text is skipped; a namespace that is
+  not a key of `byNamespace` (no page after the visibility, obsolete, and exclude filters)
+  gets `context.WriteWarning("APIMARK002", ...)` naming it, and its text is ignored; a
+  namespace that also has a `NamespaceDoc` class fails the parse with
+  `InvalidOperationException` naming the namespace, so neither source silently hides the
+  other. Every other text is parsed once with `MarkdownFragment.Parse` (an empty fragment
+  is dropped) and stored in the model's `NamespaceFiles`, keyed by namespace name. A
+  namespace is therefore in at most one of `NamespaceDescriptions` and `NamespaceFiles`.
+  The checks run before any name is registered or page written.
 - *Visibility note*: At the top-level type enumeration stage, `PublicAndProtected`
   behaves identically to `Public` because C# does not permit protected top-level
   types. The distinction between `Public` and `PublicAndProtected` is applied at
@@ -484,6 +502,9 @@ not a relative path or http(s) URL, a key duplicates another differing only in c
 is not found in `ReferencePaths`, or the DLL cannot be read (any exception other than
 out-of-memory is caught, covering corrupt files). The affected types then fall back to the
 External Types table.
+A namespace that has both a `NamespaceDocs` text and a `NamespaceDoc` class fails `Parse` with
+`InvalidOperationException` naming the namespace; a `NamespaceDocs` text for a namespace without a
+page is never fatal: it writes coded warning `APIMARK002` (`IContext.WriteWarning`) and is ignored.
 `ArgumentNullException` is thrown by the `DotNetGenerator` constructor when `options`
 is null. `CheckDocumentationCoverage` throws `InvalidOperationException` when called
 before `Parse` has completed successfully, or when neither the `enforceTier` argument
@@ -515,6 +536,7 @@ exceptions are not expected to surface through the CLI in normal operation.
   `CrefTargetResolver` through its internal constructor.
 - **CrefTargetResolver** — constructed once during `Parse` and shared by the
   XmlDocReader and DotNetAstModel. See CrefTargetResolver Design for details.
+- **MarkdownFragment** (ApiMarkCore) — parses each `NamespaceDocs` text once during `Parse`.
 - **ExternalXmlDocResolver** — constructed during `Parse` when `ReferencePaths` is
   non-empty; locates and lazily parses each reference assembly's own XML
   documentation file to resolve `<inheritdoc />` targets defined outside the

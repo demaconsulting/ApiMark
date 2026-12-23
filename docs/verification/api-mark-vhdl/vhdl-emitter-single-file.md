@@ -257,3 +257,7 @@ Tested by `VhdlEmitterSingleFile_Emit_ExtendedParametersDifferingInCase_Describe
 **Basic parameter matches regardless of case**: Verifies that the parameter `Count` shows the
 description of `@param COUNT`. Tested by
 `VhdlEmitterSingleFile_Emit_BasicParameterDifferingInCase_ShowsDescription`.
+
+**Landing text headings at the section level**: Verifies that a description's setext level-1 heading is written at
+level 2 and its `##` at level 3, before the level-2 Entities section. This scenario is tested by
+`VhdlEmitterSingleFile_Emit_LandingTextWithHeadings_AtSectionLevel`.

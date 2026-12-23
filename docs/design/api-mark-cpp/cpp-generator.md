@@ -59,6 +59,9 @@ single-file or gradual-disclosure Markdown output.
   enforcement tier, independent of `Visibility` (which controls emission).
   Defaults to `null` (enforcement disabled). See the CppGenerator
   DocumentationCoverageChecker design document.
+- `NamespaceDocs`: `IReadOnlyDictionary<string, string>` — Markdown namespace texts keyed by
+  C++ qualified name (`mylib::io`, ordinal), an equal alternative to a Doxygen comment on the
+  namespace. Defaults to empty; a blank text counts as no text. `WithPublicIncludeRoots` copies it.
 
 ### Key Methods
 
@@ -114,7 +117,12 @@ parse-time deprecated filter, builds the known-type map, and returns a
   separates public-header failures from system-header diagnostics;
   `CollectResultNamespace` groups declarations by namespace key (the qualified name with `::` replaced by `.`, or
   `CppEmitter.GlobalNamespaceKey` for the global namespace, whose display name is `(global namespace)` and whose
-  qualified name stays empty, so its declarations are never qualified); the known-type
+  qualified name stays empty, so its declarations are never qualified); `AttachNamespaceFiles`
+  then walks `NamespaceDocs` in ordinal order against the namespaces that have a page (matched by
+  qualified name; the global namespace is never matched): a blank text is skipped, a name without a
+  page writes coded warning `APIMARK002` through `IContext.WriteWarning` and is ignored, a namespace
+  that also has a doc comment fails `Parse` with `InvalidOperationException` naming it, and every
+  other text is parsed with `MarkdownFragment.Parse` and set as `NamespaceDeclarations.File`; the known-type
   map is flattened from namespaces, nested classes, and type aliases; a
   `CppTypeLinkResolver` and `CppEmitter` (constructed with the same
   normalized-roots options) are returned. The constructed `CppTypeLinkResolver`
@@ -182,12 +190,16 @@ design document for the scan algorithm.
 - `InvalidOperationException` — propagated when clang cannot be located, emits no
   usable JSON, or public headers produce hard parse failures; thrown by
   `CheckDocumentationCoverage` when called before `Parse`, or when neither
-  `enforceTier` nor `CppGeneratorOptions.EnforceDocsVisibility` is set.
+  `enforceTier` nor `CppGeneratorOptions.EnforceDocsVisibility` is set; thrown by `Parse`,
+  naming the namespace, when a namespace has both a `NamespaceDocs` text and a doc comment.
+- A `NamespaceDocs` text for a qualified name without a namespace page is not an error: it
+  writes coded warning `APIMARK002` and is ignored.
 
 ### Dependencies
 
 - **IApiGenerator** — implemented from ApiMarkCore.
 - **IDocumentationCoverageCapable** — implemented from ApiMarkCore.
+- **MarkdownFragment** (ApiMarkCore) — parses each `NamespaceDocs` text once during `Parse`.
 - **CppAstModel** — immutable record types received from `ClangAstParser` and
   stored while building the known-type map and grouping namespaces.
 - **GlobFileCollector** — performs gitignore-style header selection and the link-safe

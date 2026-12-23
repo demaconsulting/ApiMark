@@ -29,6 +29,9 @@ sections:
           - ApiMarkMsbuild-ApiMarkTask-SkipWhenCppIncludePathsNotSet
           - ApiMarkMsbuild-ApiMarkTask-ForwardApiHeaders
           - ApiMarkMsbuild-ApiMarkTask-ForwardLibraryDescription
+          - ApiMarkMsbuild-ApiMarkTask-ForwardLibraryDescriptionFile
+          - ApiMarkMsbuild-ApiMarkTask-ForwardNamespaceDocItems
+          - ApiMarkMsbuild-ApiMarkTask-RejectNamespaceDocItemWithoutNamespace
           - ApiMarkMsbuild-ApiMarkTask-ForwardClangPath
           - ApiMarkMsbuild-ApiMarkTask-ForwardClangTimeoutMs
           - ApiMarkMsbuild-ApiMarkTask-AutoPopulateIncludePaths
@@ -48,6 +51,7 @@ sections:
           - ApiMarkMsbuild-ApiMarkTask-SurfaceToolExitCode
           - ApiMarkMsbuild-ApiMarkTask-ForwardStdoutToLog
           - ApiMarkMsbuild-ApiMarkTask-ElevateUndocumentedFindings
+          - ApiMarkMsbuild-ApiMarkTask-LogCodedToolWarnings
           - ApiMarkMsbuild-ApiMarkTask-ForwardStderrErrors
           - ApiMarkMsbuild-ApiMarkTask-ForwardExternalLinks
           - ApiMarkMsbuild-ApiMarkTask-OmitUnsetVisibility
@@ -116,6 +120,48 @@ sections:
           - ApiMarkTool-RejectPageListPeerInSameFolder
         tests:
           - ApiMarkMsbuild_NuGetPackage_DotNetProject_OutputItemsWithSamePageListInOneFolder_FailBuildAndWriteNothing
+      - id: ApiMarkMsbuild-LandingTextFile
+        title: ApiMarkMsbuild shall use the Markdown file named by the ApiMarkLibraryDescriptionFile property, relative to the project folder, as the landing text of api.md, pick up an edit to that file on the next build, list the file for the Visual Studio up-to-date check of SDK projects, and fail the build when ApiMarkLibraryDescription is set too.
+        tags: [system]
+        justification: |
+          Projects already ship a README as the package readme; pointing the landing text at it keeps
+          the two in step without duplicating and XML-escaping Markdown in the project file. An edit to
+          only the Markdown file must still regenerate the pages, including in Visual Studio, whose
+          fast up-to-date check otherwise skips a build in which no known input changed.
+        children:
+          - ApiMarkMsbuild-ApiMarkTask-ForwardLibraryDescriptionFile
+          - ApiMarkTool-ReadLandingTextFromFile
+          - ApiMarkTool-NestLandingTextBelowPage
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_LibraryDescriptionFile_WritesReadmeTracksAndRegenerates
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_LibraryDescriptionAndFile_FailBuild
+      - id: ApiMarkMsbuild-ReportCodedToolWarnings
+        title: ApiMarkMsbuild shall report a coded tool warning, such as APIMARK001 for a long ApiMarkLibraryDescription, as an MSBuild warning with that code that does not fail the build and that the NoWarn property suppresses.
+        tags: [system]
+        justification: |
+          Advice from the tool is only useful when users see it, and users must be able to silence
+          advice they have chosen to ignore with the standard MSBuild mechanism, without failing their
+          build.
+        children:
+          - ApiMarkMsbuild-ApiMarkTask-LogCodedToolWarnings
+          - ApiMarkTool-WarnLongInlineDescription
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_LongInlineDescription_WarnsWithCodeAndNoWarnSuppresses
+      - id: ApiMarkMsbuild-NamespaceDocItems
+        title: ApiMarkMsbuild shall use the Markdown file of each ApiMarkNamespaceDocs item, relative to the project folder, as the text of the namespace named by its Namespace metadata, list the files for the Visual Studio up-to-date check of SDK projects, report the tool's APIMARK002 warning for a namespace without a page as an MSBuild warning, and fail the build for an item without Namespace metadata.
+        tags: [system]
+        justification: |
+          A project can keep its namespace overviews as Markdown files next to the code, as an equal
+          alternative to NamespaceDoc classes. Items fit a list of files and let MSBuild resolve relative
+          paths and wildcards; an item that does not say which namespace it documents cannot be used and
+          must not be ignored silently.
+        children:
+          - ApiMarkMsbuild-ApiMarkTask-ForwardNamespaceDocItems
+          - ApiMarkMsbuild-ApiMarkTask-RejectNamespaceDocItemWithoutNamespace
+          - ApiMarkMsbuild-ApiMarkTask-LogCodedToolWarnings
+          - ApiMarkTool-ReadNamespaceTextFromFiles
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_DotNetProject_NamespaceDocItems_WriteNamespaceText
       - id: ApiMarkMsbuild-PackageSbomCompleteness
         title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that lists a package for every third-party assembly the package ships.
         tags: [system]

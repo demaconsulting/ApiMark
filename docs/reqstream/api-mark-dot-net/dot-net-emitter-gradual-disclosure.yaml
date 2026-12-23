@@ -40,6 +40,29 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_AssemblyWithDescription_EmitsDescriptionParagraph
               - DotNetEmitterGradualDisclosure_Emit_LibraryDescriptionSupplied_OverridesAssemblyDescription
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-NestLandingTextHeadings
+            title: DotNetEmitterGradualDisclosure shall write the landing text of the api.md index page as Markdown whose shallowest heading is at level 2, below the page title, and, when the text has headings, shall write a level-2 Namespaces heading before the Start here line and the namespace table; landing text without headings shall be written as one unchanged paragraph.
+            justification: |
+              A package README used as the landing text starts at #; written as it is, it would add a
+              second page title, and the namespace table would read as part of its last section.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded
+              - DotNetEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-WriteNamespaceFile
+            title: DotNetEmitterGradualDisclosure shall write a namespace's Markdown text on its namespace page below the breadcrumb, with its shallowest heading at level 2, and, when the text has headings, shall write level-2 Namespaces and Types headings before the child-namespace and type tables; a text without headings shall be written as one paragraph with no added headings.
+            justification: |
+              A namespace text written as a Markdown document may start at #; written as it is, it would add
+              a second page title, and the generated tables would read as part of its last section.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_NamespaceFileWithHeadings_DemotedWithTableHeadings
+              - DotNetEmitterGradualDisclosure_Emit_PlainNamespaceFile_NoTableHeadings
+          - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-NamespaceFileSummaryInTables
+            title: DotNetEmitterGradualDisclosure shall use the first prose paragraph of a namespace's Markdown text as its description in the api.md namespace table and in its parent's child-namespace table.
+            justification: |
+              The index tables give each namespace a one-line description, as they do for a namespace
+              documented by a NamespaceDoc class, so readers and AI agents can choose where to read next.
+            tests:
+              - DotNetEmitterGradualDisclosure_Emit_NamespaceFile_SummaryInIndexAndChildTables
           - id: ApiMarkDotNet-DotNetEmitterGradualDisclosure-EmitNamespacePages
             title: DotNetEmitterGradualDisclosure shall emit a separate Markdown page for each namespace in the assembly.
             justification: |

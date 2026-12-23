@@ -114,6 +114,86 @@ public partial class CppEmitterGradualDisclosureTests
         Assert.True(factory.HasWriter("", "api"));
     }
 
+    /// <summary>
+    ///     Validates that the headings of a Markdown landing text move below the api index title, keep
+    ///     their relative levels, and that the namespace table then gets a heading of its own.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded()
+    {
+        // Arrange: a README-style landing text that starts at #, with a # line in a code fence
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildRichData();
+        emitter.Options.Description = "# TestLib\n\n```sh\n# build\n```\n\n## Usage\n\nUse it.";
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: title, the text with its headings one level down, then ## Namespaces and the table
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new HeadingOperation(1, "TestLib API Reference"), operations[0]);
+        Assert.Equal(new HeadingOperation(2, "TestLib"), operations[1]);
+        Assert.Equal(new ParagraphOperation("```sh\n# build\n```"), operations[2]);
+        Assert.Equal(new HeadingOperation(3, "Usage"), operations[3]);
+        Assert.Equal(new ParagraphOperation("Use it."), operations[4]);
+        Assert.Equal(new HeadingOperation(2, "Namespaces"), operations[5]);
+        Assert.IsType<TableOperation>(operations[6]);
+    }
+
+    /// <summary>
+    ///     Validates that a plain landing text is written as one unchanged paragraph and adds no
+    ///     Namespaces heading.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading()
+    {
+        // Arrange
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildRichData();
+        emitter.Options.Description = "A *small* library.";
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert
+        var operations = factory.GetWriter("", "api").Operations;
+        Assert.Equal(new ParagraphOperation("A *small* library."), operations[1]);
+        Assert.IsType<TableOperation>(operations[2]);
+        Assert.DoesNotContain(new HeadingOperation(2, "Namespaces"), operations);
+    }
+
+    /// <summary>
+    ///     Validates that a namespace doc file is written on the namespace page in place of the doc
+    ///     comment, with its headings demoted to start at level 2 and its code fence unchanged, before
+    ///     the headed declaration tables, and that its first prose paragraph is the api index description.
+    /// </summary>
+    [Fact]
+    public void CppEmitterGradualDisclosure_Emit_NamespaceFile_WrittenOnPageAndSummaryInIndex()
+    {
+        // Arrange: the file replaces the namespace's doc comment ("A test library.")
+        var factory = new InMemoryMarkdownWriterFactory();
+        var (emitter, nsDecls, resolver) = BuildRichData();
+        nsDecls["testlib"].File = MarkdownFragment.Parse("# Overview\n\nThe *test* library.\n\n# Build\n\n```sh\n# make\n```");
+
+        // Act
+        new CppEmitterGradualDisclosure(emitter, nsDecls, resolver).Emit(factory, new EmitConfig(), new InMemoryContext());
+
+        // Assert: page heading, then the text, then the Types section
+        var page = factory.GetWriter("", "testlib").Operations;
+        MarkdownOperation[] expected =
+        [
+            new HeadingOperation(2, "Overview"),
+            new ParagraphOperation("The *test* library."),
+            new HeadingOperation(2, "Build"),
+            new ParagraphOperation("```sh\n# make\n```"),
+            new HeadingOperation(2, "Types"),
+        ];
+        Assert.Equal(expected, page.Skip(1).Take(expected.Length));
+        Assert.DoesNotContain(page.OfType<ParagraphOperation>(), p => p.Text.Contains("A test library.", StringComparison.Ordinal));
+        var row = factory.GetWriter("", "api").Operations.OfType<TableOperation>().First().Rows.Single();
+        Assert.Equal("The *test* library.", row[^1]);
+    }
+
     /// <summary>Validates that the gradual-disclosure emitter creates a namespace page.</summary>
     [Fact]
     public void CppEmitterGradualDisclosure_Emit_MinimalData_CreatesNamespacePage()

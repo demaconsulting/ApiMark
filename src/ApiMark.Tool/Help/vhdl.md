@@ -74,6 +74,8 @@ missing file (example: [[#missing-file]]) or a folder (write `rtl/**`, not
 - --output DIR: The folder for the pages. Required.
 - --library-name NAME: The top heading; default: the output folder name.
 - --library-description TEXT: The text at the top of api.md.
+- --library-description-file PATH: Read that text from a UTF-8 Markdown file,
+  such as the README; its headings move below the top heading.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --source may be repeated. Globs are relative to the current folder and

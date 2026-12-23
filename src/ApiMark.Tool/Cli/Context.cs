@@ -193,6 +193,15 @@ internal sealed class Context : IContext, IDisposable
     public string[] ExternalLinks { get; private init; } = [];
 
     /// <summary>
+    ///     Gets the namespace doc files for the <c>dotnet</c> and <c>cpp</c> subcommands, as raw
+    ///     <c>Namespace=path</c> entries collected from repeated <c>--namespace-doc</c> invocations, each
+    ///     for a different namespace. The namespace is the language's qualified name (<c>Foo.Bar</c> for
+    ///     .NET, <c>foo::bar</c> for C++); the path, after the first <c>=</c>, names a UTF-8 Markdown file
+    ///     and is resolved against the current directory. Defaults to an empty array.
+    /// </summary>
+    public string[] NamespaceDocs { get; private init; } = [];
+
+    /// <summary>
     ///     Gets the documentation-coverage enforcement visibility tier for the .NET language
     ///     subcommand. Valid values are <c>Public</c>, <c>PublicAndProtected</c>, and <c>All</c>.
     ///     Defaults to <see langword="null"/> — enforcement is disabled unless this option is
@@ -220,6 +229,15 @@ internal sealed class Context : IContext, IDisposable
     ///     omitted when <see langword="null"/>.
     /// </summary>
     public string? LibraryDescription { get; private init; }
+
+    /// <summary>
+    ///     Gets the path of a UTF-8 Markdown file whose content is the library description, for
+    ///     example the package README, from <c>--library-description-file</c>. Shared across the
+    ///     <c>dotnet</c>, <c>cpp</c>, and <c>vhdl</c> subcommands. A relative path is resolved against
+    ///     the current directory. Setting it together with <see cref="LibraryDescription"/> is an
+    ///     error that the program reports. Optional — <see langword="null"/> when not given.
+    /// </summary>
+    public string? LibraryDescriptionFile { get; private init; }
 
     /// <summary>
     ///     Gets the preprocessor symbol definitions passed to Clang for C++ documentation.
@@ -330,10 +348,12 @@ internal sealed class Context : IContext, IDisposable
             Excludes = [.. parser.Excludes],
             ReferencePaths = [.. parser.ReferencePaths],
             ExternalLinks = [.. parser.ExternalLinks],
+            NamespaceDocs = [.. parser.NamespaceDocs],
             EnforceDocs = parser.EnforceDocs,
             EnforceDocsSeverity = parser.EnforceDocsSeverity,
             LibraryName = parser.LibraryName,
             LibraryDescription = parser.LibraryDescription,
+            LibraryDescriptionFile = parser.LibraryDescriptionFile,
             Defines = parser.Defines,
             CppStandard = parser.CppStandard,
             ClangPath = parser.ClangPath,
@@ -539,10 +559,12 @@ internal sealed class Context : IContext, IDisposable
             "--exclude",
             "--reference-paths",
             "--external-link",
+            "--namespace-doc",
             "--enforce-docs",
             "--enforce-docs-severity",
             "--library-name",
             "--library-description",
+            "--library-description-file",
             "--defines",
             "--cpp-standard",
             "--clang-path",
@@ -688,6 +710,12 @@ internal sealed class Context : IContext, IDisposable
         public List<string> ExternalLinks { get; } = new List<string>();
 
         /// <summary>
+        ///     Gets the <c>Namespace=path</c> namespace doc entries accumulated by repeated
+        ///     <c>--namespace-doc</c> invocations, each for a different namespace.
+        /// </summary>
+        public List<string> NamespaceDocs { get; } = new List<string>();
+
+        /// <summary>
         ///     Gets the documentation-coverage enforcement visibility tier value.
         ///     <see langword="null"/> when <c>--enforce-docs</c> was not supplied (enforcement disabled).
         /// </summary>
@@ -710,6 +738,13 @@ internal sealed class Context : IContext, IDisposable
         ///     <see langword="null"/>.
         /// </summary>
         public string? LibraryDescription { get; private set; }
+
+        /// <summary>
+        ///     Gets the path of a Markdown file holding the library description. Shared across the
+        ///     <c>dotnet</c>, <c>cpp</c>, and <c>vhdl</c> subcommands. Optional — <see langword="null"/>
+        ///     when <c>--library-description-file</c> was not given.
+        /// </summary>
+        public string? LibraryDescriptionFile { get; private set; }
 
         /// <summary>
         ///     Gets the preprocessor definitions parsed from the <c>--defines</c> comma-separated list.
@@ -1070,6 +1105,36 @@ internal sealed class Context : IContext, IDisposable
                         return index + 1;
                     }
 
+                case "--namespace-doc":
+                    {
+                        // Each invocation maps one namespace to one Markdown file, split at the first =
+                        // (a path may hold more). Blank values are skipped, as for --external-link;
+                        // malformed entries and a namespace mapped twice fail fast with a clear message
+                        var entry = GetRequiredStringArgument(arg, args, index, "a Namespace=path argument");
+                        if (!string.IsNullOrWhiteSpace(entry))
+                        {
+                            var separator = entry.IndexOf('=');
+                            if (separator <= 0 ||
+                                string.IsNullOrWhiteSpace(entry.Substring(0, separator)) ||
+                                string.IsNullOrWhiteSpace(entry.Substring(separator + 1)))
+                            {
+                                throw new ArgumentException(
+                                    $"--namespace-doc requires a Namespace=path value but got '{entry}'");
+                            }
+
+                            var namespaceName = entry.Substring(0, separator).Trim();
+                            if (NamespaceDocs.Any(e => string.Equals(e.Substring(0, e.IndexOf('=')).Trim(), namespaceName, StringComparison.Ordinal)))
+                            {
+                                throw new ArgumentException(
+                                    $"--namespace-doc maps namespace '{namespaceName}' more than once");
+                            }
+
+                            NamespaceDocs.Add(entry);
+                        }
+
+                        return index + 1;
+                    }
+
                 case "--enforce-docs":
                     EnforceDocs = GetRequiredStringArgument(arg, args, index, "an enforcement visibility value argument");
                     return index + 1;
@@ -1084,6 +1149,10 @@ internal sealed class Context : IContext, IDisposable
 
                 case "--library-description":
                     LibraryDescription = GetRequiredStringArgument(arg, args, index, "a description argument");
+                    return index + 1;
+
+                case "--library-description-file":
+                    LibraryDescriptionFile = GetRequiredStringArgument(arg, args, index, "a Markdown file path argument");
                     return index + 1;
 
                 case "--defines":

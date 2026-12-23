@@ -115,6 +115,29 @@ sections:
               - DotNetGenerator_NamespacePage_NamespaceDocRemarks_AppearsOnNamespacePage
               - DotNetGenerator_NamespacePage_NamespaceDocExample_EmitsCodeBlock
               - DotNetGenerator_Generate_RemarksWithBulletList_RendersListInMarkdown
+          - id: ApiMarkDotNet-DotNetGenerator-AcceptNamespaceDocs
+            title: DotNetGenerator shall accept Markdown namespace texts by namespace name in DotNetGeneratorOptions.NamespaceDocs and hand the text of each namespace that gets a page to the model, treating a blank text as no text.
+            justification: |
+              A namespace text can be written in a Markdown file instead of a NamespaceDoc class; both are
+              supported ways to document a namespace. A blank file documents nothing, the same as an empty
+              description.
+            tests:
+              - DotNetGenerator_Parse_NamespaceDocs_ValidTextInModelBlankIgnored
+          - id: ApiMarkDotNet-DotNetGenerator-RejectNamespaceDocWithCarrier
+            title: DotNetGenerator shall fail the parse with an InvalidOperationException naming the namespace when a namespace has both a non-blank NamespaceDocs text and a NamespaceDoc class.
+            justification: |
+              Both sources set the same namespace text, so each would be expected to appear. Silently
+              preferring one would hide edits made to the other.
+            tests:
+              - DotNetGenerator_Parse_NamespaceDocAndCarrier_ThrowsNamingNamespace
+          - id: ApiMarkDotNet-DotNetGenerator-WarnNamespaceDocWithoutPage
+            title: DotNetGenerator shall write coded warning APIMARK002 naming the namespace, and ignore the text, for a NamespaceDocs entry whose namespace has no page after the visibility, obsolete, and exclude filters.
+            justification: |
+              A misspelled namespace, or one whose types are all filtered out, would otherwise drop the text
+              without notice. It does not make the documentation wrong, so it is a warning that build systems
+              can recognize and silence, not an error.
+            tests:
+              - DotNetGenerator_Parse_NamespaceDocForUndocumentedNamespace_WarnsApimark002
           - id: ApiMarkDotNet-DotNetGenerator-RejectMissingAssemblyPath
             title: DotNetGenerator shall throw FileNotFoundException when the configured assembly path does not exist.
             justification: |

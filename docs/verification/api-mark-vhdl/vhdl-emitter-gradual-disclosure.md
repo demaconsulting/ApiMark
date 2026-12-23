@@ -203,3 +203,7 @@ parameters `\Bus\` and `\bus\`, each documented with its own `@param`, show `Upp
 **Basic parameter matches regardless of case**: Verifies that the parameter `Count` shows the
 description of `@param COUNT`. Tested by
 `VhdlEmitterGradualDisclosure_Emit_BasicParameterDifferingInCase_ShowsDescription`.
+
+**Landing text headings nest below the title**: Verifies that a description's `#` and `##` headings are written at
+levels 2 and 3 before the `## Entities` section, and that a heading inside a block quote stays text with a
+backslash. This scenario is tested by `VhdlEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedBelowTitle`.

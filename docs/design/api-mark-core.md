@@ -29,6 +29,8 @@ flowchart TD
     CompactHeadingMarkdownWriter --> |decorates| IMarkdownWriter
     CompactHeadingMarkdownWriter --> |strips heading content and allocates ids with| PageAnchorAllocator
     MarkdownEscaper
+    MarkdownFragment --> |finds heading syntax with| MarkdownEscaper
+    MarkdownFragment --> |writes headings and text through| IMarkdownWriter
     IMarkdownWriterFactory --> |creates| IMarkdownWriter
     FileMarkdownWriterFactory --> |writes through| FileScope
     FileMarkdownWriterFactory --> |validates with| FileNameRules
@@ -126,8 +128,11 @@ configuration for the emit stage.
   implements it; language generators consume it via the `Parse` and `Emit`
   method parameters.
 - *Contract*: `void WriteLine(string message)` — writes an informational message;
-  `void WriteError(string message)` — writes an error or warning message.
-- *Constraints*: Both methods accept non-null message strings; the implementing
+  `void WriteError(string message)` — writes an error or warning message;
+  `void WriteWarning(string code, string message)` (default method) — writes the
+  coded warning line `Warning {code}: {message}` through `WriteLine`, the format the
+  MSBuild task turns into an MSBuild warning with that code.
+- *Constraints*: All methods accept non-null strings; the implementing
   class owns all routing decisions (console, log file, in-memory capture, etc.).
 
 **IMarkdownWriterFactory (provided)**: Factory interface for creating per-file Markdown writers.
@@ -310,6 +315,24 @@ literally in Markdown and keeps Markdown prose from rendering headings.
 - *Constraints*: `Escape`, `EscapeCompact`, and `CodeSpan` are not for doc-comment text, which is
   Markdown; apply them once, to raw text, and never to text placed in a code span.
   `EscapeHeadingSyntax` is for Markdown prose and is idempotent. All are pure and thread-safe.
+  The internal `FindHeadingSyntax` exposes the same line scanner to `MarkdownFragment`.
+
+**MarkdownFragment (public)**: Immutable parsed form of a user-written Markdown document, such as
+a package README used as the landing text of `api.md`, to be embedded below a page heading.
+
+- *Type*: In-process .NET public API (sealed class).
+- *Role*: Shared utility — the six `api.md` writers of ApiMarkDotNet, ApiMarkCpp, and ApiMarkVhdl
+  write the library description through it.
+- *Contract*: `static MarkdownFragment Parse(string markdown)` removes a byte order mark, converts
+  line endings to LF, and splits the document into its top-level ATX and setext headings and the
+  text between them; `int Write(IMarkdownWriter writer, int topHeadingLevel)` writes the shallowest
+  heading at `topHeadingLevel` and the others at their offsets, clamped at 6, through
+  `WriteHeading`, and the text through `WriteParagraph`, and returns the number of headings
+  written; `IsEmpty` and `HasHeadings` describe the document. Code blocks, raw HTML, and links are
+  kept; heading syntax in block quotes and list items is escaped. See
+  `docs/design/api-mark-core/markdown-fragment.md`.
+- *Constraints*: pure, no I/O; a document without headings is written as one paragraph equal to
+  its input. Thread-safe.
 
 **GlobFileCollector (public utility)**: Stateless public static utility for discovering
 files on the filesystem using gitignore-style glob patterns.

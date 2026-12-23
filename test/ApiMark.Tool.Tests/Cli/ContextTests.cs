@@ -1167,6 +1167,109 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that <c>--library-description-file</c> sets the
+    ///     <see cref="Context.LibraryDescriptionFile"/> property to the path as given.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithLibraryDescriptionFile_SetsProperty()
+    {
+        // Arrange: a relative path with a space
+        var args = new[] { "--library-description-file", "docs/api landing.md" };
+
+        // Act
+        using var context = Context.Create(args);
+
+        // Assert: the path is kept as given (it is resolved when the file is read)
+        Assert.Equal("docs/api landing.md", context.LibraryDescriptionFile);
+        Assert.Null(context.LibraryDescription);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--library-description-file</c> without a value is an argument error, and
+    ///     that it does not take another option as its value.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LibraryDescriptionFileWithoutValue_Throws()
+    {
+        // Act / Assert: no value at the end, and an option where the value should be
+        Assert.Throws<ArgumentException>(() => Context.Create(["--library-description-file"]));
+        Assert.Throws<ArgumentException>(() => Context.Create(["--library-description-file", "--silent"]));
+    }
+
+    /// <summary>
+    ///     Validates that repeated <c>--namespace-doc</c> options are collected in order as given, that a
+    ///     path may hold spaces, non-ASCII characters, and further <c>=</c>, and that a blank value is
+    ///     skipped.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithNamespaceDocs_Repeatable_CollectsEntries()
+    {
+        // Arrange
+        string[] args =
+        [
+            "--namespace-doc", "Foo.Bar=docs/ns/Foo.Bar.md",
+            "--namespace-doc", " ",
+            "--namespace-doc", "foo::bar=docs/my docs/a=b ü.md",
+        ];
+
+        // Act
+        using var context = Context.Create(args);
+
+        // Assert
+        Assert.Equal(["Foo.Bar=docs/ns/Foo.Bar.md", "foo::bar=docs/my docs/a=b ü.md"], context.NamespaceDocs);
+    }
+
+    /// <summary>
+    ///     Validates that a <c>--namespace-doc</c> value without a namespace or a path, or without the
+    ///     <c>=</c>, is an argument error naming the value.
+    /// </summary>
+    /// <param name="value">The malformed value.</param>
+    [Theory]
+    [InlineData("Foo.Bar")]
+    [InlineData("=docs/a.md")]
+    [InlineData("Foo.Bar=")]
+    [InlineData(" =docs/a.md")]
+    [InlineData("Foo.Bar=  ")]
+    public void Context_Create_NamespaceDocMalformed_Throws(string value)
+    {
+        // Act
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--namespace-doc", value]));
+
+        // Assert
+        Assert.Contains($"--namespace-doc requires a Namespace=path value but got '{value}'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that mapping the same namespace twice, even with different paths and surrounding
+    ///     spaces, is an argument error naming the namespace, and that namespaces differing only in case
+    ///     are different namespaces.
+    /// </summary>
+    [Fact]
+    public void Context_Create_NamespaceDocDuplicateNamespace_Throws()
+    {
+        // Act
+        var exception = Assert.Throws<ArgumentException>(() =>
+            Context.Create(["--namespace-doc", "Foo.Bar=a.md", "--namespace-doc", " Foo.Bar =b.md"]));
+        using var caseContext = Context.Create(["--namespace-doc", "Foo.Bar=a.md", "--namespace-doc", "foo.bar=b.md"]);
+
+        // Assert
+        Assert.Contains("--namespace-doc maps namespace 'Foo.Bar' more than once", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(2, caseContext.NamespaceDocs.Length);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--namespace-doc</c> without a value is an argument error, and that it does
+    ///     not take another option as its value.
+    /// </summary>
+    [Fact]
+    public void Context_Create_NamespaceDocWithoutValue_Throws()
+    {
+        // Act / Assert
+        Assert.Throws<ArgumentException>(() => Context.Create(["--namespace-doc"]));
+        Assert.Throws<ArgumentException>(() => Context.Create(["--namespace-doc", "--silent"]));
+    }
+
+    /// <summary>
     ///     Validates that <c>--defines</c> splits the comma-separated value and stores the
     ///     individual defines in the <see cref="Context.Defines"/> array.
     /// </summary>
