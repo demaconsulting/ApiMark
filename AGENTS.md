@@ -17,6 +17,9 @@
   `Microsoft.Testing.Extensions.TrxReport`, coverage via `coverlet.MTP`), `{Subsystem}/{Unit}Tests.cs`,
   `{Subsystem}/{Subsystem}SubsystemTests.cs`, `ProgramTests.cs`, `IntegrationTests.cs`
 - **naming**: `ApiMark{System}-{Subsystem}-{Unit}-{Feature}`; `{Class}_{Method}_{Scenario}_{Result}`
+- **self-hosted-tool**: `dotnet run --project src/ApiMark.Tool --framework net10.0 --`; ApiMark is not pinned in
+  the tool manifest (its pipeline does not run it on its own documents), and wherever shared files say
+  `dotnet apimark` or that it is pinned, run this command instead
 
 # Project Structure
 
@@ -31,6 +34,7 @@
 │   ├── requirements_report/
 │   ├── reqstream/
 │   ├── sysml2/
+│   ├── theme/
 │   ├── user_guide/
 │   └── verification/
 ├── scripts/
@@ -67,7 +71,8 @@ This repository follows a reference template for structure and file conventions.
 
 - **template-url**: `https://github.com/demaconsulting/Agents/raw/refs/heads/template`
 - **Repository map**: `{template-url}/repository-map.md`
-- **Template files**: `{template-url}/{file-path}` for files described in the map
+- **Template files**: `{template-url}/{file-path}` for files described in the map; `AGENTS.md`, `.github/`, and
+  `scripts/` come from the Agents release zip instead
 
 # Codebase Navigation (ALL Agents)
 
@@ -91,11 +96,9 @@ yet cover something.
 - **`requirements.yaml`** - Root requirements file with includes
 - **`docs/sysml2/`** - SysML2 architecture model; authoritative source for software structure
 - **`fix.ps1`** - Applies the auto-fixers (dotnet format, LintMark, YAML); a fixer run always exits 0.
-  Requires a scope; see `pwsh ./fix.ps1 -Help`.
-- **`build.ps1`** - Builds the solution and runs the tests. Requires a scope (`-All` is the full build);
-  see `pwsh ./build.ps1 -Help`.
-- **`lint.ps1`** - Runs the lint checks (`-All` is the CI merge gate). Requires a scope; see
-  `pwsh ./lint.ps1 -Help`.
+- **`build.ps1`** - Builds the solution and runs the tests (`-All` is the full build).
+- **`lint.ps1`** - Runs the lint checks (`-All` is the CI merge gate).
+- **`AGENT-NOTES.md`** - Facts agents discovered in this repository; maintained by the orchestrator agent only.
 - **`scripts/ProjectScripts.psm1`** - PowerShell module with the scoping logic the three scripts share.
   Delivered by the Agents release zip and shared verbatim across repositories: never edit it here
   (see *Project Scripts*).
@@ -118,6 +121,8 @@ Before any work, read and apply the relevant standards from `.github/standards/`
 - **Any documentation**: `technical-documentation.md`
 - **Diagrams in documentation**: `diagram-documentation.md` (and the `canvasnet` skill for tooling)
 - **Reading PDF or Office documents**: the `docdown` skill
+- **Producing or restyling PDF documents** (`printmark.yaml`, themes, cover, TOC, PM diagnostics): the `printmark` skill
+  (and `technical-documentation.md` for the document structure)
 - **Project scripts** (changing `build.ps1`, `lint.ps1`, `fix.ps1`, or `scripts/`): `project-scripts.md`
 
 Load only the standards your task needs.
@@ -146,7 +151,8 @@ Specialized agents MUST generate a completion report:
    `{unique-id}` is a short unique suffix (e.g., 8-char hex or timestamp)
 2. Start with `**Result**: (SUCCEEDED|FAILED|INCOMPLETE)` as the first metadata field
 3. Include the agent-specific report sections defined in each agent's prompt
-4. Return the summary to the caller
+4. Return the summary to the caller, naming any surprise that cost effort (tool quirk, false positive, or a gap in
+   the agents or standards) so the orchestrator can record it
 
 Result semantics for orchestrator decision-making:
 
@@ -175,12 +181,14 @@ reqstream, versionmark, reviewmark, and sysml2tools.
 
 Full `build.ps1 -All` and `lint.ps1 -All` runs can take many minutes: run them once, not after every edit.
 
-- **While iterating**, use `-Changed` (or `lint.ps1`/`fix.ps1 -Check`, or `build.ps1 -Project`) so only the
-  affected work runs; add `-DryRun` to see the selection without running anything
+- **While iterating**, use `-Changed` (or `lint.ps1`/`fix.ps1 -Check`, or `build.ps1 -Project` where the repository's
+  `build.ps1 -Help` lists it) so only the affected work runs; add `-DryRun` to see the selection without running
+  anything
 - **Before handing back**, run the full gates your agent requires once (`build.ps1 -All`,
   `lint.ps1 -All`); re-run them only if you change files after they pass
 - **Documentation-only changes** need no build
-- Run `pwsh ./<script> -Help` for the switches of a repository; do not guess
+- Scripts and DEMA tools are self-describing: run a script with no arguments (e.g. `pwsh ./build.ps1`) for its
+  options, and `dotnet <tool> --help` / `dotnet <tool> help <topic>` before reading tool source; never guess
 - Never report a targeted check as the full gate - state which full gates ran in your report
 
 # Scope Discipline (ALL Agents Must Follow)
@@ -212,15 +220,14 @@ Modify these only when the task requires it, preserving the design intent docume
 steps, update tool versions, and add optional parameters that focus a run (for example one library in a
 multi-library repository, or headless tests without GUI automation). Two rules keep them trustworthy:
 
-- Run with no arguments, each script prints an error and its usage and exits 1 (a scope must be chosen).
-  `-All` must still do the script's full job (CI and the agents rely on that); slow or
-  environment-dependent test tiers may be opt-in switches of `build.ps1`.
+- No arguments must still print the usage and exit 1, and `-All` must still do the script's full job (CI and the
+  agents rely on that); slow or environment-dependent test tiers may be opt-in switches of `build.ps1`.
 - Never remove or weaken a check to make lint or tests pass.
 
-The shared scoping logic lives in `scripts/ProjectScripts.psm1`, delivered by the Agents release zip (source of
-truth: `src/scripts/ProjectScripts.psm1` in the Agents repository) and byte-identical to that copy: never edit it
-in a repository. Repository-specific behavior belongs in the scripts' `[PROJECT-SPECIFIC]` blocks. See
-`project-scripts.md`.
+The shared scoping logic lives in `scripts/ProjectScripts.psm1`, delivered by the Agents release zip (extracted into the
+repository root; source of truth: `src/scripts/ProjectScripts.psm1` in the Agents repository) and byte-identical to
+that copy: never edit it in a repository. Repository-specific
+behavior belongs in the scripts' `[PROJECT-SPECIFIC]` blocks. See `project-scripts.md`.
 
 # Continuous Compliance Overview
 
