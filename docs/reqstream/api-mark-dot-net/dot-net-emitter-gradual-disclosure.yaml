@@ -468,7 +468,7 @@ sections:
               Names such as operator *(Pair<int>*, V), __Reset__(), or a namespace ending in an
               underscore otherwise render as emphasis or lose characters, so the page shows a
               different name than the API declares. A string default value holding a lone bracket
-              or a link-shaped "[a](b)" would otherwise end or split the link label of its member
+              or a link-shaped `[a](b)` would otherwise end or split the link label of its member
               row, breaking the link. Anchors must stay the ids GitHub gives the
               rendered headings, so existing links keep working. Inside a code span a backslash
               is literal, so an escaped name would show stray backslashes.

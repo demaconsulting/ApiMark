@@ -327,10 +327,10 @@ sections:
             title: >-
               ClangAstParser shall show C++ text that has the form of a Markdown link with empty text or with its
               bracket directly after a name, bracket, parenthesis, or the > of a template argument list
-              (operator[](3), v[i](x), std::array<int, 3>[0](x)) as written, and shall replace a Markdown or HTML link
+              (`operator[](3)`, `v[i](x)`, `std::array<int, 3>[0](x)`) as written, and shall replace a Markdown or HTML link
               whose target is a relative Doxygen .html page by its text, outside code.
             justification: |
-              Markdown renders operator[](3) as a link to 3, which hides the C++ text and breaks the page, and a link
+              Markdown renders `operator[](3)` as a link to 3, which hides the C++ text and breaks the page, and a link
               to a page of a Doxygen site (group__Foo.html) leads nowhere in the generated documentation, while its
               text still reads well.
             tests:

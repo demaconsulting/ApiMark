@@ -1,26 +1,13 @@
 ---
 # CanvasNet OTS requirements
 #
-# Requirements for the CanvasNet diagram and image tool used by the Pandoc filter and the hero image script.
+# Requirements for the CanvasNet drawing tool used at authoring time to draw the README hero image.
 
 sections:
   - title: OTS Software Requirements
     sections:
       - title: CanvasNet Requirements
         requirements:
-          - id: ApiMark-OTS-CanvasNet-PandocFilter
-            title: CanvasNet shall render the diagrams of the Markdown documents through its Pandoc filter.
-            justification: |
-              Every document definition runs docs/filters/canvasnet.lua, which starts
-              'canvasnet pandoc-filter' to draw diagram blocks (such as Mermaid) into the HTML that
-              WeasyPrint turns into PDF. A broken filter would break or silently degrade every
-              release document.
-            tags: [ots]
-            tests:
-              - CanvasNetTool_PandocFilter
-              - CanvasNetTool_RenderMermaid
-              - CanvasNetTool_RenderSvg
-
           - id: ApiMark-OTS-CanvasNet-Render
             title: CanvasNet shall render an SVG drawing to PNG and compare two images.
             justification: |

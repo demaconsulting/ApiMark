@@ -1,0 +1,82 @@
+---
+# DEMA Consulting house theme: a minimal technical style on top of PrintMark's default theme.
+# It sets only the brand (palette, organization, accent headings and table headers, header and footer, and a cover)
+# and leaves everything else to the defaults. Self-contained: no images, no extra fonts, no repository-specific text.
+#
+#   theme: [docs/theme/dema.theme.yaml]     # in printmark.yaml, relative to that file
+#
+# Metadata (all optional): title, subtitle, version, date, author, doctype (cover band), and classification
+# (footer marking, e.g. "Company Confidential"; nothing is shown when it is not set).
+printmark-theme: 1
+name: DEMA Consulting
+extends: default
+constants:
+  organization: DEMA Consulting
+palette:
+  ink: "#1F2933"
+  muted: "#52606D"
+  rule: "#9AA5B1"
+  accent: "#1B4F72"
+  band: "#EAF1F7"
+  paper: "#FFFFFF"
+heading-numbers: {format: "{1}.{2}.{3}", depth: 3}
+styles:
+  body: {color: $ink}
+  h1: {color: $accent}
+  h2: {color: $accent}
+  furn: {size: 8.5, color: $muted}
+  table: {header-fill: $accent, header-color: $paper, header-bold: true, stripe-fill: $band, borders: horizontal}
+  cover-kicker: {size: 11, bold: true, color: $paper, letter-spacing: 0.14em, text-transform: uppercase}
+  cover-title: {size: 34, bold: true, color: $accent, line-height: 1.1, space-after: 10}
+  cover-sub: {size: 16, color: $ink}
+  cover-label: {size: 8, bold: true, color: $muted, letter-spacing: 0.12em, text-transform: uppercase, space-after: 3}
+  cover-value: {size: 11, color: $ink}
+page-templates:
+  default:
+    size: letter
+    header:
+      rule: {style: single, color: $rule, thickness: 0.75pt}
+      all:
+        left: {text: "{title|Document}", style: furn}
+        right: {text: "{subtitle|}", style: furn}
+    footer:
+      rule: {style: single, color: $rule, thickness: 0.75pt}
+      all:
+        left: {text: "{theme.organization}", style: furn}
+        center: {text: "{classification|}", style: furn}
+        right: {text: "Page {page} of {pages}", style: furn}
+  cover:
+    inherits: default
+    header: none
+    footer: none
+    layers:
+      - {id: band, kind: rect, fill: $accent, box: {left: 0, right: 0, top: 0, height: 1.1in}}
+      - id: kicker
+        kind: text
+        box: {left: 1in, width: 3.5in, top: 0.42in, height: 0.4in}
+        text: [{style: cover-kicker, text: "{theme.organization}"}]
+      - id: doctype
+        kind: text
+        when: "{doctype|}"
+        align: right
+        box: {right: 1in, width: 3.5in, top: 0.42in, height: 0.4in}
+        text: [{style: cover-kicker, text: "{doctype|}"}]
+      - id: title
+        kind: text
+        valign: bottom
+        box: {left: 1in, right: 1in, top: 2.6in, height: 2.4in}
+        text: [{style: cover-title, text: "{title|Untitled}"}, {style: cover-sub, text: "{subtitle|}"}]
+      - {id: rule, kind: rect, fill: $accent, box: {left: 1in, width: 1.2in, top: 5.25in, height: 0.05in}}
+      - id: version
+        kind: text
+        box: {left: 1in, width: 1.5in, top: 5.65in, height: 0.9in}
+        text: [{style: cover-label, text: Version}, {style: cover-value, text: "{version|Unreleased}"}]
+      - id: date
+        kind: text
+        box: {left: 2.7in, width: 1.8in, top: 5.65in, height: 0.9in}
+        text: [{style: cover-label, text: Date}, {style: cover-value, text: "{date|-}"}]
+      - id: author
+        kind: text
+        when: "{author|}"
+        box: {left: 4.7in, right: 1in, top: 5.65in, height: 0.9in}
+        text: [{style: cover-label, text: Author}, {style: cover-value, text: "{author|}"}]

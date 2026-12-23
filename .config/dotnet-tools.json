@@ -9,17 +9,10 @@
       ],
       "rollForward": false
     },
-    "demaconsulting.pandoctool": {
-      "version": "3.15.0",
+    "demaconsulting.printmark.tool": {
+      "version": "0.1.1",
       "commands": [
-        "pandoc"
-      ],
-      "rollForward": false
-    },
-    "demaconsulting.weasyprinttool": {
-      "version": "70.0.0",
-      "commands": [
-        "weasyprint"
+        "printmark"
       ],
       "rollForward": false
     },

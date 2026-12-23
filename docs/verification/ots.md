@@ -5,12 +5,12 @@ ApiMark tests that exercise the functionality the product uses. OTS tools never 
 verified by the evidence they produce in CI, described in the `docs/verification/ots/tools/`
 documents:
 
-- **Self-validation**: BuildMark, CanvasNet, FileAssert, LintMark, ReqStream, ReviewMark,
+- **Self-validation**: BuildMark, CanvasNet, FileAssert, LintMark, PrintMark, ReqStream, ReviewMark,
   SarifMark, SonarMark, SysML2Tools, TextLint, VersionMark, and YamlLint run their built-in test
   suites (`--validate --results`) in the CI job that uses them, and the TRX results are linked to
   their requirements by ReqStream.
-- **Output checks**: FileAssert checks the HTML and PDF documents produced by Pandoc and
-  WeasyPrint, the SVG views rendered by SysML2Tools, and the analysis task recorded by SonarScanner,
+- **Output checks**: FileAssert checks the PDF documents compiled by PrintMark, the SVG views
+  rendered by SysML2Tools, and the analysis task recorded by SonarScanner,
   which has no self-validation.
 - **Test run**: xUnit is verified by the ApiMark tests it runs; if it did not work, no test could pass.
 - **Corpus replay**: SharpFuzz and LibFuzzer are verified by the replay tests of the committed fuzz corpus

@@ -72,22 +72,18 @@ sections:
 
       - id: Quality-DocumentationGeneration
         title: >-
-          The repository shall rely on Pandoc, CanvasNet, WeasyPrint, and FileAssert to generate
-          and check its HTML and PDF documentation.
+          The repository shall rely on PrintMark, CanvasNet, and FileAssert to generate and check
+          its PDF documentation and README images.
         tags: [quality]
         justification: |
-          Documentation generation depends on Pandoc's format conversion, CanvasNet's diagram
-          rendering, WeasyPrint's PDF rendering, and FileAssert's checks of the generated
+          Documentation generation depends on PrintMark's PDF compilation and diagram drawing,
+          CanvasNet's drawing of the README hero image, and FileAssert's checks of the generated
           documents. This grouping requirement links those OTS requirements to the quality root
           so they participate in orphan detection.
         children:
-          - ApiMark-OTS-Pandoc
-          - ApiMark-OTS-Pandoc-Template
-          - ApiMark-OTS-Pandoc-Toc
-          - ApiMark-OTS-Pandoc-NumberSections
-          - ApiMark-OTS-CanvasNet-PandocFilter
+          - ApiMark-OTS-PrintMark
+          - ApiMark-OTS-PrintMark-Diagrams
           - ApiMark-OTS-CanvasNet-Render
-          - ApiMark-OTS-WeasyPrint
           - ApiMark-OTS-FileAssert-Operational
           - ApiMark-OTS-FileAssert-Validates
 

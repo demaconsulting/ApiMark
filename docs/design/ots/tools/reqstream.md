@@ -27,6 +27,6 @@ requirement lacking linked test evidence causes a build-breaking non-zero exit.
 ReqStream is installed as a `dotnet` tool via the `dotnet-tools.json` manifest. It is invoked
 after `dotnet test` produces TRX result files and after FileAssert validates document outputs.
 The pipeline passes `requirements.yaml` as the root input, the TRX files as test evidence, and
-`--enforce` to make coverage gaps fatal. Generated markdown files are then consumed by Pandoc to
-produce the requirements HTML/PDF artifacts. No initialization or disposal steps are required
+`--enforce` to make coverage gaps fatal. Generated markdown files are then compiled by PrintMark
+into the requirements and trace matrix PDF artifacts. No initialization or disposal steps are required
 beyond ensuring TRX files exist at the declared paths before ReqStream runs.

@@ -203,12 +203,12 @@ sections:
               CppGenerator shall pass Markdown in doc-comment prose through, escaping outside code only the characters
               HTML would misread (A angle \<T\> and a \< b && c \> d) and the heading syntax of prose (a # that starts
               a line, raw HTML heading tags), while Doxygen markup renders as Markdown, shall show C++ bracket text
-              such as operator[](3) as written, show links to Doxygen .html pages as their text, and remove the
+              such as `operator[](3)` as written, show links to Doxygen .html pages as their text, and remove the
               Doxygen % prefix, in both output formats.
             justification: |
               <T> was swallowed as an HTML tag, so the page did not say what the comment says, and a heading in a
               comment broke anchor uniqueness; Markdown in comments is supported by Doxygen and used by real headers.
-              operator[](3) was rendered as a link, links to the pages of a Doxygen site led nowhere, and %Matrix
+              `operator[](3)` was rendered as a link, links to the pages of a Doxygen site led nowhere, and %Matrix
               showed the prefix Doxygen removes.
             children:
               - ApiMarkCpp-ClangAstParser-EscapeDocCommentText

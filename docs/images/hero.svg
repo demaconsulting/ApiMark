@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640">
   <!-- The README hero banner. .NET assemblies with their XML documentation, C++ headers, VHDL sources, and MSBuild
        projects flow into the apimark tool and come out as Markdown API reference pages, a documentation-coverage
-       gate, a PDF made from the Markdown by Pandoc, and published docs.
+       gate, a PDF made from the Markdown by PrintMark, and published docs.
        The definitions and the left panel follow the shared DEMA Consulting hero (CanvasNet and BuildMark).
        This file is docs/images/hero.svg, beside its rendered docs/images/hero.png (matching base names, per the
        diagram documentation standard); the files it embeds are in docs/images/hero/. -->
@@ -265,7 +265,7 @@
     <text class="mini" x="999" y="531" fill="#fecaca" text-anchor="middle">1 missing</text>
     <text class="label" x="999" y="585">Coverage gate</text>
 
-    <!-- A PDF made downstream by Pandoc from the Markdown -->
+    <!-- A PDF made downstream by PrintMark from the Markdown -->
     <rect class="card" x="1122" y="390" width="220" height="210" rx="16"/>
     <rect class="panel" x="1130" y="398" width="204" height="152" rx="10"/>
     <path class="page" d="M1185 408 L1267 408 L1283 424 L1283 542 L1185 542 Z"/>
@@ -279,7 +279,7 @@
     <text class="mini" x="1193" y="511" fill="#ffffff" text-anchor="middle">PDF</text>
     <rect class="bar" x="1237" y="500" width="34" height="5" rx="2.5"/>
     <rect class="bar" x="1197" y="528" width="64" height="5" rx="2.5"/>
-    <text class="label" x="1232" y="585">PDF via Pandoc</text>
+    <text class="label" x="1232" y="585" style="font-size: 22px">PDF via PrintMark</text>
 
     <!-- Published docs: in the repository, in the NuGet package, and read by AI agents -->
     <rect class="card" x="1355" y="390" width="205" height="210" rx="16"/>

@@ -3,31 +3,25 @@
 ### Verification Approach
 
 CanvasNet is verified by its self-validation. The CI build-docs job runs
-`dotnet canvasnet --validate --results artifacts/canvasnet-self-validation.trx` before the first document is
-compiled, which exercises the built-in test suite and records the results for ReqStream. Every Pandoc step of
-the job then runs the CanvasNet filter, and FileAssert checks each generated document.
+`dotnet canvasnet --validate --results artifacts/canvasnet-self-validation.trx`, which exercises the built-in
+test suite and records the results for ReqStream. In addition, `docs/images/render-hero.ps1 -Check` draws
+`docs/images/hero.svg` with `canvasnet render`, compares the drawing with the committed `hero.png` with
+`canvasnet compare`, and fails when the committed PNG is missing or differs, which shows that the renderer
+and the comparison work on the real image.
 
 ### Test Environment
 
-The CI build-docs job (Windows) with the tool restored from the tool manifest.
+The CI build-docs job with the tool restored from the tool manifest.
 
 ### Acceptance Criteria
 
 - The self-validation step exits with code 0 and every named test passes.
-- The requirements `ApiMark-OTS-CanvasNet-PandocFilter` and `ApiMark-OTS-CanvasNet-Render` are linked to
-  their named tests in the ReqStream trace matrix.
+- The requirement `ApiMark-OTS-CanvasNet-Render` is linked to its named tests in the ReqStream trace matrix.
 
 ### Test Scenarios
 
-**Pandoc filter**: CanvasNet shall render diagram blocks as a Pandoc filter. This scenario is confirmed by
-`CanvasNetTool_PandocFilter`.
+**PNG rendering**: CanvasNet shall render an SVG drawing to PNG. This scenario is confirmed by
+`CanvasNetTool_RenderPng`.
 
-**Mermaid rendering**: CanvasNet shall render a Mermaid diagram. This scenario is confirmed by
-`CanvasNetTool_RenderMermaid`.
-
-**SVG rendering**: CanvasNet shall render to SVG. This scenario is confirmed by `CanvasNetTool_RenderSvg`.
-
-**PNG rendering**: CanvasNet shall render to PNG. This scenario is confirmed by `CanvasNetTool_RenderPng`.
-
-**Image comparison**: CanvasNet shall compare two images against thresholds. This scenario is confirmed by
-`CanvasNetTool_Compare`.
+**Image comparison**: CanvasNet shall compare two images against thresholds and report differing images with
+a non-zero exit code. This scenario is confirmed by `CanvasNetTool_Compare`.

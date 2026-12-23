@@ -284,7 +284,7 @@ heading or anchor text — a member name, a parameter type name, or a page key �
 | `İ` (U+0130) | kept as `İ` | `i` followed by U+0307 | yes |
 | Combining marks (Mn, Mc), such as U+0301 or Devanagari vowel signs | dropped | kept | yes |
 | Letter numbers (Nl), such as `Ⅻ` (U+216B) | dropped | kept, lower-cased (`ⅻ`) | yes |
-| Connector punctuation other than `_`, such as `‿` (U+203F) or `＿` (U+FF3F) | dropped | kept | yes |
+| Connector punctuation other than `_`, such as `‿` (U+203F) or the fullwidth low line (U+FF3F) | dropped | kept | yes |
 | Enclosing marks (Me), such as U+20DD | dropped | kept | no |
 | Alphabetic symbols U+24B6–U+24E9 and U+1F130–U+1F189, such as `Ⓐ` | dropped | kept, lower-cased | no |
 | Letters, digits, and marks outside the Basic Multilingual Plane | dropped | kept | no |
