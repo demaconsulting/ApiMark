@@ -7477,6 +7477,62 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that the in-memory conversion entry point reads header text only from the sources it is given:
+    ///     a default argument is shown as written in the in-memory header, whose path does not exist on disk, and
+    ///     without that source it falls back to what the JSON holds.
+    /// </summary>
+    [Fact]
+    public void ClangAstParser_ParseAstForTests_HeaderSourceInMemory_RecoversDefaultArgumentAsWritten()
+    {
+        // Arrange: a selected header that does not exist on disk, its text in memory, and synthetic output of a
+        // function whose default argument is the binary expression "1 + 2" at offsets 15 to 19 of that text
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkSeamTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var source = System.Text.Encoding.UTF8.GetBytes("void f(int x = 1 + 2);\n");
+        var json = BuildDefaultArgumentAst(JsonSerializer.Serialize(header));
+        var options = new CppGeneratorOptions { LibraryName = "Seam", PublicIncludeRoots = [root] };
+
+        // Act: convert with the header in memory, and with no source for it
+        var withSource = ClangAstParser.ParseAstForTests(
+            json,
+            [header],
+            options,
+            new Dictionary<string, byte[]>(StringComparer.Ordinal) { [header] = source });
+        var withoutSource = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the default argument is sliced from the in-memory header; without it, it is not, and no file was
+        // read or created, and no clang error is reported
+        var parameter = Assert.Single(Assert.Single(withSource.Namespaces.SelectMany(ns => ns.FreeFunctions)).Parameters);
+        Assert.Equal("1 + 2", parameter.DefaultValue);
+        var fallback = Assert.Single(Assert.Single(withoutSource.Namespaces.SelectMany(ns => ns.FreeFunctions)).Parameters);
+        Assert.NotEqual("1 + 2", fallback.DefaultValue);
+        Assert.NotNull(fallback.DefaultValue);
+        Assert.Empty(withSource.Errors);
+        Assert.False(Directory.Exists(root));
+    }
+
+    /// <summary>
+    ///     Builds synthetic clang output for the header text <c>void f(int x = 1 + 2);</c>, as clang prints it: the
+    ///     function's name at offset 5 and the default argument from offset 15 to 19.
+    /// </summary>
+    /// <param name="file">The header path, as a JSON string literal.</param>
+    /// <returns>The JSON text of the translation unit.</returns>
+    private static string BuildDefaultArgumentAst(string file) =>
+        "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+        $"{{\"id\":\"0x10\",\"kind\":\"FunctionDecl\",\"loc\":{{\"offset\":5,\"file\":{file},\"line\":1,\"col\":6,\"tokLen\":1}}," +
+        "\"range\":{\"begin\":{\"offset\":0,\"col\":1,\"tokLen\":4},\"end\":{\"offset\":20,\"col\":21,\"tokLen\":1}}," +
+        "\"name\":\"f\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[" +
+        "{\"id\":\"0x11\",\"kind\":\"ParmVarDecl\",\"loc\":{\"offset\":11,\"col\":12,\"tokLen\":1}," +
+        "\"range\":{\"begin\":{\"offset\":7,\"col\":8,\"tokLen\":3},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}," +
+        "\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[" +
+        "{\"id\":\"0x12\",\"kind\":\"BinaryOperator\",\"range\":{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1}," +
+        "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"opcode\":\"+\"," +
+        "\"inner\":[{\"id\":\"0x13\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1}," +
+        "\"end\":{\"offset\":15,\"col\":16,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"1\"}," +
+        "{\"id\":\"0x14\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":19,\"col\":20,\"tokLen\":1}," +
+        "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"2\"}]}]}]}]}";
+
+    /// <summary>
     ///     Validates that a class of the supplied header whose <c>loc</c> comes before its <c>id</c> and
     ///     <c>kind</c> is returned with its members and source line, while a class of a header that is
     ///     not supplied, printed the same way, is not.

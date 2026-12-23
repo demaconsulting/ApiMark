@@ -470,6 +470,89 @@ internal sealed partial class ClangAstParser
         return doc.RootElement.GetRawText();
     }
 
+    /// <summary>
+    ///     Test-only: converts the given clang JSON AST output into a <see cref="CppCompilationResult"/> as
+    ///     <see cref="Parse"/> does once clang has run, without running clang and without reading any header file:
+    ///     the header text comes only from <paramref name="sources"/>.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Exists so that the conversion of clang's output, including the slicing of header bytes at the offsets
+    ///         that the output names (default arguments, template parameters, concepts, and doc comments above macro
+    ///         uses), can be driven with arbitrary JSON and arbitrary header bytes, for the fuzz harness and the unit
+    ///         tests. It shares the read and walk with <see cref="Parse"/> (<see cref="ReadAndWalk"/>), so a defect
+    ///         found here is a defect of <see cref="Parse"/>. The only difference is the use-site doc comments: they
+    ///         are read from the header bytes as <see cref="Parse"/> reads them, but the comment-only clang run that
+    ///         parses them is not started, so no declaration gets a use-site doc comment.
+    ///     </para>
+    ///     <para>
+    ///         Side effects: like <see cref="PruneAstForTests"/>, it writes the JSON to a temporary file in a private
+    ///         scratch folder, removed before it returns, and resolves the file paths that the JSON names against the
+    ///         real file system (read-only) to decide ownership. Thread-safe: every call has its own state.
+    ///     </para>
+    /// </remarks>
+    /// <param name="json">The clang JSON AST output. Must not be null.</param>
+    /// <param name="headers">The selected header paths, as given to <see cref="Parse"/>. Must not be null.</param>
+    /// <param name="options">
+    ///     The generator options; only <see cref="CppGeneratorOptions.PublicIncludeRoots"/> is used. Must not be null.
+    /// </param>
+    /// <param name="sources">
+    ///     The bytes of each header file, keyed by the path exactly as the JSON spells it (ordinal). A file that is
+    ///     not in the map is treated as a file that cannot be read: the text recovered from it falls back to what the
+    ///     JSON holds. Must not be null.
+    /// </param>
+    /// <returns>The merged namespaces of the owned declarations, and no errors.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the output is not one valid JSON value or is cut short (wrapping the
+    ///     <see cref="JsonException"/>, with a message that starts with <c>Failed to parse clang JSON AST output: </c>);
+    ///     when a string or property name the parser reads cannot be decoded (an escaped lone surrogate, thrown by
+    ///     System.Text.Json without an inner exception); or when the scratch folder or the temporary file cannot be
+    ///     created, written, or read (wrapping the <see cref="IOException"/> or
+    ///     <see cref="UnauthorizedAccessException"/>).
+    /// </exception>
+    internal static CppCompilationResult ParseAstForTests(
+        string json,
+        IReadOnlyList<string> headers,
+        CppGeneratorOptions options,
+        IReadOnlyDictionary<string, byte[]> sources)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(sources);
+
+        // Select the headers as Parse does
+        var directoryEntryCache = new Dictionary<string, string[]>(PathHelpers.Comparer);
+        var selectedHeaders = headers
+            .Select(h => PathHelpers.NormalizeCase(Path.GetFullPath(h), directoryEntryCache))
+            .ToHashSet(PathHelpers.Comparer);
+
+        // Spool the JSON as clang's output is spooled
+        using var scratch = CreateScratchFolder();
+        using var spool = new AstSpool(scratch.Path);
+        try
+        {
+            spool.Stream.Write(Encoding.UTF8.GetBytes(json));
+        }
+        catch (IOException ex)
+        {
+            throw new InvalidOperationException(
+                $"Failed to write the temporary file '{spool.FilePath}' for clang's JSON output: {ex.Message}",
+                ex);
+        }
+
+        // Convert it along the path of Parse, with the header bytes from memory; the use-site comments are read and
+        // sliced as Parse reads them, but the comment-only clang run that would parse them is not started
+        var parser = new ClangAstParser(
+            options,
+            selectedHeaders,
+            directoryEntryCache,
+            file => sources.TryGetValue(file, out var bytes) ? bytes : null);
+        var namespaces = ReadAndWalk(parser, spool, p => _ = p.CollectUseSiteComments());
+        return new CppCompilationResult(namespaces, []);
+    }
+
     /// <summary>How the replay treats the value of the property being read.</summary>
     private enum ReplayProperty
     {

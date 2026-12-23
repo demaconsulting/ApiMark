@@ -45,6 +45,11 @@ read while recovering concept, template-parameter, and default-argument source t
 macro use, keyed by the path clang reports; `null` records an unreadable file. Lives for one
 `Parse` call.
 
+**_readSourceFile** (private field): `Func<string, byte[]?>` that reads the bytes of one header
+for `_sourceCache`, returning `null` for a file that cannot be read: `ReadSourceFile` (the file
+system, with its read errors mapped to `null`) for `Parse`, or the in-memory sources of
+`ParseAstForTests`. It is the only way header text enters the walk.
+
 **NodeOrigin** (private record struct): the attribution of one declaration — `File`
 (as clang reports it), `Line`, `Offset` (byte offset; of the outermost macro name
 when the declaration comes from a macro), and `FromMacro`.
@@ -118,6 +123,24 @@ temporary file by `ExtractDeclarations`; disposed by `ReleaseDeclarationDocument
   - *Postconditions*: returned `Namespaces` contains only declarations from the
     supplied header files; `Errors` contains only stderr `error` or `fatal error`
     lines; no temporary file or folder remains.
+- **ReadAndWalk** (static) — the part of `Parse` after clang has run: reads the pruned
+  document (`ReadAstDocument`), loads the use-site doc comments through the step it is
+  given, walks the translation unit, wraps a `JsonException` as `Failed to parse clang
+  JSON AST output: ...`, releases the documents read back by `ExtractDeclarations`, and
+  returns the merged namespaces. `Parse` and `ParseAstForTests` both call it, so they
+  convert clang's output along the same path.
+- **ParseAstForTests** (internal, test-only, `ClangAstParser.Streaming.cs`) — converts
+  the given JSON into a `CppCompilationResult` as `Parse` does once clang has run,
+  without running clang and without reading any header file: the parser is constructed
+  with a source reader over the in-memory header bytes it is given (keyed by the path
+  exactly as the JSON spells it), which replaces the file-system read of
+  `ReadSourceBytes`, and the use-site step is `CollectUseSiteComments` only, so the
+  comments above macro uses are sliced from those bytes but the comment-only clang run
+  is not started. It spools the JSON to a temporary file in a scratch folder of its own
+  and resolves the paths that the JSON names against the real file system to decide
+  ownership, as `PruneAstForTests` does. Its errors are those of `ReadAndWalk`, and a
+  temporary file that cannot be written is wrapped the same way. The fuzz harness and the
+  unit tests drive it with arbitrary JSON and header bytes.
 - **FindClangExecutable** — resolves clang from explicit path, environment,
   PATH, `xcrun clang`, or Windows LLVM discovery.
 - **RunProcess** — creates the temporary file first, in the scratch folder it is given (an
@@ -327,9 +350,13 @@ to a member function a macro declares together with a hidden helper (for example
 `TEST_METHOD`).
 
 - **LoadUseSiteDocs** — reads, for each recorded use site, the comment directly
-  above it through `ReadSourceBytes` and `ReadUseSiteComment`. When at least one is
+  above it (`CollectUseSiteComments`). When at least one is
   found, all of them are parsed by one call to `ParseUseSiteComments`; otherwise no
   extra clang run happens.
+- **CollectUseSiteComments** — the first step of `LoadUseSiteDocs`: for each recorded
+  use site, reads the header bytes through `ReadSourceBytes` and the comment above the
+  use through `ReadUseSiteComment`, and returns the use sites that have one with their
+  raw comments. `ParseAstForTests` runs only this step.
 - **ReadUseSiteComment** (static, pure) — returns the raw comment text or `null`.
   Only whitespace may precede the macro name on its line. The line directly above
   must end a `/**` or `/*!` block comment whose opener starts its own line, or be a

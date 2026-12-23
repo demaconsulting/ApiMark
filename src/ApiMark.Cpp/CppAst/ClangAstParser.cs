@@ -202,6 +202,13 @@ internal sealed partial class ClangAstParser
     private readonly Dictionary<string, byte[]?> _sourceCache = new(StringComparer.Ordinal);
 
     /// <summary>
+    ///     Reads the bytes of a header file for <see cref="ReadSourceBytes"/>, the only place header text enters
+    ///     the walk: <see cref="ReadSourceFile"/> (the file system) for <see cref="Parse"/>, or the in-memory sources
+    ///     of <see cref="ParseAstForTests"/>. Returns <see langword="null"/> for a file that cannot be read.
+    /// </summary>
+    private readonly Func<string, byte[]?> _readSourceFile;
+
+    /// <summary>
     ///     The template parameters of each class template (or partial specialization) whose body is being walked,
     ///     outermost first, so index <c>D</c> holds the parameters clang names <c>type-parameter-D-I</c>. Pushed and
     ///     popped by <see cref="BuildClass"/>; used only to name canonical parameters when no source text can be read
@@ -276,10 +283,20 @@ internal sealed partial class ClangAstParser
     ///     reused for the lifetime of this instance to resolve
     ///     <see cref="CppGeneratorOptions.PublicIncludeRoots"/> in <see cref="IsOwned"/>.
     /// </param>
-    private ClangAstParser(CppGeneratorOptions options, IReadOnlySet<string> selectedHeaders, Dictionary<string, string[]> directoryEntryCache)
+    /// <param name="sourceReader">
+    ///     Reads the bytes of a header file, keyed by the path exactly as clang reports it, returning
+    ///     <see langword="null"/> for a file that cannot be read; <see langword="null"/> (the default) reads the
+    ///     file system through <see cref="ReadSourceFile"/>. Only <see cref="ParseAstForTests"/> passes one.
+    /// </param>
+    private ClangAstParser(
+        CppGeneratorOptions options,
+        IReadOnlySet<string> selectedHeaders,
+        Dictionary<string, string[]> directoryEntryCache,
+        Func<string, byte[]?>? sourceReader = null)
     {
         _selectedHeaders = selectedHeaders;
         _directoryEntryCache = directoryEntryCache;
+        _readSourceFile = sourceReader ?? ReadSourceFile;
         _normalizedPublicIncludeRoots = options.PublicIncludeRoots
             .Select(root => PathHelpers.NormalizeCaseDirectory(root, directoryEntryCache))
             .ToList();
@@ -414,11 +431,42 @@ internal sealed partial class ClangAstParser
         // those comments are parsed by one more, comment-only, clang run. The walk may read
         // base-class declarations back from the temporary file, so it lives until the walk ends.
         var parser = new ClangAstParser(normalizedOptions, selectedHeaders, directoryEntryCache);
+        var namespaces = ReadAndWalk(
+            parser,
+            spool,
+            p => p.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors, scratch));
+
+        // Return the merged namespaces and clang's error lines
+        return new CppCompilationResult(namespaces, errors);
+    }
+
+    /// <summary>
+    ///     Reads the spooled clang output, loads the use-site doc comments, walks the translation unit, and
+    ///     returns the merged namespaces: the part of <see cref="Parse"/> after clang has run, shared with
+    ///     <see cref="ParseAstForTests"/> so that both convert the JSON along exactly the same path.
+    /// </summary>
+    /// <param name="parser">The parser, constructed for the selected headers.</param>
+    /// <param name="spool">The temporary file of clang's output; owned by the caller.</param>
+    /// <param name="loadUseSiteDocs">
+    ///     Loads the doc comments above the macro use sites once the locations are replayed and before the walk:
+    ///     <see cref="LoadUseSiteDocs"/> for <see cref="Parse"/>.
+    /// </param>
+    /// <returns>The merged namespaces.</returns>
+    /// <exception cref="InvalidOperationException">
+    ///     Thrown when the JSON output cannot be parsed (including output that ends early), wrapping the
+    ///     <see cref="JsonException"/>; when a string the parser reads cannot be decoded; when the temporary file
+    ///     cannot be read; or as documented by <paramref name="loadUseSiteDocs"/>.
+    /// </exception>
+    private static IReadOnlyList<CppNamespaceDecl> ReadAndWalk(
+        ClangAstParser parser,
+        AstSpool spool,
+        Action<ClangAstParser> loadUseSiteDocs)
+    {
         try
         {
             using var doc = parser.ReadAstDocument(spool);
 
-            parser.LoadUseSiteDocs(fileName, prefix, timeoutMilliseconds, errors, scratch);
+            loadUseSiteDocs(parser);
             parser.WalkTranslationUnit(doc.RootElement);
         }
         catch (JsonException ex)
@@ -431,8 +479,8 @@ internal sealed partial class ClangAstParser
             parser.ReleaseDeclarationDocuments();
         }
 
-        // Merge namespace builders into immutable records and return
-        return new CppCompilationResult(parser.BuildNamespaces(), errors);
+        // Merge namespace builders into immutable records
+        return parser.BuildNamespaces();
     }
 
     /// <summary>The name of the combined header, in the scratch folder, that includes every selected header.</summary>
@@ -1645,19 +1693,7 @@ internal sealed partial class ClangAstParser
         List<string> errors,
         ScratchDirectory scratch)
     {
-        var sites = new List<(string File, int Offset)>();
-        var comments = new List<string>();
-        foreach (var site in _useSites)
-        {
-            var source = ReadSourceBytes(site.File);
-            var comment = source == null ? null : ReadUseSiteComment(source, site.Offset);
-            if (comment != null)
-            {
-                sites.Add(site);
-                comments.Add(comment);
-            }
-        }
-
+        var (sites, comments) = CollectUseSiteComments();
         if (comments.Count == 0)
         {
             return;
@@ -1671,6 +1707,36 @@ internal sealed partial class ClangAstParser
                 _useSiteDocs[sites[i]] = doc;
             }
         }
+    }
+
+    /// <summary>
+    ///     Reads the doc comment written directly above each macro use site, from the header bytes.
+    /// </summary>
+    /// <remarks>
+    ///     The first step of <see cref="LoadUseSiteDocs"/>, without the comment-only clang run, so that
+    ///     <see cref="ParseAstForTests"/> reads the comments from in-memory header bytes the same way, without
+    ///     starting a process.
+    /// </remarks>
+    /// <returns>
+    ///     The use sites that have a doc comment above them, in the order recorded, and the raw comment of each, at
+    ///     the same index; both empty when no use site has one.
+    /// </returns>
+    private (List<(string File, int Offset)> Sites, List<string> Comments) CollectUseSiteComments()
+    {
+        var sites = new List<(string File, int Offset)>();
+        var comments = new List<string>();
+        foreach (var site in _useSites)
+        {
+            var source = ReadSourceBytes(site.File);
+            var comment = source == null ? null : ReadUseSiteComment(source, site.Offset);
+            if (comment != null)
+            {
+                sites.Add(site);
+                comments.Add(comment);
+            }
+        }
+
+        return (sites, comments);
     }
 
     /// <summary>
@@ -5394,6 +5460,10 @@ internal sealed partial class ClangAstParser
     /// <summary>
     ///     Returns the raw bytes of a header file, reading it once per parse and caching the result.
     /// </summary>
+    /// <remarks>
+    ///     The bytes come from <see cref="_readSourceFile"/>: the file system for <see cref="Parse"/>, or the
+    ///     in-memory sources of <see cref="ParseAstForTests"/>.
+    /// </remarks>
     /// <param name="file">The header path as reported by clang.</param>
     /// <returns>The file bytes, or <see langword="null"/> when the path is empty or the file cannot be read.</returns>
     private byte[]? ReadSourceBytes(string file)
@@ -5405,20 +5475,29 @@ internal sealed partial class ClangAstParser
 
         if (!_sourceCache.TryGetValue(file, out var bytes))
         {
-            try
-            {
-                bytes = File.ReadAllBytes(file);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-            {
-                // An unreadable header only loses the concept's source text; parsing continues
-                bytes = null;
-            }
-
+            bytes = _readSourceFile(file);
             _sourceCache[file] = bytes;
         }
 
         return bytes;
+    }
+
+    /// <summary>
+    ///     Reads the raw bytes of a header file from the file system: the source reader of <see cref="Parse"/>.
+    /// </summary>
+    /// <param name="file">The header path as reported by clang.</param>
+    /// <returns>The file bytes, or <see langword="null"/> when the file cannot be read.</returns>
+    private static byte[]? ReadSourceFile(string file)
+    {
+        try
+        {
+            return File.ReadAllBytes(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // An unreadable header only loses the source text recovered from it; parsing continues
+            return null;
+        }
     }
 
     /// <summary>Decodes the UTF-8 text between two byte offsets of a source file.</summary>
