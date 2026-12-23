@@ -25,7 +25,7 @@ sections:
               obsolete members are included in generated documentation, and which
               namespaces/types (e.g. generated code) are excluded via wildcard patterns.
               --reference-paths supplies referenced assembly DLL paths used to resolve
-              cross-assembly <inheritdoc/> targets, so documentation for inherited
+              cross-assembly `<inheritdoc/>` targets, so documentation for inherited
               members can be resolved from assemblies outside the primary assembly
               being documented. --library-description supplies an optional override for
               the introductory description paragraph of the generated api.md, consistent
@@ -266,10 +266,10 @@ sections:
             tests:
               - Program_Main_WithHelpFlag_PrintsHelpAndExitsZero
           - id: ApiMarkTool-Program-SupportSilentAndLogOptions
-            title: Program shall support --silent to suppress console output and --log <file> to capture all output.
+            title: Program shall support --silent to suppress console output and `--log <file>` to capture all output.
             justification: |
               ApiMarkTask invokes the tool out-of-process and must capture output to MSBuild
-              log channels; --silent + --log <file> enables clean capture without console noise.
+              log channels; `--silent` + `--log <file>` enables clean capture without console noise.
             tests: [Program_Main_WithSilentAndLog_DotNetCommand_ExitsZero]
           - id: ApiMarkTool-Program-SupportValidateOption
             title: Program shall support --validate to run self-validation tests and optionally write results to a file.

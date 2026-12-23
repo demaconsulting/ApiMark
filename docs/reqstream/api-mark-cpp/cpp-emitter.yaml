@@ -61,7 +61,7 @@ sections:
               taken from the shared SymbolNameRegistry, which escapes each name once and
               resolves every collision before any page or link is written.
             justification: |
-              Template names such as Foo<int>, reserved device names such as Aux or CON,
+              Template names such as `Foo<int>`, reserved device names such as Aux or CON,
               and operator names are valid C++ but illegal or unsafe as Windows file names.
               Using the shared registry keeps names deterministic, unique, and identical
               between the pages and the links that target them.
@@ -192,7 +192,7 @@ sections:
               the declarator, also when a template argument of the type is a character or string literal that holds
               a parenthesis, bracket, or angle bracket (Box<')'> (*cb)(int), Box<')'> arr[2]), or holds a comparison
               or shift, parenthesized or not or inside array bounds (Box<(1 > 2)> (*cb)(int),
-              TBox<int[N < 2 ? 1 : 2]> (*cb)(int)), and with each default value as given.
+              `TBox<int[N < 2 ? 1 : 2]> (*cb)(int)`), and with each default value as given.
             justification: |
               A signature such as void on_change(void (*)(int) cb) is not valid C++ and does not read as the
               header was written. Building each parameter the same way as a field or variable keeps every
@@ -211,7 +211,7 @@ sections:
               parameter list; with the name, parameters, and qualifiers inside the return type's declarator when the
               return type is a pointer or reference to a function or array or a member pointer (also into a class
               whose template arguments hold a parenthesized expression, such as Box<(1 > 2)>, a comparison inside
-              array bounds, such as TBox<int[N > 1 ? 1 : 2]>, or a character or
+              array bounds, such as `TBox<int[N > 1 ? 1 : 2]>`, or a character or
               string literal, such as Box<'('>); in the trailing
               form when declared with a trailing return type; without a return type for a constructor or
               conversion function; with a placeholder return type (auto, decltype(auto)) as declared; with this
@@ -295,7 +295,7 @@ sections:
             title: >-
               CppEmitter shall write a see-also reference that is a list of C++ names, split only at the commas
               between names, as one code span per name, where a name may be qualified with :: or Doxygen's #,
-              name a destructor, have template arguments (std::map<int, char>), be an operator or conversion
+              name a destructor, have template arguments (`std::map<int, char>`), be an operator or conversion
               function name (operator<<, operator(), operator[], operator,, operator bool, operator const char *),
               and have a parameter list (nesting allowed) with const, volatile, &, &&, and noexcept qualifiers,
               also when the doc text holds the name escaped (std::vector\<int\>); and shall write any other
@@ -314,7 +314,7 @@ sections:
               variable template specialization placed immediately after its primary template.
             justification: |
               Ordering by the raw name separates a specialization from its primary (traits2 sorts
-              before traits<int>), so readers would not find the specializations of a template together.
+              before `traits<int>`), so readers would not find the specializations of a template together.
             tests:
               - CppEmitter_OrderClasses_Specializations_FollowTheirPrimary
               - CppEmitter_OrderVariables_Specializations_FollowTheirPrimary

@@ -337,7 +337,7 @@ sections:
             justification: |
               The cref identifier marks a by-reference parameter only with a trailing @ and
               spells a nullable value type as System.Nullable{X}, so a label built from the
-              identifier alone shows an out parameter as an in-value and int? as Nullable<int>
+              identifier alone shows an out parameter as an in-value and int? as `Nullable<int>`
               (issue #141). Readers, especially AI consumers, then misread the call shape and
               see a different spelling from the member's own page. The documented assembly's
               metadata carries the exact parameter kinds, so a reference to one of its methods
@@ -377,7 +377,7 @@ sections:
               - XmlDocReader_GetSummary_UnresolvedCheckedOperatorCref_RendersCSharpOperatorName
               - XmlDocReader_FormatCref_UnresolvedJaggedArrayParameter_UsesCSharpRankOrder
           - id: ApiMarkDotNet-XmlDocReader-UnresolvedExplicitInterfaceCrefLabels
-            title: XmlDocReader shall label a cref to an explicit interface implementation that cannot be resolved to the documented assembly with the interface in C# syntax before the member name (Impl.IG<int, string>.Run(int)), or after the direction keyword of a conversion (Shape.implicit IConv<Shape>.operator Shape(int)), instead of the identifier's escaped form.
+            title: XmlDocReader shall label a cref to an explicit interface implementation that cannot be resolved to the documented assembly with the interface in C# syntax before the member name (`Impl.IG<int, string>.Run(int)`), or after the direction keyword of a conversion (`Shape.implicit IConv<Shape>.operator Shape(int)`), instead of the identifier's escaped form.
             justification: |
               The compiler writes an explicit implementation's name into the identifier with its dots
               and angle brackets escaped (Ext#IG{System#Int32,System#String}#Run). A label in that form
@@ -451,7 +451,7 @@ sections:
             title: XmlDocReader shall label a cref to an extension member of the documented assembly with its static class and receiver (ExtensionBlockShapes.extension(ExtensionReceiver).Doubled), and a cref to an extension member of another assembly with its static class, leaving out the compiler's grouping type and listing the grouping type's type-parameter placeholders before a method's own.
             justification: |
               The member ID of an extension member names a compiler-generated grouping type
-              (E.<G>$4AA5....Doubled) that the reader never sees; the label must name the member the way
+              (`E.<G>$4AA5....Doubled`) that the reader never sees; the label must name the member the way
               its page heading does, and every placeholder it uses must be declared in it.
             tests:
               - XmlDocReader_GetSummary_ExtensionMemberCrefs_LabelsByStaticClassAndReceiver
@@ -474,8 +474,8 @@ sections:
             title: XmlDocReader shall render the angle brackets of doc text and of explicit see labels, and every ampersand there that would start a character reference, as the literal characters, and shall leave the angle brackets and ampersands of code unchanged.
             justification: |
               An XML documentation file holds a literal less-than sign or ampersand only as the
-              references lt and amp, so the text List<T> written in a doc comment must show as
-              List<T>, not be dropped as an unknown HTML tag; an escaped HTML heading tag must not
+              references lt and amp, so the text `List<T>` written in a doc comment must show as
+              `List<T>`, not be dropped as an unknown HTML tag; an escaped HTML heading tag must not
               become a heading; and the text "&amp;" must not render as a single ampersand.
             tests:
               - XmlDocReader_GetSummary_XmlEscapedAngleBrackets_RenderLiterally
@@ -539,7 +539,7 @@ sections:
             title: XmlDocReader shall keep the whitespace written between two inline documentation elements, as one space or, in multi-line text, as the line break it holds, without adding a blank line between paragraphs, lists, and code blocks.
             justification: |
               The XML parser drops a whitespace-only text node by default, so two code spans written
-              as <c>a</c> <c>b</c> merged into one glued span and two adjacent see references ran
+              as `<c>a</c>` `<c>b</c>` merged into one glued span and two adjacent see references ran
               together. The indentation between block elements must still not change how paragraphs,
               lists, and code blocks are separated.
             tests:
@@ -567,8 +567,8 @@ sections:
           - id: ApiMarkDotNet-XmlDocReader-KeepLinkLabelsValid
             title: XmlDocReader shall escape the label of a Markdown link it writes from element text (an href reference, an HTML anchor, or an explicit see cref label that becomes a link) so that no backslash of the text escapes the link's closing bracket and every square bracket of the text stays escaped, without escaping a character twice.
             justification: |
-              A label written with a trailing backslash, such as a Windows folder C:\dir\, produced
-              [C:\dir\](url), where the backslash escapes the closing bracket and the whole link shows
+              A label written with a trailing backslash, such as a Windows folder `C:\dir\`, produced
+              `[C:\dir\](url)`, where the backslash escapes the closing bracket and the whole link shows
               as broken text; a backslash before a bracket had the same effect on the bracket escape.
             tests:
               - XmlDocReader_GetSummary_HrefLabelEndingInBackslash_KeepsLinkValid

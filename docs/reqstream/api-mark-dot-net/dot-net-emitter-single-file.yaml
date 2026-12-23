@@ -290,7 +290,7 @@ sections:
             title: DotNetEmitterSingleFile shall write every type, member, parameter, type-parameter, and namespace name, and every parameter default value, that it places in a heading, member bullet, or table cell so that it renders literally.
             justification: |
               Single-file output must match gradual disclosure: a name such as _rawValue or
-              operator *(Pair<int>*, V) otherwise renders as emphasis and shows a different name
+              operator *(`Pair<int>*`, V) otherwise renders as emphasis and shows a different name
               than the API declares.
             tests:
               - DotNetEmitterSingleFile_Emit_UnderscoreAndPointerNames_EscapedInBulletsAndHeadings

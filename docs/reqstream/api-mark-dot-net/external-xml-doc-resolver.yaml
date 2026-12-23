@@ -50,7 +50,7 @@ sections:
               With MSBuild's auto-harvested ReferencePaths default, the configured
               reference assembly list can contain every resolved dependency of a
               project -- often hundreds of transitive NuGet packages, the vast
-              majority unrelated to any given <inheritdoc/> target. Without a hint,
+              majority unrelated to any given `<inheritdoc/>` target. Without a hint,
               a single miss forces every configured reference assembly's XML
               documentation file to be located and parsed. DotNetGenerator already
               knows (from Mono.Cecil metadata) which assembly actually declares each

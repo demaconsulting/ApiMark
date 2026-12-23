@@ -6,7 +6,7 @@ sections:
       - title: OutputManifest Requirements
         requirements:
           - id: ApiMarkCore-OutputManifest-RecordWrittenPages
-            title: OutputManifest shall write the list of the pages a run wrote, with a record of each page's content, to a file in the root of the output folder, named .apimark-manifest without a key or .apimark-manifest-<key> with a key, which is not a Markdown page, replacing the list of the earlier run with the same key in one step.
+            title: OutputManifest shall write the list of the pages a run wrote, with a record of each page's content, to a file in the root of the output folder, named .apimark-manifest without a key or .apimark-manifest-`<key>` with a key, which is not a Markdown page, replacing the list of the earlier run with the same key in one step.
             justification: |
               A later run can only remove the pages of an earlier run when it knows which files
               that run wrote, and what it wrote to them. Keeping the list in the output folder makes

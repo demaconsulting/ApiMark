@@ -206,7 +206,7 @@ sections:
               such as `operator[](3)` as written, show links to Doxygen .html pages as their text, and remove the
               Doxygen % prefix, in both output formats.
             justification: |
-              <T> was swallowed as an HTML tag, so the page did not say what the comment says, and a heading in a
+              `<T>` was swallowed as an HTML tag, so the page did not say what the comment says, and a heading in a
               comment broke anchor uniqueness; Markdown in comments is supported by Doxygen and used by real headers.
               `operator[](3)` was rendered as a link, links to the pages of a Doxygen site led nowhere, and %Matrix
               showed the prefix Doxygen removes.
@@ -402,7 +402,7 @@ sections:
               The declaration line tells AI agents whether a type is a class, struct, or union, the contract it
               satisfies, and the class it extends without requiring them to navigate to the header file. A line
               shown only for classes with bases, a template header placed before the #include, an invented public
-              access (struct Crtp : Base<Crtp> shown as class Crtp : public Base<Crtp>), and a single file without
+              access (`struct Crtp : Base<Crtp>` shown as `class Crtp : public Base<Crtp>`), and a single file without
               bases or final all misstated the declaration.
             children:
               - ApiMarkCpp-ClangAstParser-ParseClassKeysAndBaseSpecifiers
@@ -434,7 +434,7 @@ sections:
           - id: ApiMarkCpp-CppGenerator-QualifyNestedTypeNames
             title: >-
               CppGenerator shall qualify a nested type, and its members, with its enclosing classes in the
-              qualified-name comments of both output formats (conf::Widget::Inner, conf::Outer::In<int>).
+              qualified-name comments of both output formats (conf::Widget::Inner, `conf::Outer::In<int>`).
             justification: |
               The single file named nested types as if they were declared in the namespace (conf::Inner), a name
               that does not exist, while the gradual-disclosure pages named them correctly.
@@ -487,7 +487,7 @@ sections:
               CppGenerator shall show an abbreviated function template (void f(Numeric auto x)) without a template
               header and Template Parameters rows for its auto parameters, in both output formats.
             justification: |
-              The template parameters clang invents for the auto parameters produced an invalid template <auto x>
+              The template parameters clang invents for the auto parameters produced an invalid `template <auto x>`
               header and a Template Parameters row x:auto that the header never declares.
             children:
               - ApiMarkCpp-ClangAstParser-OmitImplicitTemplateParameters
@@ -497,7 +497,7 @@ sections:
             title: >-
               CppGenerator shall show an explicit specialization of a function template with template <> and its
               template arguments after the name, in both output formats
-              (template <> constexpr const int & max_of<int>(const int &a, const int &b) noexcept).
+              (`template <> constexpr const int & max_of<int>(const int &a, const int &b) noexcept`).
             justification: |
               An explicit specialization was shown as an overload of the primary template, which reads as a
               different API.
@@ -845,7 +845,7 @@ sections:
               pointer, member pointer, array, or pointer to an array with the field name inside the
               declarator (for example void (*callback)(int); and int values[4];), and the name after the
               type when such a declarator is only inside template arguments (for example
-              std::vector<void (*)(int)> callbacks;), in both output formats.
+              `std::vector<void (*)(int)> callbacks;`), in both output formats.
             justification: |
               A declaration such as void (*)(int) callback; is not valid C++ and does not read as the
               header was written, so readers and AI agents could not copy or understand the field. The
@@ -881,7 +881,7 @@ sections:
               output formats.
             justification: |
               Single-file free-function signatures dropped default arguments, and every signature dropped
-              defaults that were not plain literals (std::map<int, int>{}, sizeof(int) * 4, a lambda) and expanded
+              defaults that were not plain literals (`std::map<int, int>{}`, sizeof(int) * 4, a lambda) and expanded
               macros, so parameters with defaults looked required. Defaults are shown as written so readers see the
               names and macros the header uses; an over-long default is marked rather than cut or omitted.
             children:
@@ -960,7 +960,7 @@ sections:
               CppGenerator shall show fields, variables, parameters, functions, and class template specializations
               whose template arguments hold comparisons or shifts, parenthesized or not or inside array bounds or
               braces (such as ComparisonBox<(1 > 2)> values[2], ComparisonBox<1 < 2> (*callback)(int),
-              TBox<int[N < 2 ? 1 : 2]> (*callback)(int), or Selector<TBox<int[2 > 1]>>), and default arguments
+              `TBox<int[N < 2 ? 1 : 2]> (*callback)(int)`, or `Selector<TBox<int[2 > 1]>>`), and default arguments
               holding comparisons, as declared, in signatures, headings, names, and Type columns, in both output
               formats.
             justification: |
@@ -1044,7 +1044,7 @@ sections:
               template arguments as written and listed right after the primary template, and shall not
               document implicit or explicit instantiations.
             justification: |
-              A specialization such as traits<int> or traits<T*> is a separate definition with its own
+              A specialization such as `traits<int>` or `traits<T*>` is a separate definition with its own
               members and documentation, so readers need to see it next to the primary template.
               Instantiations add no declarations of their own. Page names keep the template arguments
               (braces for angle brackets, whitespace removed) so each specialization has a stable page.
@@ -1097,7 +1097,7 @@ sections:
           - id: ApiMarkCpp-CppGenerator-DocumentDependentUsingDeclarations
             title: >-
               CppGenerator shall list each visible using-declaration of a class template that names a
-              member of a dependent base (using Base<T>::f;) as written, with its description, in a Using
+              member of a dependent base (`using Base<T>::f;`) as written, with its description, in a Using
               Declarations table on the class's type page and in its single-file section.
             justification: |
               What a using-declaration of a dependent base brings in is not known until the template is
@@ -1169,7 +1169,7 @@ sections:
               templates of a class like its other members, each with its template header and a Template
               Parameters section listing the @tparam descriptions, in both output formats.
             justification: |
-              Member function templates such as template <typename T> T as() const; are part of a class's
+              Member function templates such as `template <typename T> T as() const;` are part of a class's
               interface, but they were skipped silently, so readers could not find them. Their template
               parameters are needed to call them, as for free function templates.
             children:
@@ -1198,7 +1198,7 @@ sections:
               its template header and value, listed right after the primary template, and shall not
               document instantiations, in both output formats.
             justification: |
-              A specialization such as size_v<int> = 4 gives a template a different value for some
+              A specialization such as `size_v<int> = 4` gives a template a different value for some
               arguments, which readers need next to the primary template. Instantiations add nothing.
             children:
               - ApiMarkCpp-ClangAstParser-ParseVariableTemplateSpecializations

@@ -198,7 +198,7 @@ sections:
             title: >-
               Clang shall spell a character or string template argument, and a character or string literal
               operand, in a type of the JSON AST as a C++ literal with its encoding prefix and with quotes and
-              backslashes escaped (LiteralBox<'\''>, Utf8LiteralBox<u8'('>, TextBox<"x\"(y">).
+              backslashes escaped (`LiteralBox<'\''>`, `Utf8LiteralBox<u8'('>`, `TextBox<"x\"(y">`).
             justification: |
               ClangAstParser finds the parameter list and declarator groups of a function type by stepping over
               such literals whole, which needs their quotes to be balanced and their escapes kept.
@@ -211,7 +211,7 @@ sections:
               header: a > comparison kept in its parentheses (ComparisonBox<(1 > 2)>[2]), a <, <<, or <=
               comparison written without parentheses printed without them and with spaces around the operator
               (ComparisonBox<1 < 2>[2], ComparisonNumberBox<1 << 2>[2]), a comparison inside array bounds kept
-              there (ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]), and a template-id printed with no space before its
+              there (`ComparisonTypeBox<int[N > 1 ? 1 : 2]>[2]`), and a template-id printed with no space before its
               < and with nested lists closed by >>.
             justification: |
               ClangAstParser, CppEmitter, and CppTypeLinkResolver tell a template-argument list from a comparison

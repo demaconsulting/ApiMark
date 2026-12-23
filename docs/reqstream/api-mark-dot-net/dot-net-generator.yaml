@@ -186,7 +186,7 @@ sections:
           - id: ApiMarkDotNet-DotNetGenerator-InheritDocForExplicitAndIndexerImplementations
             title: DotNetGenerator shall resolve a bare inheritdoc on an explicit implementation of a closed generic interface member and on an implicit implementation of an interface indexer to the implemented interface member's documentation.
             justification: |
-              Explicit implementations of generic interfaces (IGenericSource<int>.GetItem) and indexer
+              Explicit implementations of generic interfaces (`IGenericSource<int>.GetItem`) and indexer
               implementations commonly carry only inheritdoc; when the inheritance target does not
               match the interface member's own ID the member shows no description.
             tests:
@@ -248,7 +248,7 @@ sections:
           - id: ApiMarkDotNet-DotNetGenerator-BuildCrefLinkingIndicesAfterEmitterConstruction
             title: DotNetGenerator shall ensure every visible type and member in the parsed assembly is present in the model's cref link index before DotNetGenerator.Parse returns.
             justification: |
-              Full <see cref>/<seealso cref> cross-reference linking requires knowing,
+              Full `<see cref>`/`<seealso cref>` cross-reference linking requires knowing,
               for every member, the exact gradual-disclosure page path it will be
               written to (accounting for overload grouping, operator grouping, and
               case-collision grouping) and whether a type/member will be emitted at
@@ -365,7 +365,7 @@ sections:
             justification: |
               C# binds an override to the nearest base declaration, so an override of a member the
               immediate base only inherits (ToString in Derived when Base does not override it) and an
-              implementation of IComparer<string>.Compare are documented by that member; matching only
+              implementation of `IComparer<string>.Compare` are documented by that member; matching only
               the immediate base type, or comparing the open member's T with string, left their
               inheritdoc unresolved.
             tests:
@@ -377,8 +377,8 @@ sections:
           - id: ApiMarkDotNet-DotNetGenerator-ResolveInheritdocThroughInterfaceHierarchy
             title: DotNetGenerator shall resolve a bare inheritdoc on an implicit implementation of a method, property, or event to the member of any interface the implementing type inherits, directly or through other interfaces, comparing signatures with the type arguments substituted along the interface chain.
             justification: |
-              A member of IBase<T> implemented through IDerived<string> : IBase<string> is documented by
-              IBase<T>'s member. Searching only the interfaces listed on the implementing type relies on
+              A member of `IBase<T>` implemented through `IDerived<string>` : `IBase<string>` is documented by
+              `IBase<T>`'s member. Searching only the interfaces listed on the implementing type relies on
               the compiler flattening the interface hierarchy into its metadata, and composing the
               substitutions (IBase's T to IDerived's T to string) is what lets the signatures match.
             tests:

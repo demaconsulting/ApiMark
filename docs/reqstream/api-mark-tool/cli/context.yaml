@@ -229,13 +229,13 @@ sections:
                   - Context_Create_WithNoFormatOption_DefaultsToGradualDisclosure
                   - Context_Create_WithInvalidFormat_ThrowsArgumentException
               - id: ApiMarkTool-Cli-Context-ParseClangPath
-                title: Context shall parse the --clang-path <path> option and expose the value for use by the cpp subcommand.
+                title: Context shall parse the `--clang-path <path>` option and expose the value for use by the cpp subcommand.
                 justification: |
                   The cpp subcommand passes ClangPath to the CppGenerator to override the default
                   clang binary location discovered via PATH, xcrun (macOS), or vswhere (Windows).
                 tests: [Context_Create_WithClangPathOption_SetsClangPath]
               - id: ApiMarkTool-Cli-Context-ParseClangTimeoutMsOption
-                title: Context shall parse the --clang-timeout-ms <ms> option and expose the value for use by the cpp subcommand, rejecting values below 1000ms.
+                title: Context shall parse the `--clang-timeout-ms <ms>` option and expose the value for use by the cpp subcommand, rejecting values below 1000ms.
                 justification: |
                   The cpp subcommand passes ClangTimeoutMilliseconds to the CppGenerator to
                   override the default 120-second clang subprocess timeout, letting large C++
@@ -304,7 +304,7 @@ sections:
                   .NET projects pass one referenced assembly DLL path per --reference-paths
                   flag; the context must accumulate all supplied paths in order so
                   DotNetGenerator receives the complete ordered path list needed to resolve
-                  cross-assembly <inheritdoc/> targets.
+                  cross-assembly `<inheritdoc/>` targets.
                 tests:
                   - Context_Create_WithReferencePathsOption_SetsReferencePaths
                   - Context_Create_WithRepeatedReferencePathsFlags_AccumulatesAllPathsInOrder
@@ -327,12 +327,12 @@ sections:
                   - Context_Create_WithEnforceDocsSeverityOption_SetsEnforceDocsSeverity
                   - Context_Create_WithoutEnforceDocsSeverityOption_DefaultsToWarning
               - id: ApiMarkTool-Cli-Context-ExpandResponseFileArguments
-                title: Context shall expand any @<file> response-file tokens in the raw command-line arguments into their constituent arguments, one per non-blank line, before the rest of argument parsing runs.
+                title: Context shall expand any `@<file>` response-file tokens in the raw command-line arguments into their constituent arguments, one per non-blank line, before the rest of argument parsing runs.
                 justification: |
                   MSBuild-driven invocations can harvest a very large number of reference
                   assembly paths for ApiMarkReferencePaths, which risks exceeding operating-system
                   command-line length limits when forwarded as individual --reference-paths
-                  flags. Supporting an @<file> response-file convention lets ApiMarkTask pass a
+                  flags. Supporting an `@<file>` response-file convention lets ApiMarkTask pass a
                   single, short argument instead, while Context transparently expands it back
                   into the full logical argument list before parsing. A leading @@ escapes a
                   literal leading @ in an argument value (e.g. a library name), so a legitimate

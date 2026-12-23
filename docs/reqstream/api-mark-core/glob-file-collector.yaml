@@ -197,7 +197,7 @@ sections:
           - id: ApiMarkCore-GlobFileCollector-RejectInvalidPatterns
             title: GlobFileCollector shall throw ArgumentException naming a pattern that cannot be parsed, before any folder is searched.
             justification: |
-              A malformed pattern (for example ** inside a name or an unclosed [) would
+              A malformed pattern (for example `**` inside a name or an unclosed `[`) would
               otherwise silently select nothing; reporting it names the mistake so the
               user can correct it.
             children:

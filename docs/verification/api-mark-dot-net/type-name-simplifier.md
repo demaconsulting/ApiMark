@@ -124,7 +124,7 @@ the namespace prefix so generated signatures remain compact. This scenario is te
 strips no prefix and does not throw for a global type, a namespaced type, and a generic instance. This
 scenario is tested by `TypeNameSimplifier_Simplify_GlobalContextNamespace_DoesNotStripOrThrow`.
 
-**Nullable<T> consumes two flags**: Verifies that `Nullable<T>` renders `T?` while consuming the
+**`Nullable<T>` consumes two flags**: Verifies that `Nullable<T>` renders `T?` while consuming the
 flags for both the wrapper and its argument, as covered by the nullable value type and per-position
 scenarios above.
 

@@ -568,7 +568,7 @@ sections:
               - DotNetEmitter_BuildMemberSignature_RequiredMembers_RendersRequiredModifier
               - DotNetEmitter_BuildMethodSignature_SetsRequiredMembersConstructor_RendersAttribute
           - id: ApiMarkDotNet-DotNetEmitter-NameExplicitInterfaceMembers
-            title: DotNetEmitter shall name and declare an explicit interface implementation of any member kind as in C# source, with the interface in C# syntax before the member name (IGenericSource<int>.GetItem, IAdditionOperators<V, V, V>.operator checked +, implicit IConv<C>.operator C), without accessibility or inheritance modifiers, and shall document explicitly implemented interface operators as operators, while an explicit implementation of an ordinary interface method that is only named like an operator stays a method.
+            title: DotNetEmitter shall name and declare an explicit interface implementation of any member kind as in C# source, with the interface in C# syntax before the member name (`IGenericSource<int>.GetItem`, `IAdditionOperators<V, V, V>.operator checked +`, `implicit IConv<C>.operator C`), without accessibility or inheritance modifiers, and shall document explicitly implemented interface operators as operators, while an explicit implementation of an ordinary interface method that is only named like an operator stays a method.
             justification: |
               Metadata names explicit implementations with the interface's metadata name
               (System.Numerics.IAdditionOperators<...>.op_CheckedAddition) and marks them private;
@@ -673,7 +673,7 @@ sections:
             tests:
               - DotNetEmitterGradualDisclosure_Emit_SignatureAttributes_HiddenAttributesNotShown
           - id: ApiMarkDotNet-DotNetEmitter-WriteAttributesInCSharpSyntax
-            title: DotNetEmitter shall write each shown attribute in C# syntax - its short name without namespace or the Attribute suffix and with its generic arguments; positional, then named arguments as C# literals (escaped strings and chars, suffixed numbers, true/false, null, Type.Member enum values, Type.A | Type.B flag combinations, a cast for an enum value without a member, typeof(...) including open generic types, typed arrays, and boxed object arguments); and for a DllImport the library and only the settings that differ from the C# defaults.
+            title: DotNetEmitter shall write each shown attribute in C# syntax - its short name without namespace or the Attribute suffix and with its generic arguments; positional, then named arguments as C# literals (escaped strings and chars, suffixed numbers, true/false, null, Type.Member enum values, Type.A &#124; Type.B flag combinations, a cast for an enum value without a member, typeof(...) including open generic types, typed arrays, and boxed object arguments); and for a DllImport the library and only the settings that differ from the C# defaults.
             justification: |
               A reader recognizes source syntax at once and can copy it. DllImport is not stored as an
               attribute and must be rebuilt compactly.
@@ -707,9 +707,9 @@ sections:
               - DotNetEmitter_BuildMemberSignature_FunctionPointerMembers_RenderCSharp
               - DotNetEmitter_GetMemberDisplayName_FunctionPointerParameters_RenderCSharp
           - id: ApiMarkDotNet-DotNetEmitter-RenderInterfaceAndBaseTypeNullability
-            title: DotNetEmitter shall show the nullable annotations of the type arguments of a type's base class and implemented interfaces as declared (Base<string?> and IEquatable<Foo?>), in the type declaration, in each "Inherited from" heading (also for a base of a base, as the intermediate type declares it, and for a base interface), and in the name, heading, overview row, signature, and cref label of every explicit implementation of such an interface (IEquatable<Foo?>.Equals(Foo?)), and none in code compiled without nullable annotations.
+            title: DotNetEmitter shall show the nullable annotations of the type arguments of a type's base class and implemented interfaces as declared (`Base<string?>` and `IEquatable<Foo?>`), in the type declaration, in each "Inherited from" heading (also for a base of a base, as the intermediate type declares it, and for a base interface), and in the name, heading, overview row, signature, and cref label of every explicit implementation of such an interface (`IEquatable<Foo?>.Equals(Foo?)`), and none in code compiled without nullable annotations.
             justification: |
-              IEquatable<Foo?> and IEquatable<Foo> are different contracts for a nullable-aware caller.
+              `IEquatable<Foo?>` and `IEquatable<Foo>` are different contracts for a nullable-aware caller.
               The compiler keeps these annotations only on the type and on its interface implementation
               entries, not in an explicit member's name or member ID, so a name built from those alone
               silently drops them while the member's own parameters show theirs.
@@ -727,7 +727,7 @@ sections:
             justification: |
               An explicit implementation is private in metadata, but callers reach it through the
               interface, so it is part of the API exactly when that interface member is. Hiding all of
-              them below the All tier left out members such as IEnumerable<T>.GetEnumerator() that every
+              them below the All tier left out members such as `IEnumerable<T>.GetEnumerator()` that every
               caller uses, while showing them for internal or non-public interface members would expose
               implementation detail. An interface of an assembly that is not supplied can normally only
               be implemented when it is public.
@@ -751,7 +751,7 @@ sections:
               The compiler turns every extension member into a body-less member of a hidden grouping
               type plus a static implementation method on the static class, which carries no
               documentation of its own. Readers must see the members as they declared them, once, with
-              their documentation, and never the compiler's names (get_Count, op_Addition, <G>$...).
+              their documentation, and never the compiler's names (get_Count, op_Addition, `<G>$...`).
               Classic this-parameter extension methods are not affected.
             tests:
               - DotNetExtensionBlocks_GetBlocks_StaticClassWithBlocks_ReturnsOneBlockPerMarker
@@ -770,7 +770,7 @@ sections:
               - DotNetEmitter_IsCompilerGenerated_GroupingAndMarkerTypes_True
               - DotNetEmitter_ClassicExtensionMethod_NamesAndSignatureUnchanged
           - id: ApiMarkDotNet-DotNetEmitter-RenderExtensionMemberSignatures
-            title: DotNetEmitter shall write the signature of an extension member inside the declaration of its extension block, as declared in C# (extension<T>(List<T> list) with its where clause, then the member), with the block's own type-parameter names and constraints and the receiver's ref kind, nullable annotations, and name.
+            title: DotNetEmitter shall write the signature of an extension member inside the declaration of its extension block, as declared in C# (`extension<T>(List<T> list)` with its where clause, then the member), with the block's own type-parameter names and constraints and the receiver's ref kind, nullable annotations, and name.
             justification: |
               An extension member is only meaningful with its receiver, and two blocks of one static
               class may name their type parameters differently while the compiler stores one shared,
@@ -783,7 +783,7 @@ sections:
               - DotNetEmitter_BuildMemberSignature_RefAndNullableReceivers_KeepKeywordAndAnnotation
               - DotNetEmitter_HidesBaseMember_GroupingTypeMemberNamedLikeObjectMember_ReturnsFalse
           - id: ApiMarkDotNet-DotNetEmitter-NameExtensionMembersByReceiver
-            title: DotNetEmitter shall name an extension member with its receiver in headings, cref labels, and coverage reports (extension(ExtensionReceiver).Doubled, extension<T>(IEnumerable<T>).Project<TResult>(Func<T, TResult>)), and shall list it in overview rows without the receiver and marked static when it is a static member other than an operator.
+            title: DotNetEmitter shall name an extension member with its receiver in headings, cref labels, and coverage reports (extension(ExtensionReceiver).Doubled, `extension<T>(IEnumerable<T>).Project<TResult>(Func<T, TResult>)`), and shall list it in overview rows without the receiver and marked static when it is a static member other than an operator.
             justification: |
               Several blocks of one static class can declare members with the same name for different
               receivers; the receiver tells them apart, as the compiler's own messages do. In a block's

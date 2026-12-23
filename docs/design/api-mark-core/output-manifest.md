@@ -104,7 +104,7 @@ A user's file with a similar name or another case is not a page list, and a name
 never one. Used by `Validation` to leave every list out of its file comparison; the pack exclusion of the
 MSBuild package uses the same grammar.
 
-**OutputManifest.FindPeerSharingFolder(Scope workingDirectory, string outputDirectory, IReadOnlyCollection<string>
+**OutputManifest.FindPeerSharingFolder(Scope workingDirectory, string outputDirectory, `IReadOnlyCollection<string>`
 peerDirectories)**: returns the first peer folder, as given, that is the same folder as `outputDirectory`, or `null`.
 Two outputs that use the same page list in one physical folder would each delete the other's pages, and the MSBuild task
 cannot see through links on every host, so it passes each run the folders of the other outputs with the same list
@@ -119,12 +119,12 @@ created is compared where it will be; a trailing separator is removed. The real 
 conflict that would hide the tool's own error for that path. Reads the file system, writes nothing; stateless and
 thread-safe. Throws `ArgumentNullException` for a null argument; the scope is not disposed here.
 
-**OutputManifest.Update(string outputDirectory, IReadOnlyCollection<string> writtenFiles, bool
+**OutputManifest.Update(string outputDirectory, `IReadOnlyCollection<string>` writtenFiles, bool
 removeStale, IContext context)**: the same as the overload below with no key (the plain list). It is kept
 for callers that use one output per folder.
 
-**OutputManifest.Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles,
-bool removeStale, IContext context, Func<string, PathState, PathState> probeFilter, Action<string>?
+**OutputManifest.Update(string outputDirectory, string? key, `IReadOnlyCollection<string>` writtenFiles,
+bool removeStale, IContext context, `Func<string, PathState, PathState>` probeFilter, `Action<string>?`
 whileChecking = null)** (internal): the body
 of the public overload below, which calls it with the identity filter and no hook. `probeFilter` (not null) receives
 the full path as the user sees it (the output folder as given, resolved, joined with the entry) and the
@@ -152,7 +152,7 @@ the refusal (`PathDecision.LinkPath`, in the caller's text; the path itself for 
 existence check of a run then decides what `Inaccessible` means, always in the safe direction: it counts as
 present, so nothing is deleted through it, no stale page is forgotten, and an own list is never replaced.
 
-**OutputManifest.Update(string outputDirectory, string? key, IReadOnlyCollection<string> writtenFiles,
+**OutputManifest.Update(string outputDirectory, string? key, `IReadOnlyCollection<string>` writtenFiles,
 bool removeStale, IContext context)**: records the pages of a run in this output's page list and deletes
 this output's stale pages.
 
