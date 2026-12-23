@@ -1276,10 +1276,14 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   as if it were not printed; parsing continues.
 - A node property that clang prints as a string or a boolean but that has another JSON
   type — a `kind`, `name`, `storageClass`, or `type.qualType` that is not a string, a
-  `type` that is not an object, or a boolean flag such as `isImplicit` that is not a
-  boolean — is ignored by the shared JSON helpers (`GetStringProperty`, `GetKind`,
-  `GetName`, `GetStorageClass`, `GetQualType`, `GetBoolProperty`), as if it were not
-  printed, and so is any property of a node that is not an object; parsing continues.
+  `type` that is not an object, or a boolean flag that is not a boolean — is ignored by
+  the shared JSON helpers (`GetStringProperty`, `GetKind`, `GetName`, `GetStorageClass`,
+  `GetQualType`, `GetBoolProperty`), as if it were not printed, and so is any property of
+  a node that is not an object; parsing continues. Every boolean flag the walk reads
+  (such as `isImplicit`, `isDeprecated`, `completeDefinition`, `variadic`, and
+  `explicitlyDeleted`) goes through `GetBoolProperty`, so a flag that is not a boolean is
+  read as not set. Other string properties read outside these helpers (such as `tagUsed`
+  or `access`) are not covered; see the open item below.
 - A tree of a shape clang does not print is skipped where it holds no declaration the
   walk can read: a root that is not an object, an `inner` of the root, a namespace, or a
   class that is not an array, and an element of an `inner` array that is not an object

@@ -297,6 +297,16 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   tree shape above had skipped such an `inner` in the walk but not here. Found by review of the findings above. Fixed:
   such an `inner` holds no doc comment. A named unit test of `ClangAstParser` covers it. Repro:
   `clang-ast/regression-namespace-inner-of-unexpected-type.seed` (213 bytes).
+- ApiMark `ClangAstParser`: 14 reads of a boolean flag (`isImplicit`, `isDeprecated`, `completeDefinition`, `variadic`,
+  and `explicitlyDeleted` of classes, nested records, class templates, enums, member functions, and free functions),
+  and the read of a member function's `storageClass`, were inline copies of the shared helpers that did not check the
+  JSON type, so a flag that was not a boolean (such as a method `"isImplicit":"yes"` or a function `"variadic":1`) still
+  made the walk throw `InvalidOperationException` after the helper fix above. Found by review of the findings above.
+  Fixed: every boolean flag is read through `GetBoolProperty`, and the storage class through `GetStorageClass`, so such
+  a value is read as not set. A named unit test of `ClangAstParser` covers it. Repro:
+  `clang-ast/regression-method-flag-of-unexpected-type.seed`, `regression-function-flag-of-unexpected-type.seed`,
+  `regression-template-record-flag-of-unexpected-type.seed`, and `regression-nested-record-flag-of-unexpected-type.seed`
+  (235 to 438 bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).

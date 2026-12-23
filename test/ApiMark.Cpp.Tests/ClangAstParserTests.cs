@@ -7710,6 +7710,100 @@ public partial class ClangAstParserTests
         Assert.Equal("Widget", Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes)).Name);
     }
 
+    /// <summary>The head of an owned struct <c>Widget</c> for the flag tests; <c>FILE</c> stands for the header.</summary>
+    private const string FlagWidgetHead =
+        "{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":7,\"file\":FILE,\"line\":1,\"col\":8,\"tokLen\":6}," +
+        "\"name\":\"Widget\",\"tagUsed\":\"struct\",\"completeDefinition\":true";
+
+    /// <summary>The head of a member function <c>run</c> of <c>Widget</c> for the flag tests.</summary>
+    private const string FlagMethodHead =
+        "{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"loc\":{\"offset\":24,\"line\":2,\"col\":10,\"tokLen\":3}," +
+        "\"name\":\"run\",\"type\":{\"qualType\":\"void (int, ...)\"}";
+
+    /// <summary>The head of an owned free function <c>run</c> for the flag tests; <c>FILE</c> stands for the header.</summary>
+    private const string FlagFunctionHead =
+        "{\"id\":\"0x10\",\"kind\":\"FunctionDecl\",\"loc\":{\"offset\":5,\"file\":FILE,\"line\":1,\"col\":6,\"tokLen\":3}," +
+        "\"name\":\"run\",\"type\":{\"qualType\":\"void (int, ...)\"}";
+
+    /// <summary>A class template <c>Box</c> whose record has the complete-definition flag that follows it.</summary>
+    private const string FlagTemplateHead =
+        "{\"id\":\"0x12\",\"kind\":\"ClassTemplateDecl\",\"loc\":{\"offset\":29,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"inner\":[{\"id\":\"0x13\",\"kind\":\"TemplateTypeParmDecl\",\"name\":\"T\",\"tagUsed\":\"typename\",\"depth\":0,\"index\":0}," +
+        "{\"id\":\"0x14\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":29,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":";
+
+    /// <summary>
+    ///     Validates that a boolean flag of a declaration that is not a boolean, which clang never prints, is read as
+    ///     not set, as if it were not printed, instead of failing the conversion: the <c>isImplicit</c>,
+    ///     <c>isDeprecated</c>, <c>variadic</c>, and <c>explicitlyDeleted</c> flags of a member function and a free
+    ///     function, the <c>isImplicit</c> and <c>isDeprecated</c> flags of a class and an enum, and the
+    ///     <c>completeDefinition</c> flag of the record of a class template, of a nested record, and of the record of a
+    ///     nested class template; and a member function's <c>storageClass</c> that is not a string. The declaration
+    ///     named by <paramref name="expected"/> is converted, and so is the struct <c>Tail</c> after it.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by review of the <c>clang-ast</c> fuzz findings
+    ///     (<c>fuzz/corpus/clang-ast/regression-*-flag-of-unexpected-type.seed</c>): these flags were read inline with
+    ///     <see cref="JsonElement.GetBoolean"/>, and the storage class with <see cref="JsonElement.GetString"/>, which
+    ///     throw <see cref="InvalidOperationException"/> for a value of another type, instead of through the
+    ///     type-checked shared helpers.
+    /// </remarks>
+    /// <param name="declaration">The JSON text of the owned declaration; <c>FILE</c> stands for the header.</param>
+    /// <param name="expected">
+    ///     The name of the declaration expected in the result: a class, an enum, a free function, or a
+    ///     <c>Class::member</c>.
+    /// </param>
+    [Theory]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"isImplicit\":\"yes\"}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"isDeprecated\":1}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"variadic\":1}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"explicitlyDeleted\":\"yes\"}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagMethodHead + ",\"storageClass\":5}]}", "Widget::run")]
+    [InlineData(FlagWidgetHead + ",\"isImplicit\":\"yes\"}", "Widget")]
+    [InlineData(FlagWidgetHead + ",\"isDeprecated\":1}", "Widget")]
+    [InlineData(
+        FlagWidgetHead + ",\"inner\":[{\"id\":\"0x11\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":28,\"line\":2,\"col\":12,\"tokLen\":5}," +
+        "\"name\":\"Inner\",\"tagUsed\":\"struct\",\"completeDefinition\":\"true\"}]}",
+        "Widget")]
+    [InlineData(FlagWidgetHead + ",\"inner\":[" + FlagTemplateHead + "1}]}]}", "Widget")]
+    [InlineData(
+        "{\"id\":\"0x10\",\"kind\":\"ClassTemplateDecl\",\"loc\":{\"offset\":29,\"file\":FILE,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"inner\":[{\"id\":\"0x13\",\"kind\":\"TemplateTypeParmDecl\",\"name\":\"T\",\"tagUsed\":\"typename\",\"depth\":0,\"index\":0}," +
+        "{\"id\":\"0x14\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":29,\"line\":1,\"col\":30,\"tokLen\":3},\"name\":\"Box\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":1}]}",
+        "Tail")]
+    [InlineData(FlagFunctionHead + ",\"isImplicit\":\"yes\"}", "run")]
+    [InlineData(FlagFunctionHead + ",\"isDeprecated\":1}", "run")]
+    [InlineData(FlagFunctionHead + ",\"variadic\":1}", "run")]
+    [InlineData(FlagFunctionHead + ",\"explicitlyDeleted\":\"yes\"}", "run")]
+    [InlineData(
+        "{\"id\":\"0x10\",\"kind\":\"EnumDecl\",\"loc\":{\"offset\":5,\"file\":FILE,\"line\":1,\"col\":6,\"tokLen\":5}," +
+        "\"name\":\"Color\",\"isDeprecated\":\"yes\"}",
+        "Color")]
+    public void ClangAstParser_WalkTranslationUnit_BooleanFlagsOfUnexpectedType_AreIgnored(string declaration, string expected)
+    {
+        // Arrange: the owned declaration with the unexpected value, then an owned struct
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkFlagTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            declaration.Replace("FILE", JsonSerializer.Serialize(header), StringComparison.Ordinal) +
+            ",{\"id\":\"0x90\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":90,\"line\":9,\"col\":8,\"tokLen\":4},\"name\":\"Tail\"," +
+            "\"tagUsed\":\"struct\",\"completeDefinition\":true}]}";
+        var options = new CppGeneratorOptions { LibraryName = "FlagType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the declaration and the struct after it are converted
+        var names = result.Namespaces.SelectMany(ns =>
+                ns.Classes.SelectMany(cls => cls.Members.Select(member => $"{cls.Name}::{member.Name}").Prepend(cls.Name))
+                    .Concat(ns.FreeFunctions.Select(function => function.Name))
+                    .Concat(ns.Enums.Select(cppEnum => cppEnum.Name)))
+            .ToList();
+        Assert.Contains(expected, names);
+        Assert.Contains("Tail", names);
+    }
+
     /// <summary>
     ///     Validates that a class template specialization whose name offset is past the end of the header bytes is
     ///     converted as for a header that cannot be read, instead of failing: the name is not known to be qualified, so

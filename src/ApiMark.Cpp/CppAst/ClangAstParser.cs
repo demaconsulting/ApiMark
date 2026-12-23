@@ -2224,7 +2224,7 @@ internal sealed partial class ClangAstParser
             var kind = GetKind(child);
 
             if (!parsedDefinition && kind == CxxRecordDeclKind &&
-                     child.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
+                     GetBoolProperty(child, CompleteDefinitionProperty))
             {
                 // Process only the primary template definition; skip partial specializations
                 if (BuildClass(child, nsQualName, templateParams) is { } cls)
@@ -3166,7 +3166,7 @@ internal sealed partial class ClangAstParser
         }
 
         // Skip compiler-synthesized records (anonymous structs, etc.) and framework helpers
-        if ((node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean()) || IsMacroFrameworkHelper())
+        if (GetBoolProperty(node, IsImplicitProperty) || IsMacroFrameworkHelper())
         {
             return null;
         }
@@ -3188,7 +3188,7 @@ internal sealed partial class ClangAstParser
         var baseTypes = new List<CppBaseType>();
 
         // Deprecated if isDeprecated flag is set; DeprecatedAttr in inner also triggers
-        var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
+        var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
 
         var location = GetCurrentSourceLocation();
 
@@ -3587,7 +3587,7 @@ internal sealed partial class ClangAstParser
         // Recursively collect public nested classes with complete definitions;
         // implicit and forward declarations are excluded by BuildClass itself
         if (currentAccess == CppAccessibility.Public &&
-            child.TryGetProperty(CompleteDefinitionProperty, out var ncd) && ncd.GetBoolean())
+            GetBoolProperty(child, CompleteDefinitionProperty))
         {
             var nestedCls = BuildClass(child, $"{nsQualName}::{name}", null);
             if (nestedCls != null)
@@ -4381,8 +4381,7 @@ internal sealed partial class ClangAstParser
             UpdateCurrentFile(tmplChild);
             var tmplKind = GetKind(tmplChild);
             if (!tmplParsed && tmplKind == CxxRecordDeclKind &&
-                     tmplChild.TryGetProperty(CompleteDefinitionProperty, out var tcd) &&
-                     tcd.GetBoolean())
+                     GetBoolProperty(tmplChild, CompleteDefinitionProperty))
             {
                 // Process only the primary template definition; skip specializations
                 var nestedCls = BuildClass(tmplChild, $"{nsQualName}::{name}", tmplParams);
@@ -4511,7 +4510,7 @@ internal sealed partial class ClangAstParser
         }
 
         // Skip compiler-synthesized functions and framework helpers a macro declares
-        if ((node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean()) || IsMacroFrameworkHelper())
+        if (GetBoolProperty(node, IsImplicitProperty) || IsMacroFrameworkHelper())
         {
             return;
         }
@@ -4524,12 +4523,12 @@ internal sealed partial class ClangAstParser
 
         var functionType = SplitFunctionType(ReadType(node));
 
-        var isVariadic = node.TryGetProperty("variadic", out var v) && v.GetBoolean();
-        var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
+        var isVariadic = GetBoolProperty(node, "variadic");
+        var isDeleted = GetBoolProperty(node, "explicitlyDeleted");
         var location = GetCurrentSourceLocation();
         var body = new FunctionBodyState
         {
-            IsDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean(),
+            IsDeprecated = GetBoolProperty(node, IsDeprecatedProperty),
         };
 
         if (node.TryGetProperty(InnerProperty, out var inner))
@@ -4717,7 +4716,7 @@ internal sealed partial class ClangAstParser
             return null;
         }
 
-        var isDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean();
+        var isDeprecated = GetBoolProperty(node, IsDeprecatedProperty);
         var location = GetCurrentSourceLocation();
         var values = new List<CppEnumValue>();
         CppDocComment? doc = null;
@@ -5737,7 +5736,7 @@ internal sealed partial class ClangAstParser
         }
 
         // Compiler-synthesized copy/move constructors and assignment operators are not documented
-        if (node.TryGetProperty(IsImplicitProperty, out var impl) && impl.GetBoolean())
+        if (GetBoolProperty(node, IsImplicitProperty))
         {
             return null;
         }
@@ -5775,17 +5774,17 @@ internal sealed partial class ClangAstParser
         var explicitSpecifier = isConstructor || isConversion ? ReadExplicitSpecifier(node) : string.Empty;
 
         // "virtual" is true only where the keyword is written; "pure" marks "= 0"
-        var isStatic = node.TryGetProperty("storageClass", out var sc) && sc.GetString() == "static";
+        var isStatic = GetStorageClass(node) == "static";
         var isVirtual = GetBoolProperty(node, "virtual");
         var isPure = GetBoolProperty(node, "pure");
-        var isVariadic = node.TryGetProperty("variadic", out var varNode) && varNode.GetBoolean();
-        var isDeleted = node.TryGetProperty("explicitlyDeleted", out var del) && del.GetBoolean();
+        var isVariadic = GetBoolProperty(node, "variadic");
+        var isDeleted = GetBoolProperty(node, "explicitlyDeleted");
 
         // Source location: where the member is written, or where the macro producing it is used
         var location = GetCurrentSourceLocation();
         var body = new FunctionBodyState
         {
-            IsDeprecated = node.TryGetProperty(IsDeprecatedProperty, out var dep) && dep.GetBoolean(),
+            IsDeprecated = GetBoolProperty(node, IsDeprecatedProperty),
         };
 
         if (node.TryGetProperty(InnerProperty, out var inner))

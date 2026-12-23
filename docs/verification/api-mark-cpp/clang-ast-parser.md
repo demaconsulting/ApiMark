@@ -1215,6 +1215,16 @@ declaration instead of failing, and that the struct after it is still converted.
 review of the `clang-ast` fuzz findings, whose input is kept as a seed of the fuzz corpus. Tested by
 `ClangAstParser_WalkTranslationUnit_NamespaceInnerOfUnexpectedType_IsSkipped`.
 
+**Boolean flags of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang, that
+a flag that is not a boolean is read as not set instead of failing the conversion: an `isImplicit`, `isDeprecated`,
+`variadic`, or `explicitlyDeleted` that is a string or a number on a member function and on a free function (each still
+converted), an `isImplicit` or `isDeprecated` on a struct and an `isDeprecated` on an enum (each still converted), and a
+`completeDefinition` that is a string or a number on a nested record, on the record of a nested class template, and on
+the record of a class template; and that a member function whose `storageClass` is a number is converted. The struct
+after each declaration is converted too. A regression test for a defect found by review of the `clang-ast` fuzz
+findings, whose inputs are kept as seeds of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_BooleanFlagsOfUnexpectedType_AreIgnored`.
+
 **Specialization name offset past the end of the header**: Verifies, on synthetic clang output converted without
 running clang with the 15-byte header `struct Box {};` in memory, that an explicit specialization whose name offset is
 100, 16, 15, or 7 is converted instead of failing (an offset past the end is treated like a header that cannot be read).
