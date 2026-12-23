@@ -9817,7 +9817,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The kind string, or an empty string.</returns>
     private static string GetKind(JsonElement node)
     {
-        return node.TryGetProperty("kind", out var k) ? k.GetString() ?? string.Empty : string.Empty;
+        return GetStringProperty(node, "kind") ?? string.Empty;
     }
 
     /// <summary>
@@ -9828,8 +9828,28 @@ internal sealed partial class ClangAstParser
     /// <returns>The name string, or <see langword="null"/>.</returns>
     private static string? GetName(JsonElement node)
     {
-        return node.TryGetProperty("name", out var n) ? n.GetString() : null;
+        return GetStringProperty(node, "name");
     }
+
+    /// <summary>
+    ///     Returns a string property of a JSON AST node: the single type-checked read behind <see cref="GetKind"/>,
+    ///     <see cref="GetName"/>, <see cref="GetStorageClass"/>, and <see cref="GetQualType"/>.
+    /// </summary>
+    /// <remarks>
+    ///     clang prints these properties as strings, but the shape of its output changes between versions, so a node
+    ///     that is not an object, or a value that is not a string, is treated as if the property were not printed
+    ///     instead of failing the walk. A string that cannot be decoded (an escaped lone surrogate) still throws the
+    ///     <see cref="InvalidOperationException"/> of System.Text.Json, as documented by <see cref="Parse"/>.
+    /// </remarks>
+    /// <param name="node">The JSON element to inspect.</param>
+    /// <param name="propertyName">The property name to read.</param>
+    /// <returns>The string value, or <see langword="null"/> when the node or the value has another JSON type or the property is absent.</returns>
+    private static string? GetStringProperty(JsonElement node, string propertyName) =>
+        node.ValueKind == JsonValueKind.Object &&
+        node.TryGetProperty(propertyName, out var value) &&
+        value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>
     ///     Returns the name of a declaration to document, or <see langword="null"/> when it has no
@@ -9875,9 +9895,10 @@ internal sealed partial class ClangAstParser
     /// <returns>The qualified type string without calling conventions, or an empty string.</returns>
     private static string GetQualType(JsonElement node)
     {
-        return node.TryGetProperty("type", out var t) &&
-               t.TryGetProperty(QualTypeProperty, out var qt)
-            ? RemoveSourceLocations(RemoveCallingConventions(qt.GetString() ?? string.Empty))
+        return node.ValueKind == JsonValueKind.Object &&
+               node.TryGetProperty("type", out var t) &&
+               GetStringProperty(t, QualTypeProperty) is { } qualType
+            ? RemoveSourceLocations(RemoveCallingConventions(qualType))
             : string.Empty;
     }
 
@@ -10125,10 +10146,15 @@ internal sealed partial class ClangAstParser
     /// </summary>
     /// <param name="node">The JSON element to inspect.</param>
     /// <param name="propertyName">The property name to read.</param>
-    /// <returns><see langword="true"/> when the property exists and is true; otherwise <see langword="false"/>.</returns>
+    /// <returns>
+    ///     <see langword="true"/> when the property exists and is true; otherwise <see langword="false"/>, also when the
+    ///     node is not an object or the value is not a boolean (a JSON type clang does not print for it).
+    /// </returns>
     private static bool GetBoolProperty(JsonElement node, string propertyName)
     {
-        return node.TryGetProperty(propertyName, out var value) && value.GetBoolean();
+        return node.ValueKind == JsonValueKind.Object &&
+               node.TryGetProperty(propertyName, out var value) &&
+               value.ValueKind == JsonValueKind.True;
     }
 
     /// <summary>Returns the <c>storageClass</c> string from a JSON AST node, or <see langword="null"/> when absent.</summary>
@@ -10136,7 +10162,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The storage class, or <see langword="null"/>.</returns>
     private static string? GetStorageClass(JsonElement node)
     {
-        return node.TryGetProperty("storageClass", out var sc) ? sc.GetString() : null;
+        return GetStringProperty(node, "storageClass");
     }
 
     // =========================================================================

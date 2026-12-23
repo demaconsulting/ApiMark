@@ -264,6 +264,12 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   endpoint gives no position, so the text falls back to what the JSON holds, and a `file` that is not a string is
   ignored. A named unit test of `ClangAstParser` covers it. Repro:
   `clang-ast/regression-endpoint-offset-of-unexpected-type.seed` (476 bytes).
+- ApiMark `ClangAstParser`: a node whose `kind` was not a string (an array or a number), and in the same way a `name`,
+  `storageClass`, or `type.qualType` that is not a string, a `type` that is not an object, or a boolean flag that is not
+  a boolean, made the shared JSON helpers of the walk throw `InvalidOperationException`. Found by a 4-minute survey run
+  of `clang-ast` (libFuzzer `-fork=2 -ignore_crashes=1`, 57 crash inputs, all of this class or the next one). Fixed:
+  such a value is ignored, as if it were not printed. A named unit test of `ClangAstParser` covers it. Repro:
+  `clang-ast/regression-kind-of-unexpected-type.seed` (100 bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).

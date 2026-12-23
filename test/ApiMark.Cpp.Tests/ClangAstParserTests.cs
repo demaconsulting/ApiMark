@@ -7585,6 +7585,48 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a node property that clang prints as a string or a boolean, but that has another JSON type,
+    ///     is ignored, as if it were not printed: a <c>kind</c>, <c>name</c>, <c>storageClass</c>, or
+    ///     <c>type.qualType</c> that is not a string, a <c>type</c> that is not an object, and an <c>isImplicit</c>
+    ///     that is not a boolean, on a member of an owned class. The conversion succeeds and the class keeps its
+    ///     ordinary field.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-kind-of-unexpected-type.seed</c>): the shared JSON helpers read these
+    ///     values with <see cref="JsonElement.GetString"/> and <see cref="JsonElement.GetBoolean"/>, which throw
+    ///     <see cref="InvalidOperationException"/> for a value of another type.
+    /// </remarks>
+    /// <param name="member">The JSON text of the member with the unexpected value.</param>
+    [Theory]
+    [InlineData("{\"id\":\"0x12\",\"kind\":[\"FieldDecl\"],\"name\":\"odd\"}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":7,\"name\":\"odd\"}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":5,\"type\":{\"qualType\":\"int\"}}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":\"odd\",\"type\":{\"qualType\":5}}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":\"odd\",\"type\":\"int\"}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"VarDecl\",\"name\":\"odd\",\"storageClass\":1,\"type\":{\"qualType\":\"int\"}}")]
+    [InlineData("{\"id\":\"0x12\",\"kind\":\"FieldDecl\",\"name\":\"odd\",\"isImplicit\":\"yes\",\"type\":{\"qualType\":\"int\"}}")]
+    public void ClangAstParser_WalkTranslationUnit_NodePropertiesOfUnexpectedType_AreIgnored(string member)
+    {
+        // Arrange: an owned struct with an ordinary field and a member with the unexpected value
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkPropertyTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":7,\"file\":{JsonSerializer.Serialize(header)},\"line\":1,\"col\":8,\"tokLen\":6}}," +
+            "\"name\":\"Widget\",\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[" +
+            "{\"id\":\"0x11\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":20,\"line\":2,\"col\":9,\"tokLen\":5},\"name\":\"value\",\"type\":{\"qualType\":\"int\"}}," +
+            member + "]}]}";
+        var options = new CppGeneratorOptions { LibraryName = "PropertyType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the struct is converted with its ordinary field
+        var widget = Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes));
+        Assert.Contains(widget.Fields, field => field.Name == "value");
+    }
+
+    /// <summary>
     ///     Validates that a member of a class template whose location <c>offset</c> is not a number, which clang
     ///     never prints, is ignored when the members of the template definition are matched with the members of its
     ///     instantiations: the conversion succeeds and the class whose using-declaration started the match is

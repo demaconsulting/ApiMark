@@ -1193,6 +1193,13 @@ sliced from the header (`1 + 2`). A regression test for a defect found by the fi
 input is kept as a seed of the fuzz corpus. Tested by
 `ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored`.
 
+**Node properties of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang,
+that a member of an owned struct whose `kind` is an array or a number, whose `name`, `storageClass`, or `type.qualType`
+is a number, whose `type` is a string, or whose `isImplicit` is a string is ignored as if the value were not printed,
+and that the struct is still returned with its ordinary field. A regression test for a defect found by the first
+`clang-ast` fuzz campaign, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_NodePropertiesOfUnexpectedType_AreIgnored`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.

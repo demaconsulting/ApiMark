@@ -1273,6 +1273,12 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   or an `offset` or `tokLen` that is not a number that fits an `int` — gives no position,
   so the text falls back to what the JSON holds; a `file` that is not a string is ignored,
   as if it were not printed; parsing continues.
+- A node property that clang prints as a string or a boolean but that has another JSON
+  type — a `kind`, `name`, `storageClass`, or `type.qualType` that is not a string, a
+  `type` that is not an object, or a boolean flag such as `isImplicit` that is not a
+  boolean — is ignored by the shared JSON helpers (`GetStringProperty`, `GetKind`,
+  `GetName`, `GetStorageClass`, `GetQualType`, `GetBoolProperty`), as if it were not
+  printed, and so is any property of a node that is not an object; parsing continues.
 
 ### External Interfaces
 
