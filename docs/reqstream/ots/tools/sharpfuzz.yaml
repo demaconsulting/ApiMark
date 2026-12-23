@@ -15,11 +15,11 @@ sections:
             justification: |
               Coverage-guided fuzzing finds the inputs that crash, hang, or exhaust a parser only when the fuzzer
               can see which branches an input reaches. The SharpFuzz command line tool rewrites the ApiMark
-              assemblies (and the FileScope assembly they use) to report that coverage, and the SharpFuzz library
-              connects a fuzz target to the fuzzing driver. The tool has no self-validation and runs only in the
-              scheduled fuzz campaign, so the evidence that the build records is that every fuzz target, the code
-              that SharpFuzz instruments, runs over its committed corpus without a defect, that its oracle reports
-              a result that breaks the contract of the code under test, and that no target is left without a
+              assemblies (and the FileScope and ANTLR runtime assemblies they use) to report that coverage, and the
+              SharpFuzz library connects a fuzz target to the fuzzing driver. The tool has no self-validation and runs
+              only in the scheduled fuzz campaign, so the evidence that the build records is that every fuzz target,
+              the code that SharpFuzz instruments, runs over its committed corpus without a defect, that its oracle
+              reports a result that breaks the contract of the code under test, and that no target is left without a
               corpus.
             tags: [ots]
             # Test IDs below are ApiMark's own tests (test/ApiMark.Fuzz.Tests), which compile the fuzz targets into
@@ -56,3 +56,24 @@ sections:
               - ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept
               - ClangJsonTarget_CheckPruned_TrailingPropertyMovedOrAdded_ThrowsFuzzCrashException
               - ClangJsonTarget_TryReadFirstValue_TrailingContentAndInvalidJson_ReadsFirstValueOnly
+              - VhdlTarget_Run_FixtureEntity_ReturnsNormally
+              - VhdlTarget_Run_SyntaxError_ReturnsNormally
+              - VhdlTarget_Run_ParenthesesDeeperThanLimit_ReturnsNormally
+              - VhdlTarget_Run_PackagesNestedBeyondParserLimit_ReturnsNormally
+              - VhdlTarget_Run_InvalidUtf8_ReturnsNormally
+              - VhdlTarget_IsDocumentedFailure_ParserSyntaxError_IsAccepted
+              - VhdlTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect
+              - VhdlTarget_CheckModel_NameNotInSource_ThrowsFuzzCrashException
+              - VhdlTarget_CheckModel_OtherFilePath_ThrowsFuzzCrashException
+              - ClangAstTarget_Split_InputWithoutSeparator_HasNoHeaderSource
+              - ClangAstTarget_Split_SeveralSeparators_SplitsAtFirstNul
+              - ClangAstTarget_Run_InvalidJson_ReturnsNormally
+              - ClangAstTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally
+              - ClangAstTarget_Run_StringWithLoneSurrogateReadByWalk_ReturnsNormally
+              - ClangAstTarget_Run_OffsetsPastEndOfHeader_ReturnsNormally
+              - ClangAstTarget_Parse_HeaderFromInput_RecoversDefaultArgumentAsWritten
+              - ClangAstTarget_IsDocumentedFailure_WrappedJsonExceptionOnInvalidInput_IsAccepted
+              - ClangAstTarget_IsDocumentedFailure_WrappedJsonExceptionOnValidInput_IsDefect
+              - ClangAstTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect
+              - ClangAstTarget_CheckResult_RealParseOutput_DoesNotThrow
+              - ClangAstTarget_CheckResult_DeclarationOfOtherFile_ThrowsFuzzCrashException

@@ -7,8 +7,9 @@ the normal build does run is the replay of every committed seed (`test/ApiMark.F
 
 ## Approach
 
-ApiMark reads input that it does not control: the JSON AST that clang prints for the headers of a user. A *target* is
-one real code path of ApiMark driven by one input:
+ApiMark reads input that it does not control: the JSON AST that clang prints for the headers of a user, the header text
+that it slices at the offsets in that JSON, and the VHDL source that a user writes. A *target* is one real code path of
+ApiMark driven by one input:
 
 - A target returns normally when the input was handled, including when ApiMark rejected it with an exception that the
   code path documents for such input.
@@ -24,7 +25,8 @@ one real code path of ApiMark driven by one input:
   block it. The first hang ends the replay; replay a hanging input alone, in its own process, or use libFuzzer's
   `-timeout` for full isolation.
 
-**SharpFuzz** instruments the assemblies under test (ApiMark.Core, ApiMark.Cpp, and FileScope), so that **libFuzzer**
+**SharpFuzz** instruments the assemblies under test (ApiMark.Core, ApiMark.Cpp, ApiMark.Vhdl, FileScope, and the ANTLR
+runtime that runs the generated VHDL lexer and parser), so that **libFuzzer**
 (`libfuzzer-dotnet`) can mutate inputs toward new branches. The assembly that holds the loop (`ApiMark.Fuzz`) must
 never be instrumented: that crashes the process at start-up. The target code is therefore in the harness and the code
 under test is in the instrumented libraries.
@@ -35,6 +37,33 @@ run must unset it too.
 
 ## Targets
 
+- `clang-ast`: `ClangAstParser.ParseAstForTests`, which converts clang's JSON AST output into the C++ model as
+  `ClangAstParser.Parse` does once clang has run (it shares the read and the walk), but runs no clang and reads no
+  header file. The layout is the one of `clang-json`; the bytes of the selected header come from the input.
+  - Input format: the JSON, then optionally one NUL byte (`0x00`) and the bytes of the selected header
+    `/apimark-fuzz/include/api.h`. JSON text cannot hold a raw NUL, so the first NUL always ends the JSON part; every
+    byte after it, later NULs included, is the header, and nothing is ignored. Without a NUL the header has no source,
+    as for a header that cannot be read. The JSON part is decoded as UTF-8; the header bytes are passed as they are,
+    because they are sliced at byte offsets and may be invalid UTF-8.
+  - Handled by design: an `InvalidOperationException` of exactly that type that wraps the `JsonException` of an input
+    that is not one valid JSON value or is cut short (message prefix `Failed to parse clang JSON AST output: `, thrown
+    by ApiMark.Cpp; accepted only when the validity check rejected the input), and the decode failures and file-system
+    failures of `clang-json`, accepted by the same rule. Everything else is a defect: a value of an unexpected JSON
+    type, a missing property, a new node kind, and offsets that do not fit the header must be skipped or degraded,
+    because the shape of clang's output changes between versions.
+  - Oracles: the input is read first with the reader options of the parser (a wrapped JSON error on an input that this
+    validity check accepts is a defect, and so is success on an input that it rejects). Every source location of the
+    result, on every class, member, field, nested class, enum, type alias, using-declaration, function, concept, and
+    variable, at every depth, names the selected header (resolved as ownership resolves it), because only declarations
+    of a selected header under a public include root are converted; and the result has no errors, because no clang
+    runs.
+  - Not checked: that a line is at least 1 (a missing `line` degrades to 0 by design), the text sliced from the header
+    (it cannot be told apart from text rebuilt from the JSON), idempotence, and which declarations are owned (the
+    location replay is not repeated).
+  - Coverage limits: only the selected header has a source; the comment-only clang run that parses the doc comments
+    above macro uses is not started, so those comments are sliced but not parsed; an input is at most 64 KiB, so the
+    growth of the 1 MiB read buffer is not reached; and the file paths in the input are resolved against the real file
+    system.
 - `clang-json`: `ClangAstParser.PruneAstForTests`, which spools the input to a temporary file, reads it once with the
   streaming reader of the C++ generator, replays every location to decide which declarations are in the selected
   header, writes the pruned document, and parses it back. The layout is fixed: the public include root
@@ -69,7 +98,24 @@ run must unset it too.
     spans two reads are never reached; the unit tests of the parser cover them with large outputs. Each input creates
     a scratch folder and a temporary file, and the file paths in the input are resolved against the real file system.
 
-Planned: targets for the clang AST to model conversion (with in-memory header sources) and for the VHDL parser.
+- `vhdl`: `VhdlAstParser.Parse`, given the input as the text of a VHDL file and the fixed display name
+  `/apimark-fuzz/src/fuzz.vhd`, which the parser uses only to name the file. The text goes through the lexer, the body
+  skipper (which collapses every design-unit body), and the declaration parser. Invalid UTF-8 becomes U+FFFD, which
+  the lexer reports as an unexpected character.
+  - Handled by design: an `InvalidOperationException` of exactly that type, thrown by ApiMark.Vhdl, without an inner
+    exception, whose message starts with `VHDL syntax errors in '/apimark-fuzz/src/fuzz.vhd': `. The parser throws it
+    for every error it reports: an unexpected character, an unterminated block comment, a design unit that is not
+    closed, an end clause without its semicolon, parentheses nested deeper than 256 levels outside a body, a syntax
+    error of the declaration parser, and declarations nested deeper than the parser's limit of 1,000 rules. Anything
+    else is a defect, including a `ParseCanceledException` and a subtype. A stack overflow cannot be caught; the driver
+    reports it as a crash, and the nesting limits exist to prevent it.
+  - Oracles: the model names the file by the display name, and every name that the parser takes from one identifier
+    token (entities and their generics and ports, architectures, packages and their generics) is non-empty and written
+    verbatim in the input; every element of every list is checked.
+  - Not checked: the entity name of an architecture (the text of its tokens joined without whitespace), type and value
+    text, documentation text, the number and form of the error messages, and determinism.
+  - Coverage limits: an input is at most 64 KiB and is decoded as UTF-8, so the byte order mark and encoding detection
+    of the file read that comes before the parser are not reached.
 
 ## Running
 
@@ -79,6 +125,7 @@ Run the script from any folder:
 pwsh ./fuzz/run-fuzz.ps1 -Help
 pwsh ./fuzz/run-fuzz.ps1 -Mode Replay -Target All             # the committed seeds and saved crashes, any OS
 pwsh ./fuzz/run-fuzz.ps1 -Target clang-json -Duration 60      # one target for one minute
+pwsh ./fuzz/run-fuzz.ps1 -Target vhdl -Duration 300           # the VHDL parser for five minutes
 pwsh ./fuzz/run-fuzz.ps1 -Target All -Duration 600            # every target, ten minutes each
 pwsh ./fuzz/run-fuzz.ps1 -Mode Build                          # only publish and instrument the harness
 ```
@@ -137,8 +184,9 @@ dotnet fuzz/bin/plain/ApiMark.Fuzz.dll replay clang-json fuzz/work/crashes/clang
 
 1. Reproduce it: `dotnet fuzz/bin/plain/ApiMark.Fuzz.dll replay {target} {artifact}` (the script prints the command).
    The replay stops an input after 30 seconds and reports it as a hang, so a `timeout-*` artifact returns. The stack
-   trace tells whether the defect is in ApiMark or in a library. For a `timeout-*` artifact of `clang-json`, check
-   first whether the input names a network path, which the file system lookups of ownership can wait on.
+   trace tells whether the defect is in ApiMark or in a library. For a `timeout-*` artifact of `clang-json` or
+   `clang-ast`, check first whether the input names a network path, which the file system lookups of ownership can
+   wait on.
 2. Minimize it: run libFuzzer with `-minimize_crash=1 -runs=10000` on the artifact, or reduce it by hand.
 3. Fix it in ApiMark, with a named unit test of the unit that had the defect.
 4. Keep the minimized input as `fuzz/corpus/{target}/regression-{short-id}.seed`. The seeds are inputs, byte for byte:
@@ -154,15 +202,37 @@ removed, every path is moved onto the fixed layout of the target, and the pointe
 presented as a header that is not selected, so that pruning drops their members. Hand-written seeds cover the edge
 paths: a location before the id and kind, a namespace with a reserved name, an empty location, roots that are not an
 object, a macro spelled in clang's scratch space, escaped names, deep nesting, a location value of an unexpected JSON
-type, an id that cannot be decoded, repeated `inner` properties, and content after the root value. Regenerate them with:
+type, an id that cannot be decoded, repeated `inner` properties, and content after the root value.
+
+The seeds of `clang-ast` pair the reduced clang output of a C++ fixture (as for `clang-json`, with the fixture presented
+as the selected header) with a NUL byte and the bytes of that fixture header. The reduction removes nodes but never
+changes an offset, and the fixtures are checked out with LF line endings, so the offsets point into the header bytes as
+they pointed into the file that clang read. The fixtures are chosen for the text that the conversion slices from the
+header: default arguments, template parameters, concepts, class template members named by using-declarations, field
+declarators, explicit specifiers, doc comments, typedef-named records, unions, variables, operators, specializations,
+and the doc comments above macro uses. Hand-written seeds cover the input format: JSON without a header, an empty
+header, a header cut short so that the offsets point past its end, a header that holds NUL bytes, no JSON, and JSON cut
+short.
+
+The seeds of `vhdl` are the VHDL fixtures of the tests (`test/ApiMark.Vhdl.Tests/Fixtures`), byte for byte, and
+hand-written sources: every kind of package item, a generic package and its instantiation, a configuration and a
+context, architecture items (types, constants, signals, labeled processes, blocks, and generates), doc comment
+commands, extended identifiers, literals that the lexer must tell apart from a tick, a block comment, CRLF and CR line
+endings, each documented error (an unterminated block comment, an unexpected character, a design unit that is not
+closed, an end clause without its semicolon, an empty file, and more errors than the message lists), and the nesting
+limits (parentheses at and beyond the limit of the body skipper, deep generate statements that only the skipper reads,
+and package declarations nested beyond the rule-depth limit of the parser).
+
+Regenerate the seeds of every target with:
 
 ```text
 pwsh ./fuzz/run-fuzz.ps1 -Mode Build
 dotnet fuzz/bin/plain/ApiMark.Fuzz.dll seed fuzz/corpus --clang /path/to/clang
 ```
 
-The command must run inside the repository (it finds `test/ApiMark.Cpp.Fixtures` next to `ApiMark.slnx`; pass
-`--fixtures` otherwise). Without `--clang` it uses `APIMARK_CLANG_PATH`, then `clang` on the PATH. Seeds named
+The command must run inside the repository (it finds `test/ApiMark.Cpp.Fixtures` and `test/ApiMark.Vhdl.Tests/Fixtures`
+next to `ApiMark.slnx`; pass `--fixtures` and `--vhdl-fixtures` otherwise). Without `--clang` it uses
+`APIMARK_CLANG_PATH`, then `clang` on the PATH. Seeds named
 `regression-*` (the minimized input of a fixed defect) and `found-*` (an input the fuzz campaign found interesting)
 are added by hand and kept when the generated seeds are regenerated.
 
@@ -182,6 +252,11 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   unit test of `ClangAstParser` covers it. Repro: `clang-json/regression-location-offset-of-unexpected-type.seed`,
   `regression-location-file-of-unexpected-type.seed`, and `regression-location-line-of-unexpected-type.seed` (20 to
   29 bytes).
+- ApiMark `ClangAstParser`: a class template member whose location `offset` is not a number made the matching of the
+  template's members with the members of its instantiation (`TryGetDeclarationOffset`) throw `InvalidOperationException`
+  from `JsonElement.TryGetInt64`. Found by review while the `clang-ast` target was planned. Fixed: such an offset is
+  ignored, as if it were not printed. A named unit test of `ClangAstParser` covers it. Repro:
+  `clang-ast/regression-template-member-offset-of-unexpected-type.seed` (2,133 bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).
@@ -195,6 +270,10 @@ counter of libFuzzer is the counter of the driver itself; the size of the covere
 
 `dict/clang-json.dict` lists the tokens that the reader and the pruner look for (property names, node kinds, the paths
 of the fixed layout, and the escapes that the reader must decode or reject), so that mutations produce them whole.
+`dict/clang-ast.dict` adds the separator, the node kinds and properties that the walk reads, and the C++ tokens that the
+slicing of header text looks for. `dict/vhdl.dict` lists the reserved words and delimiters of the VHDL lexer, the
+comment and documentation markers, the shapes of literals, and runs of nesting. libFuzzer takes one dictionary per run,
+so each target has its own `{target}.dict`.
 
 ## Versions
 

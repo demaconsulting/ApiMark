@@ -8,9 +8,11 @@ records is therefore indirect but complete in what it can claim: the fuzz target
 instruments and drives, and the corpus replay tests of `test/ApiMark.Fuzz.Tests` compile the same target source files
 into the test project and run every committed seed through its target, on every build and on every supported platform
 and runtime. A seed that exposes a defect, a target that was renamed or removed, a corpus folder that no target reads,
-or a target without a seed fails the build. The tests of the clang JSON target show that its fixed layout makes the
-selected header owned on every operating system, that it accepts the documented errors, and that its oracle reports a
-pruned document that breaks a promise of pruning, so a target that could never fail is not mistaken for evidence.
+or a target without a seed fails the build. The tests of each target show that it accepts the documented errors of the
+code it drives and nothing else, and that its oracle reports a result that breaks a promise of that code, so a target
+that could never fail is not mistaken for evidence: the clang JSON target (pruning, whose fixed layout makes the
+selected header owned on every operating system), the clang AST target (the conversion into the C++ model, with the
+header bytes from the input), and the VHDL target (the lexer, the body skipper, and the declaration parser).
 
 Each seed runs on a background task with a deadline of 30 seconds, through the same `SeedReplay` mechanism that the
 `replay` command of the harness uses, so a target that hangs fails the test and names the seed instead of hanging the
@@ -114,3 +116,51 @@ leave out to after a later property, or gained a trailing property, is reported.
 `ClangJsonTarget_CheckPruned_NamespaceInnerDropped_ThrowsFuzzCrashException`,
 `ClangJsonTarget_CheckPruned_RepeatedInnerPartlyDropped_AcceptsOnlyLastKept`, and
 `ClangJsonTarget_CheckPruned_TrailingPropertyMovedOrAdded_ThrowsFuzzCrashException`.
+
+**VHDL: documented errors and nesting limits are handled**: a valid source with an entity, its generics and ports, an
+architecture, and a generic package is parsed and passes the oracles; a syntax error, parentheses one level deeper than
+the limit of the body skipper (while parentheses at the limit are parsed), package declarations nested beyond the
+rule-depth limit of the parser (a documented error, not a stack overflow), and bytes that are not valid UTF-8 return
+normally. Tested by `VhdlTarget_Run_FixtureEntity_ReturnsNormally`, `VhdlTarget_Run_SyntaxError_ReturnsNormally`,
+`VhdlTarget_Run_ParenthesesDeeperThanLimit_ReturnsNormally`,
+`VhdlTarget_Run_PackagesNestedBeyondParserLimit_ReturnsNormally`, and `VhdlTarget_Run_InvalidUtf8_ReturnsNormally`.
+
+**VHDL: only the parser's syntax error is accepted**: an `InvalidOperationException` is accepted only when it is of
+exactly that type, thrown by the VHDL library, without an inner exception, and with the message prefix of the syntax
+error for the target's display name; the same message thrown by other code, a real syntax error for another file name,
+an exception with an inner exception, and a subtype are defects. Tested by
+`VhdlTarget_IsDocumentedFailure_ParserSyntaxError_IsAccepted` and
+`VhdlTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect`.
+
+**VHDL: the oracle reports violations**: a model whose last port of the last entity has a name that is not in the
+source, whose last package generic has an empty name, or that names another file is reported as a `FuzzCrashException`
+that names the item. Tested by `VhdlTarget_CheckModel_NameNotInSource_ThrowsFuzzCrashException` and
+`VhdlTarget_CheckModel_OtherFilePath_ThrowsFuzzCrashException`.
+
+**Clang AST: input format**: an input without a NUL byte is all JSON and its header has no source; an input is split at
+its first NUL byte, and the header keeps every byte after it, later NUL bytes included. Tested by
+`ClangAstTarget_Split_InputWithoutSeparator_HasNoHeaderSource` and
+`ClangAstTarget_Split_SeveralSeparators_SplitsAtFirstNul`.
+
+**Clang AST: documented errors and offsets are handled**: JSON cut short, a property name that holds an escaped lone
+surrogate, a string that only the walk decodes and that holds one (its exception is correlated with the validity check
+by its message and its thrower), and offsets past the end of the header bytes return normally; the header bytes of the
+input reach the conversion, which shows a default argument as written in them. Tested by
+`ClangAstTarget_Run_InvalidJson_ReturnsNormally`, `ClangAstTarget_Run_PropertyNameWithLoneSurrogate_ReturnsNormally`,
+`ClangAstTarget_Run_StringWithLoneSurrogateReadByWalk_ReturnsNormally`,
+`ClangAstTarget_Run_OffsetsPastEndOfHeader_ReturnsNormally`, and
+`ClangAstTarget_Parse_HeaderFromInput_RecoversDefaultArgumentAsWritten`.
+
+**Clang AST: only documented exceptions are accepted**: the wrapped JSON error of the conversion is accepted for an
+input that the validity check rejects and is a defect for one that it accepts; the exception that System.Text.Json
+throws for a value of an unexpected JSON type, a subtype, a wrapped JSON error thrown by another assembly, and an
+exception without the message prefix or without the inner JSON exception are defects. Tested by
+`ClangAstTarget_IsDocumentedFailure_WrappedJsonExceptionOnInvalidInput_IsAccepted`,
+`ClangAstTarget_IsDocumentedFailure_WrappedJsonExceptionOnValidInput_IsDefect`, and
+`ClangAstTarget_IsDocumentedFailure_UndocumentedInvalidOperation_IsDefect`.
+
+**Clang AST: the oracle accepts real output and reports violations**: the real result of a class with a nested class and
+a member passes; the same result with the location of the last member of the last nested class moved to another header,
+or with an error line, is reported as a `FuzzCrashException` that names the member. Tested by
+`ClangAstTarget_CheckResult_RealParseOutput_DoesNotThrow` and
+`ClangAstTarget_CheckResult_DeclarationOfOtherFile_ThrowsFuzzCrashException`.
