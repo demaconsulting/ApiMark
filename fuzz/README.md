@@ -264,6 +264,10 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   endpoint gives no position, so the text falls back to what the JSON holds, and a `file` that is not a string is
   ignored. A named unit test of `ClangAstParser` covers it. Repro:
   `clang-ast/regression-endpoint-offset-of-unexpected-type.seed` (476 bytes).
+- ApiMark `ClangAstParser`: a macro endpoint whose `offset` and `tokLen` add up to more than `int.MaxValue` made the end
+  of a default argument wrap to a negative offset, and the scan through the macro arguments then read outside the header
+  and threw `IndexOutOfRangeException`. Found by review of the fix above. Fixed: such an endpoint gives no position. The
+  unit test of the fix above covers it. Repro: `clang-ast/regression-endpoint-end-past-int-range.seed` (549 bytes).
 - ApiMark `ClangAstParser`: a node whose `kind` was not a string (an array or a number), and in the same way a `name`,
   `storageClass`, or `type.qualType` that is not a string, a `type` that is not an object, or a boolean flag that is not
   a boolean, made the shared JSON helpers of the walk throw `InvalidOperationException`. Found by a 4-minute survey run

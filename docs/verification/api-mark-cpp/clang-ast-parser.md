@@ -1188,7 +1188,9 @@ defect found while planning the `clang-ast` fuzz target, whose input is kept as 
 **Range endpoint values of an unexpected JSON type**: Verifies, on synthetic clang output converted without running
 clang, that a default argument whose range has an `offset` or `tokLen` that is a number but not an `int` (`1e99`,
 `7.5`, `2147483648`, `1e10`), an endpoint that is a string, or an `expansionLoc` that is a number is converted with the
-fallback default (`/* ... */`) instead of failing, and that a `file` that is a number is ignored, so the default is still
+fallback default (`/* ... */`) instead of failing, as is an end expansion location whose offset and token length add up
+to more than `int.MaxValue` (whose end would otherwise wrap to a negative offset), and that a `file` that is a number
+is ignored, so the default is still
 sliced from the header (`1 + 2`). A regression test for a defect found by the first `clang-ast` fuzz campaign, whose
 input is kept as a seed of the fuzz corpus. Tested by
 `ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored`.

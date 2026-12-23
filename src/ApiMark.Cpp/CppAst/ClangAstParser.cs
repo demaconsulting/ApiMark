@@ -5443,7 +5443,8 @@ internal sealed partial class ClangAstParser
     ///     different file. A value of a JSON type clang does not print is tolerated: an endpoint or
     ///     expansion location that is not an object, or an offset or token length that is not a number that
     ///     fits an <see cref="int"/>, gives <see langword="false"/>; a <c>file</c> that is not a string is
-    ///     ignored, as if it were not printed.
+    ///     ignored, as if it were not printed. An offset and token length whose sum does not fit an
+    ///     <see cref="int"/> give <see langword="false"/> too, so the end of the token is always a valid offset.
     /// </returns>
     private bool TryGetEndpoint(JsonElement endpoint, out int offset, out int tokenLength, out bool fromMacro)
     {
@@ -5477,7 +5478,7 @@ internal sealed partial class ClangAstParser
             return false;
         }
 
-        if (offset < 0 || tokenLength < 0)
+        if (offset < 0 || tokenLength < 0 || tokenLength > int.MaxValue - offset)
         {
             return false;
         }

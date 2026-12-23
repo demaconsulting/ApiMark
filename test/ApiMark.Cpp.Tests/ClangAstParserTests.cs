@@ -7564,6 +7564,7 @@ public partial class ClangAstParserTests
     [InlineData("{\"begin\":\"x\",\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
     [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"expansionLoc\":5,\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
     [InlineData("{\"begin\":{\"offset\":15,\"file\":5,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "1 + 2")]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"spellingLoc\":{},\"expansionLoc\":{\"offset\":2147483000,\"col\":20,\"tokLen\":2147483000}}}", "/* ... */")]
     public void ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored(string expressionRange, string expected)
     {
         // Arrange: the selected header in memory, and the default argument's range with the unexpected value

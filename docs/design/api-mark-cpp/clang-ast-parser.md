@@ -1270,7 +1270,8 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   parsing continues.
 - A source-location endpoint of a JSON shape clang does not print, read where header text
   is sliced (`TryGetEndpoint`) — an endpoint or expansion location that is not an object,
-  or an `offset` or `tokLen` that is not a number that fits an `int` — gives no position,
+  or an `offset` or `tokLen` that is not a number that fits an `int`, or whose sum does
+  not fit an `int` — gives no position,
   so the text falls back to what the JSON holds; a `file` that is not a string is ignored,
   as if it were not printed; parsing continues.
 - A node property that clang prints as a string or a boolean but that has another JSON
