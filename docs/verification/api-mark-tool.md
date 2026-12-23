@@ -62,6 +62,11 @@ needed.
   empty, and never touches a file the user put in the output folder.
 - Two runs of the built tool with different `--manifest-key` values into one output folder keep each
   other's pages across reruns, and each still deletes its own stale pages.
+- `--library-description-file` makes a Markdown file the `api.md` landing text for `dotnet`, `cpp`, and
+  `vhdl`, with its headings nested below the title; a missing or non-UTF-8 file, or the inline description
+  given too, fails with exit code 1 before a page is written.
+- An inline description over 20 lines or 2,000 characters writes `Warning APIMARK001` and exits zero; exactly
+  20 lines or 2,000 characters does not warn.
 
 ## Test Scenarios
 
@@ -213,3 +218,18 @@ is recorded with the version it was packed with instead of the `0.0.0` placehold
 tested by `ApiMarkTool_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary` in
 `test/ApiMark.MSBuild.PackageTests/`, which runs against the packages that `build.ps1` and CI pack into
 `test/packages`.
+
+**Landing text from a Markdown file**: Runs the tool with `--library-description-file` for `dotnet` (gradual and
+single-file), `cpp`, and `vhdl`, and checks the landing text with its headings one level below the title, a
+`## Namespaces` heading after headed text where the page lists namespaces, code-fence lines kept, and no byte order
+mark or CR in the page; a relative path resolved against the working folder of a separate tool process; a path with
+spaces and non-ASCII letters; and the error paths (both description options, a missing file, invalid UTF-8)
+(requirements `ApiMarkTool-ReadLandingTextFromFile` and `ApiMarkTool-NestLandingTextBelowPage`). Tested by the
+`Program_Main_LibraryDescriptionFile*`, `Program_Main_LibraryDescriptionAndFile_ReturnsNonZeroAndNamesBoth`,
+`Program_Main_VhdlLibraryDescriptionFile_WritesDemotedLandingText`, and
+`Program_Main_CppLibraryDescriptionFile_WritesDemotedLandingText` tests.
+
+**Long inline description warning (boundary)**: Runs the tool with inline descriptions of 21 lines (warns), 20 lines
+with LF and with CRLF line endings (no warning), 2,001 characters (warns), and 2,000 characters (no warning), and a
+200-line description file (no warning); every run exits zero (requirement `ApiMarkTool-WarnLongInlineDescription`).
+Tested by the `Program_Main_InlineDescription*` tests and `Program_Main_LibraryDescriptionFileLong_NoWarning`.

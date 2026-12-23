@@ -15,4 +15,7 @@ package ApiMarkDotNet_DotNetEmitterSingleFile {
 
     // Reads the Mono.Cecil definitions it renders into the single-file output
     dependency DotNetEmitterSingleFile to OtsDependencies::MonoCecil;
+
+    // Writes the library description as Markdown, its headings demoted below the page heading
+    dependency DotNetEmitterSingleFile to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

@@ -38,6 +38,7 @@ apimark dotnet [options]
 | `--external-link <Assembly=path>` | Link a referenced assembly's types to its ApiMark documentation (see below) |
 | `--reference-paths <path>` | Path to a referenced assembly DLL (repeatable; see below) |
 | `--library-description <text>` | Optional description for the `api.md` introduction paragraph (see below) |
+| `--library-description-file <path>` | Read that description from a UTF-8 Markdown file, such as the README (see below) |
 | `--enforce-docs <value>` | Enable documentation-coverage enforcement (default: disabled; see below) |
 | `--enforce-docs-severity <value>` | Severity when undocumented items are found (default: `Warning`; see below) |
 
@@ -51,6 +52,9 @@ Option details:
 - `--reference-paths <path>`: used to resolve cross-assembly `<inheritdoc/>`; also accepts `@<file>` to read
   paths/flags from a response file, one argument per line.
 - `--library-description <text>`: overrides the assembly's compiled `AssemblyDescriptionAttribute` when set.
+- `--library-description-file <path>`: reads the description from a Markdown file instead, relative to the current
+  folder; its headings move below the `api.md` title. It cannot be combined with `--library-description`. See
+  *Landing Text* in the *Command-Line Interface* guide.
 - `--enforce-docs <value>`: enables documentation-coverage enforcement at the given visibility tier: `Public`,
   `PublicAndProtected`, or `All`.
 - `--enforce-docs-severity <value>`: `Warning` (report only) or `Error` (fail the build).
@@ -875,6 +879,7 @@ After the next `dotnet build`, documentation is written to `$(MSBuildProjectDire
 | `ApiMarkIncludeObsolete` | `false` | Include `[Obsolete]` members in generated output |
 | `ApiMarkExclude` | (empty) | Wildcard patterns identifying namespaces/types to exclude (see below) |
 | `ApiMarkLibraryDescription` | *(unset)* | Optional description for the `api.md` introduction paragraph (see below) |
+| `ApiMarkLibraryDescriptionFile` | *(unset)* | Markdown file with that description, such as `README.md` (see below) |
 | `ApiMarkReferencePaths` | Auto-populated from `@(ReferencePath)` | Paths to referenced assembly DLLs (see below) |
 | `ApiMarkDisableReferencePathsHarvest` | `false` | Set to `true` to disable auto-population (see below) |
 | `ApiMarkEnforceDocs` | (unset) | Enforcement visibility tier for documentation-coverage checking (see below) |
@@ -886,7 +891,10 @@ Property details:
   ApiMark documentation (relative path or `http(s)` URL); forwarded as `--external-link`.
 - `ApiMarkExclude`: semicolon-separated wildcard patterns identifying namespaces/types to exclude, e.g.
   `Antlr4.*;MyNamespace.Generated.*`.
-- `ApiMarkLibraryDescription`: when set, overrides the assembly's compiled `AssemblyDescriptionAttribute`.
+- `ApiMarkLibraryDescription`: when set, overrides the assembly's compiled `AssemblyDescriptionAttribute`. Longer
+  than 20 lines or 2,000 characters, it gives warning `APIMARK001` (see the *MSBuild* guide).
+- `ApiMarkLibraryDescriptionFile`: a Markdown file, relative to the project folder, whose text is the description,
+  for example the package README; not together with `ApiMarkLibraryDescription`.
 - `ApiMarkReferencePaths`: semicolon-separated paths to referenced assembly DLLs, used to resolve cross-assembly
   `<inheritdoc/>`. Auto-populated from the project's resolved `@(ReferencePath)` items when not explicitly set; set
   explicitly to a non-empty list to override. When non-empty, `ApiMarkTask` automatically forwards the paths via a
@@ -918,6 +926,9 @@ See the *MSBuild Integration* section for common properties (`ApiMarkOutputDir`,
 
   <!-- Add a one-line description to api.md (overrides AssemblyDescriptionAttribute) -->
   <ApiMarkLibraryDescription>A fast, reliable serialization library.</ApiMarkLibraryDescription>
+
+  <!-- Or use the package README as the landing text of api.md instead -->
+  <!-- <ApiMarkLibraryDescriptionFile>README.md</ApiMarkLibraryDescriptionFile> -->
 
   <!-- Include the generated api/ folder in the NuGet package -->
   <ApiMarkPackDocs>true</ApiMarkPackDocs>

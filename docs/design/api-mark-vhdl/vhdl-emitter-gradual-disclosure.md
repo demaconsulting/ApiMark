@@ -69,7 +69,10 @@ Gradual pages are addressed by file name (see *VhdlNames*) and carry no anchors 
 index page.
 
 - H1 heading (`EmitConfig.Title`, passed down by `Emit`, or `{LibraryName} API Reference`
-  when it is `null`), optional description paragraph, entities table
+  when it is `null`), the optional library description written through
+  `MarkdownFragment.Write(writer, 2)` (see *MarkdownFragment*: its shallowest heading becomes `##`,
+  the others keep their offsets; the tables that follow have the `## Entities` and `## Packages`
+  headings of their own), entities table
   (Name/Description with relative links), packages table (Name/Description with
   relative links).
 
@@ -137,6 +140,8 @@ exception propagates.
 
 ### Dependencies
 
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
+  headings demoted below the page heading.
 - **VhdlEmitter** (internal) — instantiates this class and supplies `Options` and
   shared helpers (`GetSummary`, `GetKindText`, `BuildSubprogramLabels`, `WriteTests`, `WriteFileDescription`,
   `WritePackageMembers`, `FormatArchitectureInternals`, `IdentifiersEqual`, `DescriptionColumnHeader`,

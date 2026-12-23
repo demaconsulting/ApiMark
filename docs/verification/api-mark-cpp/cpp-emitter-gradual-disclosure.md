@@ -278,3 +278,10 @@ return type is `[Widget](global/Widget.md) \*` in the `global` namespace page's 
 parameter `Widget` of the global `c_api` still links the global `Widget`. Regression test for the link to
 `../global-namespace/Widget.md`. Tested by
 `CppEmitterGradualDisclosure_Emit_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType`.
+
+**Landing text headings nest below the title**: Verifies that a library description starting at `#`, with a `#`
+line inside a code fence, is written with its headings at levels 2 and 3, the fence unchanged, and a
+`## Namespaces` heading before the namespace table, and that a description without headings is the same single
+paragraph as before with no added heading. These scenarios are tested by
+`CppEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded` and
+`CppEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading`.

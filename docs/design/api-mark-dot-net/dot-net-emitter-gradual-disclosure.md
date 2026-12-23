@@ -41,11 +41,16 @@ iterates all namespaces and types, writing namespace summary and type pages.
 The H1 heading text is `EmitConfig.Title` (passed down by `Emit`) when supplied,
 otherwise `{AssemblyName} API Reference`; the `API Reference` breadcrumb label on the
 other pages is navigation, not the title, and does not change.
-After writing the H1 heading, the method emits the introductory description
-paragraph resolved via `DotNetEmitter.GetAssemblyDescription`: an
+After writing the H1 heading, the method emits the landing text resolved via
+`DotNetEmitter.GetAssemblyDescription`: an
 explicitly-supplied `DotNetGeneratorOptions.LibraryDescription` option takes
 precedence when present; otherwise the compiled `AssemblyDescriptionAttribute`
-value is emitted as a fallback when present on the assembly. The
+value is emitted as a fallback when present on the assembly. The text is Markdown and
+is written through `MarkdownFragment.Write(apiWriter, 2)` (see *MarkdownFragment*), so its
+shallowest heading becomes `##` and its other headings keep their offsets; text without
+headings is one paragraph, as before. When the text wrote at least one heading, a
+`## Namespaces` heading follows it, before the "Start here" line and the namespace table,
+so the table is not read as part of the text's last section. The
 all-namespaces table uses three columns: `Namespace`, `Types`, and `Description`,
 where `Types` contains the direct type count for each namespace: the types declared
 directly in it (`ByNamespace`), which are exactly the rows of its namespace page's type
@@ -598,6 +603,8 @@ this class.
 
 ### Dependencies
 
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
+  headings demoted below the page heading.
 - **DotNetEmitter** — parent emitter providing shared static helpers.
 - **DotNetAstModel** — provides assembly data, including `CrefTargets` and
   `MemberPageIndex` used for cref cross-reference linking.

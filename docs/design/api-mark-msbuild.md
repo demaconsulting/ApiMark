@@ -52,7 +52,14 @@ is packed:
 - **Every build rewrites every page.** The target has no `Inputs`/`Outputs`, so it runs after every
   `Build`, including an incremental build with no changes, and rewrites every current page before any
   stale page is deleted. A build that MSBuild skips entirely (for example the Visual Studio fast
-  up-to-date check) runs nothing and deletes nothing.
+  up-to-date check) runs nothing and deletes nothing. `Inputs`/`Outputs` are not added for the
+  Markdown inputs either: an incremental skip would also skip the run that removes stale pages.
+- **Markdown inputs and the up-to-date check.** A `dotnet build` always reruns the target, so an edit to
+  the `ApiMarkLibraryDescriptionFile` alone regenerates the pages. For the Visual Studio fast up-to-date
+  check, which skips the build when no known input changed, the `.targets` file adds the file as an
+  `UpToDateCheckInput` item at evaluation time (outside any target, where the check reads it). The C++
+  (`.vcxproj`) up-to-date check of Visual Studio does not read these items, so there an edit to only the
+  Markdown file needs a rebuild; this limitation is documented for users.
 - **`dotnet pack --no-build`** does not run the tool; it packs the pages on disk from the last build.
 - **One page list per output item.** `ApiMarkOutput` items run one after the other, each with its own tool process, and
   each passes `--manifest-key` with a key derived from its name (its `Include`), so items may share a folder and keep
@@ -99,10 +106,13 @@ task.
     path being a relative path or `http(s)` URL to separately generated ApiMark docs,
     forwarded as repeated `--external-link` flags; optional; values containing `;`
     cannot be expressed), `ApiMarkLibraryDescription` (optional; an explicit value
-    overrides the assembly's compiled `AssemblyDescriptionAttribute`)
+    overrides the assembly's compiled `AssemblyDescriptionAttribute`), `ApiMarkLibraryDescriptionFile`
+    (optional; a UTF-8 Markdown file, such as the package README, whose text is the landing text; a relative
+    path is relative to the project folder, where the tool runs; forwarded as `--library-description-file`;
+    setting both description properties fails the build in the tool)
   - C++: `ApiMarkIncludePaths` (semicolon-delimited `-I` include roots),
     `ApiMarkLibraryName` (defaults to `$(MSBuildProjectName)` via `.targets`),
-    `ApiMarkLibraryDescription` (optional; shared with the .NET path above),
+    `ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` (optional; shared with the .NET path above),
     `ApiMarkApiHeaders`
     (semicolon-delimited ordered glob/exclusion patterns; optional),
     `ApiMarkDefines` (semicolon-delimited preprocessor defines; semicolons
@@ -132,17 +142,20 @@ executable to perform generation.
 - *Contract*: `dotnet <ToolDllPath> dotnet --assembly <path> --xml-doc <path>
   [--output <dir>] [--visibility <value>] [--include-obsolete]
   [--exclude <pattern> ...] [--reference-paths <path> ...] [--external-link <Assembly=path> ...]
+  [--library-description <desc>] [--library-description-file <path>]
   [--format <gradual|single-file>]` for .NET;
   `dotnet <ToolDllPath> cpp
   --includes <path> [--includes <path> ...] [--api-headers <pattern> ...]
-  [--library-name <name>] [--library-description <desc>]
+  [--library-name <name>] [--library-description <desc>] [--library-description-file <path>]
   [--defines <NAME[=val],NAME[=val],...>] [--cpp-standard <std>]
   [--clang-path <path>] [--output <dir>] [--visibility <value>]
   [--include-obsolete] [--format <gradual|single-file>]` for C++.
 - *Constraints*: `ToolDllPath` is set by the `.targets` file to the bundled
   `ApiMark.Tool.dll`. The `dotnet` executable is resolved from the
   `DOTNET_HOST_PATH` environment variable first, then from `PATH`. The task treats
-  a non-zero exit code as a build failure.
+  a non-zero exit code as a build failure. A stdout line `Warning APIMARK<digits>: <message>` (the
+  coded-warning format of `IContext.WriteWarning`) is logged as an MSBuild warning with that code, once per
+  task run, so `NoWarn` suppresses it through `MSBuildWarningsAsMessages`; other stdout lines are messages.
 
 ## Dependencies
 

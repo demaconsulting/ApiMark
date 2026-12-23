@@ -63,6 +63,62 @@ sections:
         tests:
           - Program_Main_WithSingleFileCompactMembers_WritesMembersAsAnchoredEntries
           - Program_Main_WithSingleFileNoTitleCompactMembersAndDepth5_ExitsZero
+      - id: ApiMarkTool-ReadLandingTextFromFile
+        title: ApiMarkTool shall, for the dotnet, cpp, and vhdl subcommands, use the content of a UTF-8 Markdown file named by --library-description-file, resolved against the current folder, as the landing text of api.md, and shall fail with exit code 1, before any page is written, when the file does not exist or is not valid UTF-8 or when --library-description is given too.
+        tags: [system]
+        justification: |
+          Landing text kept in a build property must be XML-escaped, cannot be linted or reviewed as
+          Markdown, and duplicates the package README, so the two copies drift. Reading it from a
+          Markdown file, such as the README itself, removes all three problems. Giving both sources
+          is a configuration error that must not be resolved silently.
+        children:
+          - ApiMarkTool-Cli-Context-ParseLibraryDescriptionFile
+          - ApiMarkTool-Program-ReadLandingTextFile
+          - ApiMarkTool-Program-RejectInlineAndFileDescription
+        tests:
+          - Program_Main_LibraryDescriptionFile_WritesTextWithDemotedHeadings
+          - Program_Main_LibraryDescriptionAndFile_ReturnsNonZeroAndNamesBoth
+          - Program_Main_LibraryDescriptionFileMissing_ReturnsNonZeroAndNamesFile
+          - Program_Main_LibraryDescriptionFileInvalidUtf8_ReturnsNonZero
+          - Program_Main_LibraryDescriptionFileWithBomAndCrLf_OutputHasNoBomAndLfOnly
+          - Program_Main_LibraryDescriptionFileRelativePath_ResolvedAgainstCurrentDirectory
+          - Program_Main_VhdlLibraryDescriptionFile_WritesDemotedLandingText
+          - Program_Main_CppLibraryDescriptionFile_WritesDemotedLandingText
+      - id: ApiMarkTool-NestLandingTextBelowPage
+        title: ApiMarkTool shall write the landing text of api.md, inline or from a file, as Markdown whose shallowest heading is one level below the top heading (level 2 on gradual pages, the namespace or section level in a single file), with its other headings at the same relative levels up to level 6, its code blocks, raw HTML, and links kept as written, and heading syntax in block quotes and list items shown as text; on a gradual api.md that lists namespaces, landing text with headings shall be followed by a Namespaces heading before the namespace table.
+        tags: [system]
+        justification: |
+          A package README used as is starts at #, which would be a second page title, and its
+          sections would swallow the generated tables. Demoting the headings lets the README be used
+          unchanged while the page keeps one title and a clear outline for readers and AI agents.
+        children:
+          - ApiMarkCore-MarkdownFragment-ProvideEmbeddedMarkdown
+          - ApiMarkDotNet-DotNetEmitterGradualDisclosure-NestLandingTextHeadings
+          - ApiMarkDotNet-DotNetEmitterSingleFile-NestLandingTextHeadings
+          - ApiMarkCpp-CppEmitterGradualDisclosure-NestLandingTextHeadings
+          - ApiMarkCpp-CppEmitterSingleFile-NestLandingTextHeadings
+          - ApiMarkVhdl-VhdlEmitterGradualDisclosure-NestLandingTextHeadings
+          - ApiMarkVhdl-VhdlEmitterSingleFile-NestLandingTextHeadings
+        tests:
+          - Program_Main_LibraryDescriptionFile_WritesTextWithDemotedHeadings
+          - Program_Main_LibraryDescriptionFile_SingleFile_HeadingsBelowTitle
+          - Program_Main_VhdlLibraryDescriptionFile_WritesDemotedLandingText
+          - Program_Main_CppLibraryDescriptionFile_WritesDemotedLandingText
+      - id: ApiMarkTool-WarnLongInlineDescription
+        title: ApiMarkTool shall warn, with the code APIMARK001 and a suggestion to use --library-description-file, when the inline --library-description is longer than 20 lines or 2,000 characters, without changing the exit code.
+        tags: [system]
+        justification: |
+          Users who keep growing the inline landing text need to learn that a Markdown file exists for
+          it, at the moment the text grows. Long inline text is still valid, so this is advice, never
+          an error, and the code lets build systems recognize and silence it.
+        children:
+          - ApiMarkTool-Program-WarnLongInlineDescription
+          - ApiMarkCore-IContext-DefineWriteWarningMethod
+        tests:
+          - Program_Main_InlineDescription21Lines_WarnsApimark001ExitsZero
+          - Program_Main_InlineDescription20Lines_NoWarning
+          - Program_Main_InlineDescription2001Chars_Warns
+          - Program_Main_InlineDescription2000Chars_NoWarning
       - id: ApiMarkTool-ReportExpectedErrors
         title: ApiMarkTool shall report an expected failure, such as an invalid argument or a file that cannot be written, as an `Error:` message with exit code 1 instead of crashing.
         tags: [system]

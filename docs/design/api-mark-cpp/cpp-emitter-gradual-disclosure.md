@@ -102,7 +102,10 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Preconditions*: `factory` must not be null.
   - *Algorithm*: creates a writer at `("", "api")`, emits the H1 title heading (`title`, or
     `{LibraryName} API Reference` when it is `null`),
-    optional description paragraph, the namespace summary table (Namespace, Declarations,
+    the optional library description written through `MarkdownFragment.Write(writer, 2)` (see
+    *MarkdownFragment*: its shallowest heading becomes `##`, the others keep their offsets, and text
+    without headings is one paragraph), a `## Namespaces` heading when the description wrote a heading
+    (so the table is not read as part of its last section), the namespace summary table (Namespace, Declarations,
     Description columns; Declarations counts the namespace's classes, enums, free functions,
     type aliases, concepts, and variables), and the file-naming path-convention appendix table. Emits a
     fallback paragraph when `namespaces` is empty.
@@ -350,6 +353,8 @@ N/A - factory and writer exceptions are propagated without additional wrapping.
 
 ### Dependencies
 
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
+  headings demoted below the page heading.
 - **CppEmitter** — provides shared helper methods and generator options.
 - **CppTypeLinkResolver** — linkifies table-cell types and tracks external types.
 - **CppAstModel** — supplies classes, functions, fields, enums, and aliases.

@@ -174,6 +174,19 @@ optional description emitted as an introductory paragraph in `api.md`. Omitted
 when empty or not set; for `dotnet`, an explicit value takes precedence over
 the assembly's compiled `AssemblyDescriptionAttribute`.
 
+**ApiMarkTask.ApiMarkLibraryDescriptionFile**: `string` — MSBuild property
+`$(ApiMarkLibraryDescriptionFile)`; for both the `dotnet` and `cpp` languages, the path of a UTF-8
+Markdown file whose text is the landing text of `api.md`. Forwarded unchanged (a leading `@` escaped) as
+`--library-description-file`, omitted when empty; the tool resolves a relative path against its working
+directory, the project folder. Both description properties are forwarded when both are set, and the tool
+reports the conflict, so the task stays a trampoline.
+
+**ApiMarkTask._loggedCodedWarnings**: `HashSet<string>` (ordinal) — the coded warning lines already logged
+by the current `Execute`; cleared at its start and locked, because tool output arrives on thread-pool threads.
+
+**ApiMarkTask.CodedWarningPattern** (private static `Regex`): `^Warning (APIMARK\d+): (.*)$`, the coded-warning
+line format of `IContext.WriteWarning`; a duplicated plain-text contract like `UndocumentedLinePrefix`.
+
 **ApiMarkTask.ApiMarkDefines**: `string` — MSBuild property
 `$(ApiMarkDefines)`; for the `cpp` language, a semicolon-separated list of
 preprocessor symbol definitions passed to the Clang parser. Semicolons are
@@ -298,7 +311,8 @@ one `--reference-paths` flag per non-empty entry, then split `ApiMarkExternalLin
 and emit one `--external-link` flag per non-empty entry, then if
 `ApiMarkLibraryDescription` is set, append `--library-description` (shared with
 the `cpp` path below; an explicit value overrides the assembly's compiled
-`AssemblyDescriptionAttribute`), then append `--enforce-docs`
+`AssemblyDescriptionAttribute`), then if `ApiMarkLibraryDescriptionFile` is set, append
+`--library-description-file`, then append `--enforce-docs`
 `ApiMarkEnforceDocs` when non-empty and `--enforce-docs-severity`
 `ApiMarkEnforceDocsSeverity` when non-empty (each flag independently omitted
 when its property is unset); for `cpp`, split `ApiMarkIncludePaths` on
@@ -306,6 +320,7 @@ when its property is unset); for `cpp`, split `ApiMarkIncludePaths` on
 emit one `--api-headers` flag per entry, order-preserved including `!` exclusion
 patterns; if `ApiMarkLibraryName` is set, append `--library-name`; if
 `ApiMarkLibraryDescription` is set, append `--library-description`; if
+`ApiMarkLibraryDescriptionFile` is set, append `--library-description-file`; if
 `ApiMarkDefines` is set, convert semicolons to commas and append `--defines`; if
 `ApiMarkCppStandard` is set, append `--cpp-standard`; if `ApiMarkClangPath` is set,
 append `--clang-path`; if `ApiMarkClangTimeoutMs` is set, append `--clang-timeout-ms`; split
@@ -332,7 +347,12 @@ path is also the default when the property is unset, matching ApiMark.Tool's
 own default severity. Every other line (including all `[Undocumented]` lines
 when `ApiMarkEnforceDocs` is unset) is still logged as an informational
 message via `Log.LogMessage(MessageImportance.Normal, ...)`, exactly as
-before this method existed.
+before this method existed, except a coded warning: a line matching
+`CodedWarningPattern` (`Warning APIMARK<digits>: <message>`) is logged with
+`Log.LogWarning(subcategory: null, warningCode: <code>, ..., message: <message>)`, so MSBuild's `NoWarn`
+(mapped to `MSBuildWarningsAsMessages` by the common targets) suppresses it. Each distinct coded line is logged
+once per `Execute`, so `ApiMarkOutput` items whose runs repeat the same advice give one warning. An uncoded
+`Warning:` line (for example the page-list warning) stays a message.
 
 - *Rationale*: `ApiMark.MSBuild` (`netstandard2.0`) and `ApiMark.Tool`
   (`net10.0`) are separate, out-of-process assemblies with no shared project

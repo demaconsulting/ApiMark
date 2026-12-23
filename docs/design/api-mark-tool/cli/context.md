@@ -43,6 +43,7 @@ argument array.
 | `IncludeObsolete` | `bool` | `false` | `--include-obsolete` flag |
 | `LibraryName` | `string?` | `null` | From `--library-name`; optional, used for C++ `api.md` heading |
 | `LibraryDescription` | `string?` | `null` | From `--library-description`; optional, omitted when null |
+| `LibraryDescriptionFile` | `string?` | `null` | Markdown file path from `--library-description-file`, as given |
 | `Defines` | `string[]` | `[]` | Preprocessor definitions from `--defines` (see notes) |
 | `CppStandard` | `string?` | `null` | C++ language standard from `--cpp-standard` (see notes) |
 | `ClangPath` | `string?` | `null` | Clang path from `--clang-path`; optional, auto-discovered when null |

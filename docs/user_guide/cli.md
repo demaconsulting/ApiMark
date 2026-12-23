@@ -187,6 +187,45 @@ and on Linux is byte for byte the same and passes Markdown linting:
 If git converts line endings in a repository that commits the output (`core.autocrlf`), mark the output folder with
 `eol=lf` in `.gitattributes`: a page whose bytes changed since ApiMark wrote it is not deleted as a stale page.
 
+### Landing Text
+
+The text at the top of `api.md`, below its title, comes from `--library-description <text>` or, for longer text,
+from a Markdown file with `--library-description-file <path>`, for example the package README. Both options work for
+`dotnet`, `cpp`, and `vhdl`; giving both is an error (exit code 1). Without either, .NET uses the assembly's
+`AssemblyDescriptionAttribute` and the other languages write no landing text.
+
+- The file is read as UTF-8; a byte-order mark is removed and CRLF line endings become LF. A file that does not exist
+  or is not valid UTF-8 stops the run before any page is written. An empty file counts as no landing text. A relative
+  path is relative to the current folder (with MSBuild, to the project folder).
+- The text is Markdown, from either option. Its headings move below the page title: the shallowest heading becomes
+  level 2 on gradual pages, and in single-file output it becomes the namespace level (the level of Entities and
+  Packages for VHDL). The other headings keep their distance from it, and none goes deeper than level 6. A README
+  that starts at `#` can therefore be used as it is.
+- Fenced and indented code blocks and raw HTML blocks are copied unchanged, so a `# comment` in a shell sample stays
+  code. Heading syntax inside a block quote or a list item is shown as text.
+- Links and images are written as they are and resolve relative to the generated page, so use absolute URLs (for
+  example `https://github.com/...`) in a README that is also the landing text.
+- When the text has headings, a `## Namespaces` heading is written before the namespace table of gradual `api.md`
+  (.NET and C++), so the table is not read as part of the text's last section.
+
+```bash
+# Use the package README as the landing text of api.md
+apimark dotnet --assembly bin/MyLib.dll --xml-doc bin/MyLib.xml --output api --library-description-file README.md
+```
+
+### Warnings
+
+Some advice is written as a coded warning line, `Warning APIMARK<number>: <message>`, on standard output. A warning
+never changes the exit code. The MSBuild package reports these lines as MSBuild warnings with that code, so `NoWarn`
+can silence them (see the *MSBuild* guide).
+
+| Code | Meaning |
+| --- | --- |
+| `APIMARK001` | The inline `--library-description` is longer than 20 lines or 2,000 characters; consider `--library-description-file` |
+
+The lines and characters are counted after CRLF line endings become LF and trailing line endings are removed; exactly
+20 lines or 2,000 characters do not warn, and a description file is never counted.
+
 ## Built-in Help
 
 The `help` command prints help topics that explain each task with worked examples, for people

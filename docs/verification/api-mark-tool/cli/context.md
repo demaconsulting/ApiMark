@@ -219,6 +219,12 @@ corresponding properties set simultaneously.
 **`Context_Create_WithLibraryDescriptionOption_SetsLibraryDescription`**:
 `--library-description "A fast geometry library."` → `LibraryDescription = "A fast geometry library."`.
 
+**`Context_Create_WithLibraryDescriptionFile_SetsProperty`**: `--library-description-file "docs/api landing.md"` →
+`LibraryDescriptionFile = "docs/api landing.md"` (kept as given), `LibraryDescription = null`.
+
+**`Context_Create_LibraryDescriptionFileWithoutValue_Throws`**: `--library-description-file` at the end of the
+arguments, or followed by `--silent`, throws `ArgumentException` (error path).
+
 **`Context_Create_WithDefinesOption_SetsDefines`**: `--defines MYLIB_API=,NDEBUG` →
 `Defines = ["MYLIB_API=", "NDEBUG"]` (comma-separated value split into individual entries).
 

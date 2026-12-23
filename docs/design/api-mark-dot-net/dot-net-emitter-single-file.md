@@ -48,13 +48,16 @@ into that writer at heading levels `HeadingDepth` (assembly title),
   `depth+2` with `CompactHeadingMarkdownWriter.ValidateMaxHeadingLevel`
   before `factory.CreateMarkdown` is called, so an invalid level never opens the writer.
 
-- The introductory description paragraph is resolved via
+- The landing text is resolved via
   `DotNetEmitter.GetAssemblyDescription`, emitted immediately after the
   assembly-level H{depth} heading: an explicitly-supplied
   `DotNetGeneratorOptions.LibraryDescription` option takes precedence when
   present (non-null, non-empty, non-whitespace-only); otherwise the assembly's
   compiled `AssemblyDescriptionAttribute` value is emitted as a fallback when
-  present.
+  present. The text is Markdown, written through `MarkdownFragment.Write(writer, depth+1)`
+  (see *MarkdownFragment*): its shallowest heading is at the namespace level, so its sections
+  are siblings of the namespaces, and its headings pass through `WriteHeading`, so with compact
+  members no entry anchor repeats one of their ids. Text without headings is one paragraph.
 - Types declared without a namespace are grouped under an H{depth+1} heading titled
   `(global namespace)` (`DotNetEmitter.GetNamespaceDisplayName`).
 - If a namespace has documentation supplied via the `NamespaceDoc` convention, its
@@ -212,6 +215,8 @@ this class.
 
 ### Dependencies
 
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
+  headings demoted below the page heading.
 - **DotNetEmitter** — parent emitter providing shared static helpers.
 - **DotNetAstModel** — provides assembly data.
 - **SingleFilePage** (ApiMarkCore, part of *EmitConfig and OutputFormat*) — opens the `api.md`

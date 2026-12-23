@@ -678,3 +678,10 @@ constructor. Tested by
 that the compiler copies onto the constructor. Expected: the constructor page's description is
 ``Initializes a new instance of the `DocPoint3` record.`` in both formats, never the type summary. Tested by
 `DotNetEmitterGradualDisclosure_Emit_DerivedRecordPrimaryConstructor_UsesStandardSummary`.
+
+**Landing text headings nest below the title**: Verifies that a landing text starting at `#` is written with
+its `#` and `##` headings at levels 2 and 3, followed by a `## Namespaces` heading before the "Start here"
+line and the namespace table, and that a landing text without headings is the same single paragraph as before,
+with no added heading (boundary: plain-text regression). These scenarios are tested by
+`DotNetEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded` and
+`DotNetEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading`.

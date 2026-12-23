@@ -53,6 +53,8 @@ users or CI pipelines.
   referenced assembly DLL paths used to resolve cross-assembly `<inheritdoc/>`),
   `--library-description <text>` (overrides the assembly's compiled
   `AssemblyDescriptionAttribute` in the `api.md` introduction when set),
+  `--library-description-file <path>` (reads that text from a UTF-8 Markdown file instead,
+  resolved against the current folder; see the landing-text note below),
   `--external-link <Assembly=path>` (repeatable; maps a referenced assembly name to the relative
   path or http(s) URL of its separately generated ApiMark documentation; blank values are skipped),
   `--enforce-docs <value>` (accepted for
@@ -64,12 +66,20 @@ users or CI pipelines.
   violations found by `--enforce-docs` fail the build).
   Options for `cpp`: `--includes <path>` (repeatable), `--api-headers <pattern>`
   (repeatable, ordered, supports `!` exclusion patterns),
-  `--library-name <name>`, `--library-description <text>`, `--defines <defs>`,
+  `--library-name <name>`, `--library-description <text>`, `--library-description-file <path>`,
+  `--defines <defs>`,
   `--cpp-standard <std>`, `--clang-path <path>`, `--clang-timeout-ms <ms>` (clang subprocess
   timeout in milliseconds; default 120000), `--output <dir>`,
   `--visibility <value>`, `--include-obsolete`.
   Options for `vhdl`: `--source <glob>` (repeatable, ordered, supports `!` exclusion patterns),
-  `--output <dir>`, `--library-name <name>`, `--library-description <text>`.
+  `--output <dir>`, `--library-name <name>`, `--library-description <text>`,
+  `--library-description-file <path>`.
+  *Landing text*: the library description, inline or from the file, is Markdown; the emitters
+  write it through `MarkdownFragment`, so its headings nest below the page heading (see
+  *MarkdownFragment*). The two description options cannot be combined (exit 1). An inline
+  description longer than 20 lines or 2,000 characters writes the coded warning line
+  `Warning APIMARK001: ...` to stdout (`IContext.WriteWarning`), which never changes the exit code;
+  the MSBuild task reports such lines as MSBuild warnings with their code.
   Standard flags are valid anywhere in the argument list,
   before or after the language subcommand (single-pass parser). `--enforce-docs` and
   `--enforce-docs-severity` are validated per-subcommand and, when the constructed

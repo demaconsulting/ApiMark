@@ -31,6 +31,8 @@ unit tests.
 - On a compact single-file page every heading id and every explicit anchor id is unique.
 - Escaped code-derived text keeps the GitHub slug of the raw text, and escaped table cells keep one
   cell per column.
+- An embedded Markdown document written below a page title through the file writer leaves one top
+  heading, its own headings nested below it, its code block unchanged, and LF line endings only.
 - `GlobFileCollector` collects files matching glob patterns: empty patterns return
   empty; bare-star segments apply language-extension filtering; absolute patterns work
   independently of working directory; exclusions remove files; non-existent roots
@@ -109,6 +111,13 @@ cells holding an escaped identifier and a code span with pipes, written through 
 stay one cell per column (requirement `ApiMarkCore-MarkdownEscaper-ProvideMarkdownEscaping`). This
 scenario is tested by `ApiMarkCore_MarkdownEscaping_EscapedHeading_KeepsSlugOfRawText` and
 `ApiMarkCore_MarkdownEscaping_TableThroughFileWriter_WritesOneCellPerColumn`.
+
+**Embedded Markdown nests below the page heading**: Writes a page title and then a README with a
+byte order mark, CRLF line endings, `#` and `##` headings, and a fenced `#` comment through the real
+file writer factory, and compares the exact page text: the README's headings at `##` and `###`, the
+fence unchanged, and `\n` line endings only (requirement
+`ApiMarkCore-MarkdownFragment-ProvideEmbeddedMarkdown`). This scenario is tested by
+`ApiMarkCore_EmbeddedMarkdown_ReadmeThroughFileWriter_NestsBelowPageHeading`.
 
 **Consistent page text form**: Opens a single-file page with compact members through the real file
 writer factory, writes a heading, a type heading, a paragraph with `\r\n`, a member heading, and a

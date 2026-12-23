@@ -73,6 +73,14 @@ sections:
               - DotNetEmitterSingleFile_Emit_AssemblyWithDescription_EmitsDescriptionParagraph
               - DotNetEmitterSingleFile_Emit_LibraryDescriptionSupplied_OverridesAssemblyDescription
               - DotNetEmitterSingleFile_Emit_LibraryDescriptionWhitespace_FallsBackToAssemblyDescription
+          - id: ApiMarkDotNet-DotNetEmitterSingleFile-NestLandingTextHeadings
+            title: DotNetEmitterSingleFile shall write the landing text as Markdown whose shallowest heading is at the namespace level, one level below the top heading, writing its headings through the page writer so that with compact members no entry anchor repeats a heading id.
+            justification: |
+              The sections of a README used as the landing text belong beside the namespaces, below the
+              title; with compact members every id of the page must stay unique.
+            tests:
+              - DotNetEmitterSingleFile_Emit_LandingTextWithHeadings_AtNamespaceLevel
+              - DotNetEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique
           - id: ApiMarkDotNet-DotNetEmitterSingleFile-EmitNamespaceDocSummary
             title: DotNetEmitterSingleFile shall emit the NamespaceDoc XML summary as a paragraph following the namespace heading.
             justification: |

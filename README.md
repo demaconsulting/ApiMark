@@ -52,6 +52,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 - 🔶 **VHDL Support** - Entities, packages, and subprograms from a built-in VHDL-2008 parser + `--!` doc comments,
   including `@test` lists for test benches, `@file` descriptions, and documented architecture internals
 - 🔧 **MSBuild Integration** - Auto-documents `.csproj` and `.vcxproj` builds
+- 📘 **README as Landing Text** - `--library-description-file` / `ApiMarkLibraryDescriptionFile` put a Markdown file,
+  such as the package README, at the top of `api.md`, its headings nested below the page title
 - 🖥️ **CLI Tool** - `apimark` dotnet tool covering all languages
 - 🤖 **AI-Optimized** - Minimal noise, explicit navigation links
 - 🌐 **Multi-Platform** - Windows, Linux, and macOS on .NET 10 and 11
@@ -200,6 +202,9 @@ Documentation is generated automatically after every build. Output goes to
 
   <!-- Link types from referenced assemblies that are also documented with ApiMark (C# only) -->
   <ApiMarkExternalLinks>Other.Lib=../Other.Lib/api</ApiMarkExternalLinks>
+
+  <!-- Use the package README as the landing text of api.md; its headings move below the page title -->
+  <ApiMarkLibraryDescriptionFile>README.md</ApiMarkLibraryDescriptionFile>
 
   <!-- Include the generated api/ folder in the NuGet package (C# only);
        pages of removed or renamed types are deleted at build time, so they are not packed -->

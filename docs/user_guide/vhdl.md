@@ -74,6 +74,7 @@ apimark vhdl [options]
 | `--format <value>` | Output format: `gradual` (file-per-entity) or `single-file` (one `api.md`); default `gradual` |
 | `--library-name <name>` | Library name in the top heading (default: output directory name); see also `--title` |
 | `--library-description <d>` | Optional description for the library `api.md` introduction |
+| `--library-description-file <path>` | Read that description from a UTF-8 Markdown file (see *Landing Text* in the CLI guide) |
 | `--enforce-docs <value>` | Enable documentation-coverage enforcement (default: disabled; see below) |
 | `--enforce-docs-severity <value>` | Severity when undocumented items are found (default: `Warning`; see below) |
 

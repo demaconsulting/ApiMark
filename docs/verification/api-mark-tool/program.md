@@ -215,6 +215,37 @@ scenario is tested by `Program_Main_WithGradualFormatAndDepth4_ExitsZero`.
 `Error: --title and --no-title cannot be used together.`, and writes no `api.md`. This scenario
 is tested by `Program_Main_WithTitleAndNoTitle_ReturnsNonZeroExitCode`.
 
+**Inline description with description file is rejected**: Verifies that `--library-description` together with
+`--library-description-file` exits with code 1, names both options and both MSBuild properties, and writes no
+`api.md`. This scenario is tested by `Program_Main_LibraryDescriptionAndFile_ReturnsNonZeroAndNamesBoth`.
+
+**Description file read and demoted**: Verifies that the file's text is the landing text with its headings one level
+below the title (gradual, single-file, VHDL, and C++), the fence lines kept, and a `## Namespaces` heading after it;
+that a byte order mark and CRLF give a page without BOM or CR and with the non-ASCII text exact; that an empty file
+falls back to the assembly description; that a path with spaces and non-ASCII letters is read; and that a relative
+path is resolved against the working folder of the tool process. These scenarios are tested by
+`Program_Main_LibraryDescriptionFile_WritesTextWithDemotedHeadings`,
+`Program_Main_LibraryDescriptionFile_SingleFile_HeadingsBelowTitle`,
+`Program_Main_LibraryDescriptionFileWithBomAndCrLf_OutputHasNoBomAndLfOnly`,
+`Program_Main_LibraryDescriptionFileEmpty_FallsBackToAssemblyDescription`,
+`Program_Main_LibraryDescriptionFilePathWithSpacesAndNonAscii_Read`,
+`Program_Main_LibraryDescriptionFileRelativePath_ResolvedAgainstCurrentDirectory`,
+`Program_Main_VhdlLibraryDescriptionFile_WritesDemotedLandingText`, and
+`Program_Main_CppLibraryDescriptionFile_WritesDemotedLandingText` (skipped when clang is not available).
+
+**Description file errors**: Verifies that a missing file and a file that is not valid UTF-8 exit with code 1, name
+the file or the encoding problem, and write no `api.md`. These scenarios are tested by
+`Program_Main_LibraryDescriptionFileMissing_ReturnsNonZeroAndNamesFile` and
+`Program_Main_LibraryDescriptionFileInvalidUtf8_ReturnsNonZero`.
+
+**Long inline description warning (boundary)**: Verifies that 21 lines and 2,001 characters write
+`Warning APIMARK001` with the counts and the file suggestion and exit zero, while exactly 20 lines (also with CRLF
+line endings and a trailing line ending), exactly 2,000 characters, and a long description file do not warn. These
+scenarios are tested by `Program_Main_InlineDescription21Lines_WarnsApimark001ExitsZero`,
+`Program_Main_InlineDescription20Lines_NoWarning`, `Program_Main_InlineDescriptionCrLf20Lines_NoWarning`,
+`Program_Main_InlineDescription2001Chars_Warns`, `Program_Main_InlineDescription2000Chars_NoWarning`, and
+`Program_Main_LibraryDescriptionFileLong_NoWarning`.
+
 **Title replaces the single-file top heading**: Verifies end to end that
 `--format single-file --title "Fixture Reference"` writes an `api.md` that starts with
 `# Fixture Reference` and contains no `API Reference` text. This scenario is tested by

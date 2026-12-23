@@ -28,6 +28,7 @@ sections:
               - ApiMarkCpp-CppEmitterSingleFile-EmitsClassScopedTypeAliasSection
               - ApiMarkCpp-CppEmitterSingleFile-UseConfiguredTitle
               - ApiMarkCpp-CppEmitterSingleFile-OmitTitlePromotesHeadings
+              - ApiMarkCpp-CppEmitterSingleFile-NestLandingTextHeadings
               - ApiMarkCpp-CppEmitterSingleFile-CompactMembersAsAnchoredEntries
               - ApiMarkCpp-CppEmitterSingleFile-RejectCompactLevelBeforeOpening
               - ApiMarkCpp-CppEmitterSingleFile-EmitsConceptSection
@@ -319,3 +320,11 @@ sections:
             tests:
               - CppEmitterSingleFile_Emit_MarkdownSignificantSignatures_EscapesHeadingsListsAndCells
               - CppEmitterSingleFile_Emit_CompactEscapedMembers_AnchorIsSlugOfRenderedText
+          - id: ApiMarkCpp-CppEmitterSingleFile-NestLandingTextHeadings
+            title: CppEmitterSingleFile shall write the library description as Markdown whose shallowest heading is at the namespace level, also when the title is omitted, writing its headings through the page writer so that with compact members no entry anchor repeats a heading id.
+            justification: |
+              The sections of a README used as the landing text belong beside the namespaces, below the
+              title; with compact members every id of the page must stay unique.
+            tests:
+              - CppEmitterSingleFile_Emit_NoTitleLandingTextWithHeadings_AtNamespaceLevel
+              - CppEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique

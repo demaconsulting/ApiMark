@@ -15,6 +15,7 @@ sections:
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-LabelOverloads
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-ReservedApiPageName
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-IndexUsesConfiguredTitle
+              - ApiMarkVhdl-VhdlEmitterGradualDisclosure-NestLandingTextHeadings
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-OmitEmptyEntitySections
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderTests
               - ApiMarkVhdl-VhdlEmitterGradualDisclosure-RenderArchitectureInternals
@@ -176,3 +177,10 @@ sections:
             tests:
               - VhdlEmitterGradualDisclosure_Emit_ExtendedParametersDifferingInCase_DescribeOwnParameters
               - VhdlEmitterGradualDisclosure_Emit_BasicParameterDifferingInCase_ShowsDescription
+          - id: ApiMarkVhdl-VhdlEmitterGradualDisclosure-NestLandingTextHeadings
+            title: VhdlEmitterGradualDisclosure shall write the library description on the api index page as Markdown whose shallowest heading is at level 2, below the page title and before the Entities and Packages sections.
+            justification: |
+              A README used as the landing text starts at #; written as it is, it would add a second
+              page title.
+            tests:
+              - VhdlEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedBelowTitle

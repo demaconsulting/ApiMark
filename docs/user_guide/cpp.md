@@ -66,6 +66,7 @@ apimark cpp [options]
 | `--format <value>` | Output format: `gradual` (file-per-type) or `single-file` (single `api.md`); default `gradual` |
 | `--library-name <name>` | Library name in the top heading (default: output directory name); see also `--title` |
 | `--library-description <d>` | Optional description for the library `api.md` introduction |
+| `--library-description-file <path>` | Read that description from a UTF-8 Markdown file (see *Landing Text* in the CLI guide) |
 | `--defines <values>` | Comma-separated preprocessor definitions (e.g. `MYLIB_API=,NDEBUG`) |
 | `--cpp-standard <std>` | C++ language standard passed to Clang (default: `c++17`) |
 | `--clang-path <path>` | Path to clang executable (default: auto-discovered, see *Prerequisites*) |
@@ -761,6 +762,7 @@ include structures, generated headers, or complex NuGet arrangements, use the
 | `ApiMarkApiHeaders` | *(unset)* | Glob and exclusion patterns selecting the documented headers (see below) |
 | `ApiMarkLibraryName` | `$(MSBuildProjectName)` | Library name used as the top-level heading in `api.md` |
 | `ApiMarkLibraryDescription` | *(unset)* | Optional description for the `api.md` introduction paragraph |
+| `ApiMarkLibraryDescriptionFile` | *(unset)* | Markdown file with that description, relative to the project folder |
 | `ApiMarkDefines` | *(unset)* | Semicolon-separated preprocessor definitions (e.g. `MYLIB_API=;NDEBUG`) |
 | `ApiMarkCppStandard` | `c++17` | C++ language standard passed to Clang |
 | `ApiMarkClangPath` | *(auto-discovered)* | Path to clang executable; overrides PATH / xcrun / vswhere discovery |

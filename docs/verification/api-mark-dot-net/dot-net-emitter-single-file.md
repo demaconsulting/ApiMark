@@ -394,3 +394,11 @@ cref references as plain code spans. Tested by `DotNetEmitterSingleFile_Emit_See
 
 **Value lines**: Arrange `DocWidget`. Expected: the `**Value:**` paragraphs of `Count` and of the indexer. Tested by
 `DotNetEmitterSingleFile_Emit_PropertyValue_RendersValueLine`.
+
+**Landing text headings at the namespace level**: Verifies that at depth 2 a landing text's `#` and `##` headings
+are written at levels 3 and 4, between the title and the first namespace heading at level 3. This scenario is tested
+by `DotNetEmitterSingleFile_Emit_LandingTextWithHeadings_AtNamespaceLevel`.
+
+**Landing heading colliding with a compact entry**: Verifies that with compact members a landing heading whose text,
+and so id, equals that of the first member entry keeps the id, and the entry is numbered past it, so no id repeats.
+This scenario is tested by `DotNetEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique`.

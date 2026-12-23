@@ -199,10 +199,28 @@ the open fence (character, length, and the content column of its list item), the
 and the list-item content-column stack (allocated at the first list item). Each call creates its
 own, so the method stays thread-safe.
 
+**FindHeadingSyntax(lines)** (internal static): runs the same line scan over a whole Markdown
+document for `MarkdownFragment` and returns each line with heading syntax as a
+`HeadingSyntaxLine` (line index, kind, index of the first `#`, `=`, or `-`, heading level, and
+the first line of a setext heading's paragraph). The kind tells the document's outline apart from
+container text: an ATX heading with nothing before its `#` run but up to three spaces and outside
+list items is `Atx`; an underline with nothing before it under a paragraph that was outside block
+quotes and list items on every line is `SetextUnderline`; all other heading syntax is `Nested`,
+at the index `EscapeHeadingSyntax` escapes. `Atx` and `SetextUnderline` end the paragraph, so a
+`---` right after them stays a thematic break. In addition, raw HTML blocks outside list items
+(the seven CommonMark start conditions, with their end conditions:
+`TryStartTopLevelHtmlBlock` and `IsHtmlBlockEnd`, with the `RawHtmlElements` and
+`BlockHtmlElements` name sets) are skipped, so their lines yield no heading. `EscapeHeadingSyntax`
+itself is unchanged: its callers pass doc comments, which hold no HTML blocks.
+
+**HeadingSyntaxKind** (internal enum) and **HeadingSyntaxLine** (internal record struct): the
+result type of `FindHeadingSyntax`.
+
 ### Error Handling
 
-- `Escape`, `EscapeCompact`, `CodeSpan`, and `EscapeHeadingSyntax` throw `ArgumentNullException`
-  for null input. Nothing else is detected; every string has an escaped form.
+- `Escape`, `EscapeCompact`, `CodeSpan`, `EscapeHeadingSyntax`, and `FindHeadingSyntax` throw
+  `ArgumentNullException` for null input. Nothing else is detected; every string has an escaped
+  form.
 
 ### Dependencies
 
@@ -224,3 +242,5 @@ N/A - the unit uses only the .NET base class library.
   rather than as code spans (a constructor, an unresolved `!:` cref, the type cell of an exception
   table), and `EscapeHeadingSyntax` for every rendered doc-comment text (multi-line, single-line,
   and example prose), applied while code blocks and code spans are still placeholders.
+- **MarkdownFragment** (ApiMarkCore) — `FindHeadingSyntax` to find the outline headings of an
+  embedded Markdown document and the container heading syntax to escape.

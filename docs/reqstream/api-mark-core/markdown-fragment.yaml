@@ -1,0 +1,96 @@
+---
+# MarkdownFragment unit requirements
+sections:
+  - title: ApiMarkCore Requirements
+    sections:
+      - title: MarkdownFragment Requirements
+        requirements:
+          - id: ApiMarkCore-MarkdownFragment-DemoteHeadings
+            title: MarkdownFragment shall write the shallowest outline heading of a Markdown document at the heading level the caller gives and every other outline heading the same number of levels below it as in the document, and shall report how many headings it wrote.
+            justification: |
+              A README starts at # and a separate landing file may start at ##; either way its sections
+              must sit directly below the page heading, keeping their own structure. The caller needs the
+              count to know whether the generated content after the document needs a heading of its own.
+            tests:
+              - MarkdownFragment_Write_AtxHeadings_DemotedRelativeToTopLevel
+              - MarkdownFragment_Write_ShallowestIsH2_MapsToTarget
+              - MarkdownFragment_Write_ReturnsHeadingCount
+          - id: ApiMarkCore-MarkdownFragment-ClampHeadingLevels
+            title: MarkdownFragment shall write a heading that would be deeper than level 6 at level 6.
+            justification: |
+              Markdown has six heading levels. Moving a deep document down could push its deepest
+              headings past level 6, where they would no longer be headings; clamping keeps every heading
+              and its text.
+            tests:
+              - MarkdownFragment_Write_DeepHeadings_ClampedAtSix
+              - MarkdownFragment_Write_TopLevelPastSix_ClampedAtSix
+          - id: ApiMarkCore-MarkdownFragment-RecognizeOutlineHeadings
+            title: MarkdownFragment shall take as the document's outline its top-level ATX headings, without their closing sequence, and its top-level setext headings (an equals-sign underline is level 1 and a hyphen underline level 2), joining a multi-line setext heading with single spaces and keeping a trailing number-sign run as text, and shall drop an ATX heading without text and keep a hyphen line after a blank line or a heading as a thematic break.
+            justification: |
+              READMEs use both heading styles. Written through the ATX headings of the page, each heading
+              must keep exactly the text it had, and lines that are not headings must keep their meaning.
+            tests:
+              - MarkdownFragment_Write_SetextEqualsAndDash_BecomeLevels1And2
+              - MarkdownFragment_Write_MultiLineSetext_JoinedWithSpaces
+              - MarkdownFragment_Write_SetextTextEndingWithHash_KeepsHash
+              - MarkdownFragment_Write_ClosingSequence_Removed
+              - MarkdownFragment_Write_EmptyAtxHeading_Dropped
+              - MarkdownFragment_Write_DashesAfterBlankLine_ThematicBreakKept
+              - MarkdownFragment_Write_DashesAfterAtxHeading_ThematicBreakKept
+          - id: ApiMarkCore-MarkdownFragment-KeepCodeAndHtml
+            title: MarkdownFragment shall copy the lines of fenced code blocks (also in list items and when unclosed), indented code blocks, and raw HTML blocks unchanged and take no heading from them.
+            justification: |
+              A shell comment in a code sample starts with #, and a README often opens with an HTML
+              banner block; neither is a heading, and changing them would change the sample or the HTML.
+            tests:
+              - MarkdownFragment_Write_HashLinesInBacktickAndTildeFences_Unchanged
+              - MarkdownFragment_Write_UnclosedFence_RestIsCode
+              - MarkdownFragment_Write_FenceInListItem_Unchanged
+              - MarkdownFragment_Write_IndentedCode_Unchanged
+              - MarkdownFragment_Write_RawHtmlBlock_Unchanged
+          - id: ApiMarkCore-MarkdownFragment-EscapeContainerHeadings
+            title: MarkdownFragment shall write heading syntax inside a block quote or a list item, and a setext underline under a quoted or listed paragraph, as text by adding a backslash before it.
+            justification: |
+              Such a heading would take a heading id that the page's anchor numbering never saw, but it
+              is not part of the document's outline either, so its words are kept as text.
+            tests:
+              - MarkdownFragment_Write_HeadingInBlockQuoteOrListItem_EscapedToText
+          - id: ApiMarkCore-MarkdownFragment-WriteHeadingsThroughWriter
+            title: MarkdownFragment shall write the document's headings through the page writer's heading method, so that a page writer that numbers heading ids gives every heading and anchor of the page a unique id.
+            justification: |
+              Single-file output with compact members gives every member entry an anchor that must avoid
+              every heading id of the page; a heading written as raw text would bypass that numbering and
+              could repeat an anchor's id.
+            tests:
+              - MarkdownFragment_Write_WithCompactHeadingWriter_HeadingCollidingWithEntry_AnchorsUnique
+          - id: ApiMarkCore-MarkdownFragment-NormalizeText
+            title: MarkdownFragment shall remove a leading byte order mark, convert CRLF and lone CR line endings to LF, write each run of text between headings as one block without its leading and trailing blank lines, and otherwise keep the text, links, images, and non-ASCII characters exactly, so that a document without headings is written as one block equal to its input.
+            justification: |
+              Files saved on Windows often start with a byte order mark and use CRLF; the generated pages
+              use LF only. Plain landing text written before this feature existed must produce the same
+              output as before, and text the tool cannot correct, such as relative links, is left to the
+              author.
+            tests:
+              - MarkdownFragment_Write_LeadingBom_Removed
+              - MarkdownFragment_Write_CrLfAndCr_NormalizedToLf
+              - MarkdownFragment_Write_BlankLinesAroundText_Trimmed
+              - MarkdownFragment_Write_NoHeadings_SingleParagraphIdenticalToInput
+              - MarkdownFragment_Write_NonAscii_PreservedExactly
+              - MarkdownFragment_Write_RelativeLinksAndImages_LeftAsWritten
+              - MarkdownFragment_Write_LargeText_10000Lines_AllHeadingsAndTextWritten
+          - id: ApiMarkCore-MarkdownFragment-ReportEmptyDocument
+            title: MarkdownFragment shall report a document that is empty or holds only white space and headings without text as empty, and write nothing for it.
+            justification: |
+              An empty landing file means no landing text, the same as an empty description, so the
+              caller can fall back to another description.
+            tests:
+              - MarkdownFragment_Parse_EmptyOrWhitespace_IsEmpty
+          - id: ApiMarkCore-MarkdownFragment-RejectInvalidArguments
+            title: MarkdownFragment shall throw ArgumentNullException for a null document or writer and ArgumentOutOfRangeException for a heading level below 1.
+            justification: |
+              These are programming errors of the caller; failing at once names the misuse instead of
+              writing a broken page.
+            tests:
+              - MarkdownFragment_Parse_Null_Throws
+              - MarkdownFragment_Write_NullWriter_Throws
+              - MarkdownFragment_Write_TopLevelBelowOne_Throws

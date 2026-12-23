@@ -15,4 +15,7 @@ package ApiMarkCpp_CppEmitterSingleFile {
 
     // Escapes C++ names, signatures, and types so they render literally in Markdown
     dependency CppEmitterSingleFile to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
+
+    // Writes the library description as Markdown, its headings demoted below the page heading
+    dependency CppEmitterSingleFile to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

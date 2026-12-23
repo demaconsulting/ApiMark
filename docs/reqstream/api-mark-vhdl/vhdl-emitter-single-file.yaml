@@ -12,6 +12,7 @@ sections:
             children:
               - ApiMarkVhdl-VhdlEmitterSingleFile-UseConfiguredTitle
               - ApiMarkVhdl-VhdlEmitterSingleFile-OmitTitlePromotesHeadings
+              - ApiMarkVhdl-VhdlEmitterSingleFile-NestLandingTextHeadings
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderSubprogramLikeMember
               - ApiMarkVhdl-VhdlEmitterSingleFile-RenderProtectedTypeMethods
               - ApiMarkVhdl-VhdlEmitterSingleFile-LabelOverloads
@@ -192,3 +193,10 @@ sections:
             tests:
               - VhdlEmitterSingleFile_Emit_ExtendedParametersDifferingInCase_DescribeOwnParameters
               - VhdlEmitterSingleFile_Emit_BasicParameterDifferingInCase_ShowsDescription
+          - id: ApiMarkVhdl-VhdlEmitterSingleFile-NestLandingTextHeadings
+            title: VhdlEmitterSingleFile shall write the library description as Markdown whose shallowest heading is at the level of the Entities and Packages sections, one level below the top heading.
+            justification: |
+              The sections of a README used as the landing text belong beside the Entities and Packages
+              sections, below the title.
+            tests:
+              - VhdlEmitterSingleFile_Emit_LandingTextWithHeadings_AtSectionLevel

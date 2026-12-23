@@ -26,7 +26,51 @@ Set `ApiMarkLanguage` explicitly to override automatic detection.
 | `ApiMarkKeepStalePages` | `false` | Set to `true` to keep pages of removed items (`--keep-stale-pages`) |
 | `ApiMarkLanguage` | _(inferred)_ | Override language detection: `dotnet` or `cpp` |
 | `ApiMarkPackDocs` | `false` | Include the `api/` folder in the NuGet package (C# only) |
+| `ApiMarkLibraryDescription` | _(unset)_ | Landing text at the top of `api.md`, passed as `--library-description` |
+| `ApiMarkLibraryDescriptionFile` | _(unset)_ | Markdown file with the landing text, such as `README.md` (see *Landing Text*) |
 | `DisableApiMark` | _(unset)_ | Set to `true` to disable generation entirely |
+
+## Landing Text
+
+The text at the top of `api.md` can come from a Markdown file instead of a project property, so a package README that
+is already packed with `PackageReadmeFile` can also be the landing text of the API reference, with no copy to keep in
+step and no XML escaping:
+
+```xml
+<PropertyGroup>
+  <PackageReadmeFile>README.md</PackageReadmeFile>
+  <ApiMarkLibraryDescriptionFile>README.md</ApiMarkLibraryDescriptionFile>
+</PropertyGroup>
+```
+
+- A relative path is relative to the project folder. The file is read as UTF-8, and its headings move below the page
+  title, so a README that starts at `#` can be used as it is (see *Landing Text* in the *Command-Line Interface*
+  guide). Use absolute URLs for links and images in the file, because they are written as they are.
+- Setting both `ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` fails the build. An empty
+  `ApiMarkLibraryDescription` is not passed, so it never conflicts.
+- Every build regenerates the pages, so an edit to only the Markdown file is picked up by the next `dotnet build`. The
+  file is also added as an `UpToDateCheckInput` item, so the Visual Studio fast up-to-date check of SDK projects
+  (`.csproj`) rebuilds the project when only the file changed. The Visual Studio up-to-date check of C++ projects
+  (`.vcxproj`) does not read these items: after editing only the Markdown file there, rebuild the project.
+
+## Warnings
+
+ApiMark reports advice as MSBuild warnings with an `APIMARK` code. A warning never fails the build, and the standard
+`NoWarn` property silences it:
+
+| Code | Meaning |
+| --- | --- |
+| `APIMARK001` | `ApiMarkLibraryDescription` is longer than 20 lines or 2,000 characters; consider `ApiMarkLibraryDescriptionFile` |
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);APIMARK001</NoWarn>
+</PropertyGroup>
+```
+
+A warning is reported once per build, even when several `ApiMarkOutput` items run the tool. `NoWarn` works through
+`MSBuildWarningsAsMessages`, which the common MSBuild targets fill from it; a project without the common targets can
+set `MSBuildWarningsAsMessages` directly.
 
 ## Multiple Output Trees
 

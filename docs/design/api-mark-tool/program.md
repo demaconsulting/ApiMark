@@ -25,6 +25,10 @@ version string read from `AssemblyInformationalVersionAttribute` via reflection,
 fallback to `AssemblyVersion`, then `"0.0.0"`. Used by `PrintBanner`
 and `Run` when responding to `--version`.
 
+**Program constants** (private `const`): `MaxInlineDescriptionLines` (`20`) and `MaxInlineDescriptionCharacters`
+(`2000`), the limits of an inline `--library-description` above which `LongInlineDescriptionWarningCode`
+(`"APIMARK001"`) is written.
+
 **Context** (`Cli/Context.cs`): See *Cli Subsystem Design* (`cli.md`) and
 *Context Unit Design* (`cli/context.md`) for the full data model and interface.
 
@@ -92,6 +96,14 @@ the generator, and calls `Parse` then `Emit`.
   `context.WriteError("Error: --title and --no-title cannot be used together.")` and exits
   without constructing the generator. Silently preferring one would hide a contradictory
   configuration, for example from MSBuild properties merged from several files.
+- Rejects a non-blank `--library-description` combined with a non-blank
+  `--library-description-file` with `Error: --library-description and --library-description-file cannot be
+  used together (MSBuild: ApiMarkLibraryDescription and ApiMarkLibraryDescriptionFile).` and exits without
+  constructing the generator, for the same reason. A blank value counts as not given, as the MSBuild task
+  forwards no empty property.
+- Calls `WarnOnLongInlineDescription` after the option checks and before the generator is built.
+- Inside the `try` block, calls `ReadLandingText` before `CreateGenerator`, so a missing or invalid file fails
+  (through the catch-all `context.WriteError`) before any page is written or deleted.
 - Enforces the single-file format depth constraint: if `Format` is `SingleFile` and
   `HeadingDepth` is greater than `GetMaxSingleFileDepth(context)`, calls
   `context.WriteError` with the diagnostic `--depth must be 1-{max} for single-file output
@@ -114,7 +126,7 @@ the generator, and calls `Parse` then `Emit`.
   failing. This ordering is mandatory: `Emit` disposes generator-owned parsed
   state (for example, the DotNet assembly), so the coverage check must run
   strictly between `Parse` and `Emit`.
-- Calls `CreateGenerator(context)`, then `generator.Parse(context)` to get an
+- Calls `CreateGenerator(context, landingText)`, then `generator.Parse(context)` to get an
   `IApiEmitter`, resolves the output folder once through the run's scope
   (`context.Scope.Resolve(context.Output)`, against the working directory captured when the
   context was created), constructs the `FileMarkdownWriterFactory` for that folder, then calls
@@ -148,6 +160,28 @@ error is fixed. A page list that cannot be written is reported by `OutputManifes
 as a `Warning:` line; any other exception while recording, expected or not, is written as a
 `Warning:` line here and not rethrown, so the emit error is always the one the user sees.
 
+**Program.WarnOnLongInlineDescription** (private static): Writes the coded warning `APIMARK001` through
+`IContext.WriteWarning` when the inline `--library-description` is longer than `MaxInlineDescriptionLines` (20)
+lines or `MaxInlineDescriptionCharacters` (2,000) characters. The text is measured after `\r\n` and lone `\r` become
+`\n` and the trailing `\n` are removed, so CRLF counts as one line break and a final line ending adds no line; lines
+are the `\n`-separated lines and characters are `string.Length`. Exactly the limits do not warn. The message names
+the counts and suggests `--library-description-file` (MSBuild: `ApiMarkLibraryDescriptionFile`), for example the
+package README. A warning never changes the exit code, and a description file is never measured.
+
+**Program.ReadLandingText** (private static): Returns the landing text: the content of the
+`--library-description-file` when one was given, otherwise the inline `--library-description`.
+
+- The file is an operator-named input and is read with plain .NET I/O (see *FileScope*). The path is resolved
+  through `context.Scope.Resolve` against the working directory captured when the context was created, as
+  `--output` is; the MSBuild task starts the tool in the project folder, so there it is relative to the project.
+- The bytes are decoded with a strict `UTF8Encoding` (`throwOnInvalidBytes: true`) and a leading byte order mark
+  is removed; line endings are left to `MarkdownFragment` and the writer.
+- A missing file throws `FileNotFoundException` (`Library description file '<path>' was not found ('<full
+  path>').`); invalid UTF-8 throws `InvalidDataException` (`... is not valid UTF-8 ...`). Both reach the
+  catch-all of `RunToolLogic`: `Error:` and exit code 1.
+- A file holding only white space returns `null`, the same as no description, so .NET falls back to the
+  `AssemblyDescriptionAttribute`.
+
 **Program.GetMaxSingleFileDepth** (private static): Returns the largest `--depth` value that keeps every single-file
 heading at H6 or above: 3 (three levels below the first heading: namespace, type, member), plus 1 when `NoTitle` is set
 because the top heading level is removed, plus 1 when `CompactMembers` is set because the member level is written as
@@ -179,7 +213,8 @@ a build failure via `context.WriteError` when the configured severity is
 **Program.CreateGenerator** (private static): Constructs and returns an
 `IApiGenerator` configured from the parsed context.
 
-- *Parameters*: `Context context` — fully parsed CLI context.
+- *Parameters*: `Context context` — fully parsed CLI context; `string? landingText` — the library description
+  from `ReadLandingText`, or `null` when none was given.
 - *Returns*: `IApiGenerator` — language-specific generator instance.
 - *Preconditions*: `context.Language` must be a recognized, implemented subcommand.
 - Throws `ArgumentException` for invalid `Visibility` values; throws
@@ -197,7 +232,7 @@ a build failure via `context.WriteError` when the configured severity is
   targets against the referenced assemblies alongside the primary assembly and
   exclude patterns.
 - For the `dotnet` language, `DotNetGeneratorOptions.LibraryDescription` is
-  populated from `context.LibraryDescription`, mirroring the equivalent cpp
+  populated from the `landingText` parameter (the file text or the inline description), mirroring the equivalent cpp
   (`CppGeneratorOptions.Description`) and vhdl (`VhdlGeneratorOptions.Description`)
   mappings below, so the `dotnet` subcommand also honors an explicitly-supplied
   `--library-description` / `ApiMarkLibraryDescription` override for the `api.md`

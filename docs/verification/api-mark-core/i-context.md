@@ -27,6 +27,8 @@ IContext verification. Interface contract compliance is enforced at compile time
 - `InMemoryContext.WriteError` throws `ArgumentNullException` when passed null.
 - Messages written to both channels in a defined sequence appear in that exact order
   within each channel, with no reordering.
+- `WriteWarning` writes exactly one line, `Warning {code}: {message}`, to `Lines` and
+  nothing to `Errors`, and throws `ArgumentNullException` for a null code or message.
 
 ### Test Scenarios
 
@@ -60,3 +62,11 @@ interface (`IContext-RejectNullWriteError`). This scenario is tested by
 `WriteLine` and `WriteError` accumulate messages in the exact order they were written,
 with no reordering between or within channels. This scenario is tested by
 `InMemoryContext_MultipleMessages_MaintainCallOrder`.
+
+**WriteWarning writes one coded line**: Verifies that the default `WriteWarning` method,
+called through the interface, writes `Warning APIMARK001: {message}` to the informational
+channel and nothing to the error channel, so a warning never fails a run. This scenario is
+tested by `IContext_WriteWarning_WritesCodedWarningLine`.
+
+**WriteWarning rejects null arguments**: Verifies that a null code or a null message throws
+`ArgumentNullException`. This scenario is tested by `IContext_WriteWarning_NullArguments_Throw`.

@@ -71,6 +71,7 @@ sections:
                 children:
                   - ApiMarkTool-Cli-Context-ParseLibraryName
                   - ApiMarkTool-Cli-Context-ParseLibraryDescription
+                  - ApiMarkTool-Cli-Context-ParseLibraryDescriptionFile
                   - ApiMarkTool-Cli-Context-ParseDefines
                   - ApiMarkTool-Cli-Context-ParseCppStandard
                 tests:
@@ -95,6 +96,15 @@ sections:
                   by any single language backend.
                 tests:
                   - Context_Create_WithLibraryDescriptionOption_SetsLibraryDescription
+              - id: ApiMarkTool-Cli-Context-ParseLibraryDescriptionFile
+                title: Context shall parse the --library-description-file option, shared by the dotnet, C++, and VHDL subcommands, and store its path as given in the LibraryDescriptionFile property, rejecting the option without a value or followed by another option.
+                justification: |
+                  The landing text can come from a Markdown file such as the package README. The path is
+                  kept as given so the program can resolve it against the current folder and name it as the
+                  user wrote it in error messages.
+                tests:
+                  - Context_Create_WithLibraryDescriptionFile_SetsProperty
+                  - Context_Create_LibraryDescriptionFileWithoutValue_Throws
               - id: ApiMarkTool-Cli-Context-ParseDefines
                 title: Context shall parse the --defines option and store the comma-separated values in the Defines array.
                 justification: |
