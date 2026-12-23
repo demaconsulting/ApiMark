@@ -1279,6 +1279,12 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   boolean — is ignored by the shared JSON helpers (`GetStringProperty`, `GetKind`,
   `GetName`, `GetStorageClass`, `GetQualType`, `GetBoolProperty`), as if it were not
   printed, and so is any property of a node that is not an object; parsing continues.
+- A tree of a shape clang does not print is skipped where it holds no declaration the
+  walk can read: a root that is not an object, an `inner` of the root, a namespace, or a
+  class that is not an array, and an element of an `inner` array that is not an object
+  (`WalkTranslationUnit`, `WalkNodes`, `BuildClass`, `UpdateCurrentFile`); parsing
+  continues. Other places of the walk still read nested values without a type check; see
+  the fuzz testing guide for the open class.
 
 ### External Interfaces
 

@@ -270,6 +270,11 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   of `clang-ast` (libFuzzer `-fork=2 -ignore_crashes=1`, 57 crash inputs, all of this class or the next one). Fixed:
   such a value is ignored, as if it were not printed. A named unit test of `ClangAstParser` covers it. Repro:
   `clang-ast/regression-kind-of-unexpected-type.seed` (100 bytes).
+- ApiMark `ClangAstParser`: a root that is not an object (44 of the 57 survey inputs), an `inner` of the root or of a
+  class that is not an array, and an element of an `inner` array that is not an object made the walk throw
+  `InvalidOperationException`. Found by the same survey run. Fixed: such a part holds no declaration the walk can read
+  and is skipped. A named unit test of `ClangAstParser` covers it. Repro: `clang-ast/regression-root-of-unexpected-type.seed`
+  (21 bytes) and `regression-inner-element-of-unexpected-type.seed` (53 bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).

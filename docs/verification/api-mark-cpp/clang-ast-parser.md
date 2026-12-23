@@ -1200,6 +1200,13 @@ and that the struct is still returned with its ordinary field. A regression test
 `clang-ast` fuzz campaign, whose input is kept as a seed of the fuzz corpus. Tested by
 `ClangAstParser_WalkTranslationUnit_NodePropertiesOfUnexpectedType_AreIgnored`.
 
+**Tree of an unexpected shape**: Verifies, on synthetic clang output converted without running clang, that a root that
+is a string, a number, `true`, or an array, and a root `inner` that is an object or a number, give no class instead of
+failing, and that in a root `inner` that also holds a number, a string, `null`, and an array, a struct whose `inner` is
+an object and a struct whose `inner` also holds a number and a string are both converted, the second with its field. A
+regression test for a defect found by the first `clang-ast` fuzz campaign, whose inputs are kept as seeds of the fuzz
+corpus. Tested by `ClangAstParser_WalkTranslationUnit_TreeOfUnexpectedShape_IsSkipped`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.

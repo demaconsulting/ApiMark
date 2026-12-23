@@ -1995,13 +1995,18 @@ internal sealed partial class ClangAstParser
     ///     Walks the <c>TranslationUnitDecl</c> root element and dispatches its
     ///     top-level children to the appropriate parse methods.
     /// </summary>
+    /// <remarks>
+    ///     A root that is not an object, or an <c>inner</c> that is not an array, holds no declaration the walk can
+    ///     read, so nothing is walked; clang always prints an object with an array, but the shape of its output
+    ///     changes between versions, and the walk must not fail on it.
+    /// </remarks>
     /// <param name="root">The root JSON element of the clang AST dump.</param>
     private void WalkTranslationUnit(JsonElement root)
     {
         _root = root;
 
         // The global namespace corresponds to an empty qualified name
-        if (!root.TryGetProperty(InnerProperty, out var inner))
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(InnerProperty, out var inner))
         {
             return;
         }
@@ -2018,6 +2023,8 @@ internal sealed partial class ClangAstParser
     ///     <c>typedef</c> that declares it (<c>typedef struct { ... } point;</c>), the record or enum is
     ///     documented under the typedef's name instead of the typedef (see <see cref="ParseTypedefNamedTag"/>);
     ///     any other next node drops it, because an unnamed type without a typedef name cannot be named.
+    ///     An <c>inner</c> that is not an array holds no node, and an element that is not an object has no kind,
+    ///     so it is skipped like a node of an unknown kind.
     /// </remarks>
     /// <param name="inner">The JSON array of child nodes to iterate.</param>
     /// <param name="nsQualName">
@@ -2025,6 +2032,11 @@ internal sealed partial class ClangAstParser
     /// </param>
     private void WalkNodes(JsonElement inner, string nsQualName)
     {
+        if (inner.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
         JsonElement? pendingUnnamedTag = null;
         foreach (var node in inner.EnumerateArray())
         {
@@ -2058,7 +2070,7 @@ internal sealed partial class ClangAstParser
 
                 case CxxRecordDeclKind:
                     // Only process complete definitions (not forward declarations)
-                    if (node.TryGetProperty(CompleteDefinitionProperty, out var cd) && cd.GetBoolean())
+                    if (GetBoolProperty(node, CompleteDefinitionProperty))
                     {
                         ParseClass(node, nsQualName, null);
                     }
@@ -3192,7 +3204,7 @@ internal sealed partial class ClangAstParser
         _enclosingScopes.Add((TemplateFreeName(name), false));
         try
         {
-            if (node.TryGetProperty(InnerProperty, out var inner))
+            if (node.TryGetProperty(InnerProperty, out var inner) && inner.ValueKind == JsonValueKind.Array)
             {
                 foreach (var child in inner.EnumerateArray())
                 {
@@ -9766,11 +9778,16 @@ internal sealed partial class ClangAstParser
     ///     a non-empty <c>loc</c> but no recorded origin is in a file that is not owned, so the
     ///     current file is cleared. A node without a location or with an empty location, and a
     ///     node the replay never records (a comment, parameter, or non-declaration), leaves the
-    ///     state unchanged.
+    ///     state unchanged, and so does an element that is not an object.
     /// </remarks>
     /// <param name="node">The JSON node being walked.</param>
     private void UpdateCurrentFile(JsonElement node)
     {
+        if (node.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
         if (node.TryGetProperty("id", out var idElement) &&
             idElement.ValueKind == JsonValueKind.String &&
             _nodeOrigins.TryGetValue(idElement.GetString()!, out var origin))

@@ -7627,6 +7627,53 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a tree of a shape clang does not print is skipped where it holds no declaration the walk can
+    ///     read, instead of failing the conversion: a root that is not an object, an <c>inner</c> that is not an array
+    ///     (of the root or of a class), and elements of an <c>inner</c> array that are not objects. The classes around
+    ///     them are still converted.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-root-of-unexpected-type.seed</c>): the walk read the root, the
+    ///     <c>inner</c> arrays, and their elements with <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/>
+    ///     and <see cref="JsonElement.EnumerateArray"/>, which throw <see cref="InvalidOperationException"/> for a value
+    ///     of another type.
+    /// </remarks>
+    /// <param name="ast">The JSON text of the output; <c>FILE</c> stands for the selected header as a JSON string.</param>
+    /// <param name="expectedClasses">The number of classes expected in the result.</param>
+    [Theory]
+    [InlineData("\"TranslationUnitDecl\"", 0)]
+    [InlineData("5", 0)]
+    [InlineData("true", 0)]
+    [InlineData("[{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":7,\"file\":FILE},\"name\":\"A\",\"completeDefinition\":true}]", 0)]
+    [InlineData("{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":{}}", 0)]
+    [InlineData("{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":5}", 0)]
+    [InlineData(
+        "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[5,\"x\",null,[]," +
+        "{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":7,\"file\":FILE,\"line\":1,\"col\":8,\"tokLen\":6},\"name\":\"Widget\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":{}}," +
+        "{\"id\":\"0x20\",\"kind\":\"CXXRecordDecl\",\"loc\":{\"offset\":30,\"line\":2,\"col\":8,\"tokLen\":6},\"name\":\"Gadget\"," +
+        "\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[7,\"y\"," +
+        "{\"id\":\"0x21\",\"kind\":\"FieldDecl\",\"loc\":{\"offset\":45,\"line\":3,\"col\":9,\"tokLen\":5},\"name\":\"value\",\"type\":{\"qualType\":\"int\"}}]}]}",
+        2)]
+    public void ClangAstParser_WalkTranslationUnit_TreeOfUnexpectedShape_IsSkipped(string ast, int expectedClasses)
+    {
+        // Arrange: the selected header in place of FILE
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkTreeShapeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = ast.Replace("FILE", JsonSerializer.Serialize(header), StringComparison.Ordinal);
+        var options = new CppGeneratorOptions { LibraryName = "TreeShape", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: only the classes of the readable parts are converted, the field of the second one included
+        var classes = result.Namespaces.SelectMany(ns => ns.Classes).ToList();
+        Assert.Equal(expectedClasses, classes.Count);
+        Assert.All(classes.Where(c => c.Name == "Gadget"), gadget => Assert.Equal("value", Assert.Single(gadget.Fields).Name));
+    }
+
+    /// <summary>
     ///     Validates that a member of a class template whose location <c>offset</c> is not a number, which clang
     ///     never prints, is ignored when the members of the template definition are matched with the members of its
     ///     instantiations: the conversion succeeds and the class whose using-declaration started the match is
