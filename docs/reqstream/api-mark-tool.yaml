@@ -317,3 +317,12 @@ sections:
           that the SBOM omits hides a component (and its license and vulnerabilities) from that assessment.
         tests:
           - ApiMarkTool_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary
+      - id: ApiMarkTool-PackageSbomShippedOnly
+        title: ApiMarkTool shall embed in its NuGet package an SBOM that names no package used only to build it.
+        tags: [system]
+        justification: |
+          The SBOM is the inventory of what the package delivers. Analyzers, SourceLink, and the SBOM
+          generator build the tool but never reach a user; listing them as components inflates the
+          inventory and raises license and vulnerability findings for software the user does not receive.
+        tests:
+          - ApiMarkTool_NuGetPackage_Sbom_ExcludesBuildOnlyPackages

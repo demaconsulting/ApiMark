@@ -805,7 +805,6 @@ reviews:
       - docs/verification/api-mark-msbuild/api-mark-task.md
       - src/ApiMark.MSBuild/ApiMarkTask.cs
       - src/ApiMark.MSBuild/build/DemaConsulting.ApiMark.MSBuild.targets
-      - src/ApiMark.Sbom.targets
       - test/ApiMark.MSBuild.Tests/ApiMarkTaskTests.cs
       - test/ApiMark.MSBuild.Tests/FixturePaths.cs
       - test/ApiMark.MSBuild.PackageTests/**/*.cs
@@ -1022,6 +1021,12 @@ reviews:
       - docs/reqstream/ots/tools/sarifmark.yaml
       - docs/design/ots/tools/sarifmark.md
       - docs/verification/ots/tools/sarifmark.md
+  - id: OTS-SbomMark
+    title: Review that SbomMark Provides Required Functionality
+    paths:
+      - docs/reqstream/ots/tools/sbommark.yaml
+      - docs/design/ots/tools/sbommark.md
+      - docs/verification/ots/tools/sbommark.md
   - id: OTS-SharpFuzz
     title: Review that SharpFuzz Provides Required Functionality
     paths:

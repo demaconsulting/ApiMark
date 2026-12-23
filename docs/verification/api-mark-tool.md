@@ -57,6 +57,7 @@ needed.
   the pattern that selects its files.
 - The SBOM embedded in the packed tool package names a package for every third-party assembly the
   package ships.
+- The SBOMs embedded in the packed tool package name no package used only to build it.
 - Rerunning the built tool after a type was removed, and again after a switch to single-file output,
   deletes exactly the pages of its earlier runs that it did not write again and the folders this leaves
   empty, and never touches a file the user put in the output folder.
@@ -217,11 +218,18 @@ suffix), and that no file is created. This scenario is tested by
 **The embedded SBOM lists every bundled third-party library**: Opens the packed
 `DemaConsulting.ApiMark.Tool` `.nupkg`, lists the third-party assemblies it ships (every assembly that
 is not one of ApiMark's own `ApiMark.*` assemblies), and asserts that
-`_manifest/spdx_2.2/manifest.spdx.json` names a package for each of them, and that the package itself
+`_manifest/spdx_2.3/manifest.spdx.json` names a package for each of them, and that the package itself
 is recorded with the version it was packed with instead of the `0.0.0` placeholder. This scenario is
 tested by `ApiMarkTool_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary` in
 `test/ApiMark.MSBuild.PackageTests/`, which runs against the packages that `build.ps1` and CI pack into
 `test/packages`.
+
+**The embedded SBOMs name no build-only package**: Opens the packed `DemaConsulting.ApiMark.Tool` `.nupkg`
+and asserts that neither `_manifest/spdx_2.3/manifest.spdx.json` nor
+`_manifest/cyclonedx_1.6/manifest.cdx.json` names an analyzer, SourceLink, MSBuild, or SBOM generator package,
+and that the CycloneDX SBOM marks no component as excluded from the delivery (requirement
+`ApiMarkTool-PackageSbomShippedOnly`). This scenario is tested by
+`ApiMarkTool_NuGetPackage_Sbom_ExcludesBuildOnlyPackages`.
 
 **Landing text from a Markdown file**: Runs the tool with `--library-description-file` for `dotnet` (gradual and
 single-file), `cpp`, and `vhdl`, and checks the landing text with its headings one level below the title, a

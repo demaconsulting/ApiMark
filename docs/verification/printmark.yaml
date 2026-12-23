@@ -86,6 +86,7 @@ parts:
       - ots/tools/reqstream.md
       - ots/tools/reviewmark.md
       - ots/tools/sarifmark.md
+      - ots/tools/sbommark.md
       - ots/tools/sharpfuzz.md
       - ots/tools/sonarmark.md
       - ots/tools/sonarscanner.md

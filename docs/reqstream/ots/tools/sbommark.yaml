@@ -1,0 +1,40 @@
+---
+# SbomMark OTS requirements
+#
+# Requirements for SbomMark, which generates the software bills of materials (SBOMs) embedded in the
+# tool and MSBuild packages and verifies them against the packages.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: SbomMark Requirements
+        requirements:
+          - id: ApiMark-OTS-SbomMark-Generate
+            title: SbomMark shall embed a CycloneDX and an SPDX SBOM in each NuGet package during packing.
+            justification: |
+              DemaConsulting.SbomMark.MSBuild runs during 'dotnet pack' and embeds a CycloneDX 1.6 and an
+              SPDX 2.3 SBOM in the tool and MSBuild packages. It reads the restore graph of the packed
+              project, and of the tool that the MSBuild package bundles, so the SBOMs list every library the
+              packages ship; it leaves the packages that only build them out. The self-validation of the
+              same SbomMark version proves the generation of both formats and its determinism.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_GenerateBothFormats
+              - SbomMarkTool_GenerateDeterminism
+
+          - id: ApiMark-OTS-SbomMark-Verify
+            title: >-
+              SbomMark shall verify that the SBOMs embedded in a package describe the files of the package,
+              and fail on a conformance finding of the profile it checks.
+            justification: |
+              CI runs 'sbommark verify' and 'sbommark check --profile ntia-2021' on each package it
+              uploads for publishing, so a package whose SBOMs do not match its files, or lack an NTIA
+              minimum element, fails the build and is never published. The self-validation proves that verification passes for a matching package, detects a
+              modified or removed file, and that the check fails on a finding and passes a clean document.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_VerifyPackage
+              - SbomMarkTool_VerifyDetectsModifiedFile
+              - SbomMarkTool_VerifyDetectsRemovedFile
+              - SbomMarkTool_CheckFailsOnFinding
+              - SbomMarkTool_CheckPassesCleanDocument

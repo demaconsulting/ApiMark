@@ -26,6 +26,10 @@
   Pandoc accepted; code formatting or spelled-out characters fixed it (docs/reqstream)
 - [2026-12-23] lint.ps1 stopped reporting at the first failing check, so a second problem only appeared on the next run
   (lint.ps1 -All)
+- [2026-12-23] Under machine load, build.ps1 -All failed two clang tests at their 120 s timeout and the fuzz replay
+  hang-timing test; each passed when rerun alone (ApiMark.Cpp.Tests, ApiMark.Fuzz.Tests)
+- [2026-12-23] SbomMark's default BSI profile prints SBM7206/7207/7212/7308 warnings on every pack without failing it;
+  SBM7207 clears only with a recorded human license review (SbomMarkConclude items)
 
 ## False Positives and Analyzer Exceptions
 

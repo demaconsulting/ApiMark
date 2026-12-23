@@ -113,6 +113,13 @@
         "sharpfuzz"
       ],
       "rollForward": false
+    },
+    "demaconsulting.sbommark.tool": {
+      "version": "0.2.0",
+      "commands": [
+        "sbommark"
+      ],
+      "rollForward": false
     }
   }
 }

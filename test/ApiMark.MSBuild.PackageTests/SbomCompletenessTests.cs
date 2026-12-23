@@ -6,16 +6,20 @@ using Xunit;
 namespace ApiMark.MSBuild.PackageTests;
 
 /// <summary>
-///     Package-level tests that verify the SBOM embedded in each ApiMark NuGet package lists every
-///     third-party library the package ships.
+///     Package-level tests that verify the SBOMs embedded in each ApiMark NuGet package list every
+///     third-party library the package ships, and only what it ships.
 /// </summary>
 /// <remarks>
-///     <c>Microsoft.Sbom.Targets</c> only sees the package graph it is pointed at. Libraries that reach a
-///     package through a <c>ProjectReference</c> (for example <c>Mono.Cecil</c> via <c>ApiMark.DotNet</c>)
-///     are missing from the SBOM unless the build stages the referenced projects' restore graphs
-///     (see <c>src/ApiMark.Sbom.targets</c>). These tests open each packed <c>.nupkg</c>, list the
+///     SbomMark (<c>DemaConsulting.SbomMark.MSBuild</c>) embeds a CycloneDX 1.6 and an SPDX 2.3 SBOM in each
+///     package on <c>dotnet pack</c>. It reads the restore graph of the packed project, which covers the
+///     libraries that reach the tool package through a <c>ProjectReference</c> (for example <c>Mono.Cecil</c>
+///     via <c>ApiMark.DotNet</c>); the MSBuild package names the restore graph of the tool it bundles under
+///     <c>tools/</c> with an <c>SbomMarkAssetsFile</c> item. These tests open each packed <c>.nupkg</c>, list the
 ///     third-party assemblies it contains (everything except ApiMark's own <c>ApiMark.*</c> assemblies) and
-///     assert that each one belongs to a package named in <c>_manifest/spdx_2.2/manifest.spdx.json</c>.
+///     assert that each one belongs to a package named in <c>_manifest/spdx_2.3/manifest.spdx.json</c>, and
+///     that neither SBOM names a build-only package (analyzers, SourceLink, the MSBuild reference assemblies,
+///     SbomMark itself). <c>Polyfill</c> is not build-only: it is a source-only package whose code is compiled
+///     into the shipped assemblies, so SbomMark lists it as shipped.
 ///
 ///     The tests read the packages from the same directory as <see cref="PackageIntegrationTests"/> and are
 ///     skipped when a package has not been packed there.
@@ -28,8 +32,26 @@ public class SbomCompletenessTests
     /// <summary>Package ID of the MSBuild package.</summary>
     private const string MsbuildPackageId = "DemaConsulting.ApiMark.MSBuild";
 
-    /// <summary>Location of the SBOM inside a package.</summary>
-    private const string SbomEntryName = "_manifest/spdx_2.2/manifest.spdx.json";
+    /// <summary>Location of the SPDX SBOM inside a package.</summary>
+    private const string SpdxEntryName = "_manifest/spdx_2.3/manifest.spdx.json";
+
+    /// <summary>Location of the CycloneDX SBOM inside a package.</summary>
+    private const string CycloneDxEntryName = "_manifest/cyclonedx_1.6/manifest.cdx.json";
+
+    /// <summary>
+    ///     Name prefixes of the build-only packages the projects reference (analyzers, SourceLink, the
+    ///     compile-only MSBuild reference assemblies the MSBuild host provides, and the SBOM generator), none
+    ///     of which ships in a package.
+    /// </summary>
+    private static readonly string[] BuildOnlyPackagePrefixes =
+    [
+        "DemaConsulting.SbomMark.",
+        "Microsoft.Build.",
+        "Microsoft.CodeAnalysis.",
+        "Microsoft.Sbom.",
+        "Microsoft.SourceLink.",
+        "SonarAnalyzer.",
+    ];
 
     /// <summary>
     ///     Validates that the SBOM of the tool package lists a package for every bundled third-party assembly.
@@ -52,13 +74,33 @@ public class SbomCompletenessTests
     }
 
     /// <summary>
-    ///     Opens the newest packed <paramref name="packageId"/> package and asserts that its SBOM names a
-    ///     package for every third-party assembly it ships and carries the version of the package itself.
+    ///     Validates that the SBOMs of the tool package name no build-only package.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTool_NuGetPackage_Sbom_ExcludesBuildOnlyPackages()
+    {
+        // Arrange / Act / Assert: analyzers, SourceLink, and SbomMark build the tool but do not ship in it
+        AssertSbomExcludesBuildOnlyPackages(ToolPackageId);
+    }
+
+    /// <summary>
+    ///     Validates that the SBOMs of the MSBuild package name no build-only package.
+    /// </summary>
+    [Fact]
+    public void ApiMarkMsbuild_NuGetPackage_Sbom_ExcludesBuildOnlyPackages()
+    {
+        // Arrange / Act / Assert: analyzers, SourceLink, SbomMark, and the MSBuild reference assemblies do not ship
+        AssertSbomExcludesBuildOnlyPackages(MsbuildPackageId);
+    }
+
+    /// <summary>
+    ///     Finds the newest packed <paramref name="packageId"/> package, skipping the calling test when it has
+    ///     not been packed.
     /// </summary>
     /// <param name="packageId">The NuGet package ID.</param>
-    private static void AssertSbomListsEveryBundledLibrary(string packageId)
+    /// <returns>The path of the package.</returns>
+    private static string FindPackageOrSkip(string packageId)
     {
-        // Arrange: find the packed package, skipping when it has not been packed
         var packagesDir = PackageIntegrationTests.ResolvePackagesDir();
         var nupkg = Directory.Exists(packagesDir)
             ? Directory.GetFiles(packagesDir, $"{packageId}.*.nupkg")
@@ -68,9 +110,78 @@ public class SbomCompletenessTests
         if (nupkg is null)
         {
             Assert.Skip($"No {packageId} .nupkg found in '{packagesDir}'. Run 'dotnet pack' for the project first.");
-            return;
         }
 
+        return nupkg;
+    }
+
+    /// <summary>
+    ///     Reads a JSON entry of a package, failing the test when the package does not contain it.
+    /// </summary>
+    /// <param name="zip">The opened package.</param>
+    /// <param name="entryName">The path of the entry in the package.</param>
+    /// <param name="nupkg">The path of the package, for the failure message.</param>
+    /// <returns>The parsed JSON document.</returns>
+    private static JsonDocument ReadJsonEntry(ZipArchive zip, string entryName, string nupkg)
+    {
+        var entry = zip.GetEntry(entryName);
+        Assert.True(entry is not null, $"{Path.GetFileName(nupkg)} contains no '{entryName}'.");
+        using var stream = entry!.Open();
+        return JsonDocument.Parse(stream);
+    }
+
+    /// <summary>
+    ///     Opens the newest packed <paramref name="packageId"/> package and asserts that neither of its SBOMs
+    ///     names a build-only package and that the CycloneDX SBOM marks no component as excluded from the
+    ///     delivery.
+    /// </summary>
+    /// <param name="packageId">The NuGet package ID.</param>
+    private static void AssertSbomExcludesBuildOnlyPackages(string packageId)
+    {
+        // Arrange: find the packed package, skipping when it has not been packed
+        var nupkg = FindPackageOrSkip(packageId);
+
+        // Act: read the package names of both SBOMs and the scope of each CycloneDX component
+        using var zip = ZipFile.OpenRead(nupkg);
+        using var spdx = ReadJsonEntry(zip, SpdxEntryName, nupkg);
+        using var cycloneDx = ReadJsonEntry(zip, CycloneDxEntryName, nupkg);
+        var spdxNames = spdx.RootElement.GetProperty("packages")
+            .EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString() ?? string.Empty);
+        var components = cycloneDx.RootElement.TryGetProperty("components", out var list)
+            ? list.EnumerateArray().ToList()
+            : [];
+        var cycloneDxNames = components.Select(c => c.GetProperty("name").GetString() ?? string.Empty);
+        var buildOnly = spdxNames.Concat(cycloneDxNames)
+            .Where(name => BuildOnlyPackagePrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var excluded = components
+            .Where(c => c.TryGetProperty("scope", out var scope) && scope.GetString() == "excluded")
+            .Select(c => c.GetProperty("name").GetString())
+            .ToList();
+
+        // Assert: the SBOMs list what ships, not the tools that build the package
+        Assert.True(
+            buildOnly.Count == 0,
+            $"The SBOMs of {Path.GetFileName(nupkg)} name these build-only packages: {string.Join(", ", buildOnly)}. " +
+            "Set SbomMarkIncludeBuildDependencies to false in the packed project.");
+        Assert.True(
+            excluded.Count == 0,
+            $"The CycloneDX SBOM of {Path.GetFileName(nupkg)} lists components that do not ship: " +
+            $"{string.Join(", ", excluded)}.");
+    }
+
+    /// <summary>
+    ///     Opens the newest packed <paramref name="packageId"/> package and asserts that its SBOM names a
+    ///     package for every third-party assembly it ships and carries the version of the package itself.
+    /// </summary>
+    /// <param name="packageId">The NuGet package ID.</param>
+    private static void AssertSbomListsEveryBundledLibrary(string packageId)
+    {
+        // Arrange: find the packed package, skipping when it has not been packed
+        var nupkg = FindPackageOrSkip(packageId);
         var packageVersion = Path.GetFileNameWithoutExtension(nupkg)[(packageId.Length + 1)..];
 
         // Act: list the third-party assemblies and the SBOM packages
@@ -80,10 +191,7 @@ public class SbomCompletenessTests
             .Where(e => !e.Name.StartsWith("ApiMark.", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        var sbomEntry = zip.GetEntry(SbomEntryName);
-        Assert.True(sbomEntry is not null, $"{Path.GetFileName(nupkg)} contains no '{SbomEntryName}'.");
-        using var sbomStream = sbomEntry!.Open();
-        using var sbom = JsonDocument.Parse(sbomStream);
+        using var sbom = ReadJsonEntry(zip, SpdxEntryName, nupkg);
         var sbomPackages = sbom.RootElement.GetProperty("packages")
             .EnumerateArray()
             .Select(p => (
@@ -139,8 +247,8 @@ public class SbomCompletenessTests
         Assert.True(
             unlisted.Count == 0,
             $"The SBOM of {Path.GetFileName(nupkg)} lists no package for these shipped assemblies: " +
-            $"{string.Join(", ", unlisted)}. Add the project that brings them in to the ApiMarkSbomProject " +
-            "items of the packed project (see src/ApiMark.Sbom.targets).");
+            $"{string.Join(", ", unlisted)}. A project that the package bundles without referencing its assembly " +
+            "needs an SbomMarkAssetsFile item with Bundled=\"true\" in the packed project.");
         Assert.True(
             unversioned.Count == 0,
             $"The SBOM of {Path.GetFileName(nupkg)} names these packages without a version: " +

@@ -22,7 +22,7 @@ it also expands the C++ and VHDL input patterns in ApiMarkCore without following
 finds, reads the VHDL sources of ApiMarkVhdl only inside the folders of the selected files, and holds the
 files ApiMarkCpp creates for clang in a private scratch folder.
 OTS tools (BuildMark,
-CanvasNet, FileAssert, LibFuzzer, LintMark, PrintMark, ReqStream, ReviewMark, SarifMark, SharpFuzz,
+CanvasNet, FileAssert, LibFuzzer, LintMark, PrintMark, ReqStream, ReviewMark, SarifMark, SbomMark, SharpFuzz,
 SonarMark, SonarScanner, SysML2Tools, TextLint, VersionMark, xUnit, and YamlLint) build, test,
 and document ApiMark but never ship; they form the Toolchain.
 

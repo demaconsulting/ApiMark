@@ -25,6 +25,7 @@ OTS items fall into two categories:
 | ReqStream | Requirements traceability | Dotnet tool — links requirements to test evidence and enforces coverage |
 | ReviewMark | File review tracking | Dotnet tool — generates review plans and reports from `.reviewmark.yaml` |
 | SarifMark | Code quality reporting | Dotnet tool — converts CodeQL SARIF output to a Markdown report |
+| SbomMark | Package SBOMs | NuGet package and dotnet tool — embeds, verifies, and checks the package SBOMs |
 | SharpFuzz | Fuzz testing | Dotnet tool and NuGet package — instruments the libraries under test for fuzzing |
 | SonarMark | Quality gate reporting | Dotnet tool — retrieves SonarCloud results as a Markdown report |
 | SonarScanner | Static analysis | Dotnet tool — submits the analysis and coverage of the build to SonarCloud |
@@ -34,7 +35,8 @@ OTS items fall into two categories:
 | xUnit | Test framework | NuGet packages — discovers and runs tests; produces TRX result files |
 | YamlLint | YAML linting | Dotnet tool — lints (`lint.ps1`) and auto-fixes (`fix.ps1`) YAML |
 
-OTS tools are pinned in `.config/dotnet-tools.json` (xUnit in the test projects) and qualified by the
+OTS tools are pinned in `.config/dotnet-tools.json` (xUnit in the test projects, and the SbomMark MSBuild extension in
+the packed projects) and qualified by the
 evidence they produce in CI: their self-validation results (`--validate --results`), FileAssert checks of
 their output (PrintMark documents, SysML2Tools diagrams, and the SonarScanner analysis task), for xUnit,
 the test run itself, or, for SharpFuzz and LibFuzzer, the corpus replay tests. The libFuzzer driver is not a dotnet
@@ -43,8 +45,8 @@ tool: its release tag and SHA-256 hashes are pinned in `fuzz/run-fuzz.ps1`.
 ## Licenses of Runtime OTS Items
 
 Licenses are read from the package metadata (nuspec) of the referenced packages. Versions are not recorded
-here: the SBOM embedded in each NuGet package (`_manifest/spdx_2.2/manifest.spdx.json`) lists the exact
-version of every bundled package.
+here: the SBOMs embedded in each NuGet package (`_manifest/cyclonedx_1.6/manifest.cdx.json` and
+`_manifest/spdx_2.3/manifest.spdx.json`) list the exact version of every bundled package.
 
 | OTS item | License |
 | --- | --- |

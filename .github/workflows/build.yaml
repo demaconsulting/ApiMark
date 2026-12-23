@@ -155,7 +155,7 @@ jobs:
           JOB_ID="build-${OS_SHORT}"
           dotnet versionmark --capture --job-id "${JOB_ID}" \
             --output "artifacts/versionmark-${JOB_ID}.json" -- \
-            dotnet git dotnet-sonarscanner versionmark
+            dotnet git dotnet-sonarscanner versionmark sbommark
           echo "✓ Tool versions captured"
 
       # === CAPTURE OTS SELF-VALIDATION RESULTS ===
@@ -167,6 +167,11 @@ jobs:
           dotnet versionmark
           --validate
           --results artifacts/versionmark-self-validation-${{ matrix.os }}.trx
+      - name: Run SbomMark self-validation
+        run: >
+          dotnet sbommark
+          --validate
+          --results artifacts/sbommark-self-validation-${{ matrix.os }}.trx
 
       # === BUILD AND TEST ===
       # This section builds and tests the project.
@@ -265,6 +270,21 @@ jobs:
           --configuration Release
           --property:PackageVersion="$VERSION"
           --output packages
+      # Verifies the packages that are uploaded (and published by the release workflow): fails the job
+      # when a package is missing, when its embedded SBOMs do not describe its files, or when they lack an
+      # NTIA 2021 minimum element
+      - name: Verify Package SBOMs
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          for package in DemaConsulting.ApiMark.MSBuild DemaConsulting.ApiMark.Tool; do
+            test -f "packages/${package}.${VERSION}.nupkg" || { echo "::error::packages/${package}.${VERSION}.nupkg was not packed"; exit 1; }
+          done
+          for nupkg in packages/*.nupkg; do
+            dotnet sbommark verify "$nupkg"
+            dotnet sbommark check "$nupkg" --profile ntia-2021
+          done
 
       # === UPLOAD ARTIFACTS ===
       # This section uploads all generated artifacts for use by downstream jobs.

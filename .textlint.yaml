@@ -60,9 +60,11 @@ words:
   - cout
   - cppreference
   - Crefs
+  - Cropp
   - Crtp
   - cstddef
   - cstdint
+  - cyclonedx
   - declspec
   - dedented
   - dedenting
@@ -140,6 +142,7 @@ words:
   - retval
   - RPAREN
   - sarif
+  - sbommark
   - Sensmetry
   - setext
   - sharpfuzz
