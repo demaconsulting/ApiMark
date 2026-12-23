@@ -7712,6 +7712,48 @@ public partial class ClangAstParserTests
     }
 
     /// <summary>
+    ///     Validates that a literal or default-argument expression of a JSON shape clang does not print is tolerated:
+    ///     a literal <c>value</c>, an <c>opcode</c>, or a referenced declaration of another type, and an <c>inner</c>
+    ///     that is not an array, in the initializer of a static constant and in the default argument of a member
+    ///     function. The conversion succeeds and the class keeps the member.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the third <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-literal-value-of-unexpected-type.seed</c>): the literal and default
+    ///     value extraction read these values with <see cref="JsonElement.GetString"/>,
+    ///     <see cref="JsonElement.GetArrayLength"/>, and <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/>,
+    ///     which throw <see cref="InvalidOperationException"/> for a value of another type.
+    /// </remarks>
+    /// <param name="member">The JSON text of the member with the unexpected value.</param>
+    /// <param name="name">The name of the member.</param>
+    [Theory]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"VarDecl\",\"name\":\"Max\",\"type\":{\"qualType\":\"const int\"},\"storageClass\":\"static\",\"constexpr\":true,\"init\":\"c\",\"inner\":[{\"id\":\"0x12\",\"kind\":\"IntegerLiteral\",\"type\":{\"qualType\":\"int\"},\"value\":true}]}", "Max")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"VarDecl\",\"name\":\"Max\",\"type\":{\"qualType\":\"const int\"},\"storageClass\":\"static\",\"constexpr\":true,\"init\":\"c\",\"inner\":[{\"id\":\"0x12\",\"kind\":\"ImplicitCastExpr\",\"inner\":5}]}", "Max")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"VarDecl\",\"name\":\"Max\",\"type\":{\"qualType\":\"const int\"},\"storageClass\":\"static\",\"constexpr\":true,\"init\":\"c\",\"inner\":[{\"id\":\"0x12\",\"kind\":\"UnaryOperator\",\"opcode\":5,\"inner\":[{\"id\":\"0x13\",\"kind\":\"IntegerLiteral\",\"value\":\"1\"}]}]}", "Max")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":{}}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[5]}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[{\"id\":\"0x13\",\"kind\":\"DeclRefExpr\",\"referencedDecl\":5}]}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[{\"id\":\"0x13\",\"kind\":\"CXXBoolLiteralExpr\",\"value\":[]}]}]}", "run")]
+    [InlineData("{\"id\":\"0x11\",\"kind\":\"CXXMethodDecl\",\"name\":\"run\",\"type\":{\"qualType\":\"void (int)\"},\"inner\":[{\"id\":\"0x12\",\"kind\":\"ParmVarDecl\",\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[{\"id\":\"0x13\",\"kind\":\"UnaryOperator\",\"opcode\":{},\"inner\":[{\"id\":\"0x14\",\"kind\":\"StringLiteral\",\"value\":7}]}]}]}", "run")]
+    public void ClangAstParser_WalkTranslationUnit_LiteralValuesOfUnexpectedType_AreIgnored(string member, string name)
+    {
+        // Arrange: an owned struct with the member
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkLiteralTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"inner\":[" +
+            $"{{\"id\":\"0x10\",\"kind\":\"CXXRecordDecl\",\"loc\":{{\"offset\":7,\"file\":{JsonSerializer.Serialize(header)},\"line\":1,\"col\":8,\"tokLen\":6}}," +
+            $"\"name\":\"Widget\",\"tagUsed\":\"struct\",\"completeDefinition\":true,\"inner\":[{member}]}}]}}";
+        var options = new CppGeneratorOptions { LibraryName = "LiteralType", PublicIncludeRoots = [root] };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, new Dictionary<string, byte[]>());
+
+        // Assert: the struct is converted with the member
+        var widget = Assert.Single(result.Namespaces.SelectMany(ns => ns.Classes));
+        Assert.Contains(name, widget.Fields.Select(field => field.Name).Concat(widget.Members.Select(method => method.Name)));
+    }
+
+    /// <summary>
     ///     Validates that a member of a class template whose location <c>offset</c> is not a number, which clang
     ///     never prints, is ignored when the members of the template definition are matched with the members of its
     ///     instantiations: the conversion succeeds and the class whose using-declaration started the match is

@@ -6038,17 +6038,14 @@ internal sealed partial class ClangAstParser
         // materialization, etc.) that carry no literal value of their own
         if (kind is "ImplicitCastExpr" or "ConstantExpr" or "MaterializeTemporaryExpr" or "ExprWithCleanups")
         {
-            return node.TryGetProperty(InnerProperty, out var wrapperInner) && wrapperInner.GetArrayLength() > 0
-                ? ExtractConstexprFieldValue(wrapperInner[0])
-                : null;
+            return TryGetFirstInner(node, out var wrapped) ? ExtractConstexprFieldValue(wrapped) : null;
         }
 
         return kind switch
         {
             // Numeric and string literals carry their value as a JSON string, already formatted
             // the way clang would print them (strings already include surrounding quotes)
-            "IntegerLiteral" or "FloatingLiteral" or "StringLiteral" =>
-                node.TryGetProperty(ValueProperty, out var v) ? v.GetString() : null,
+            "IntegerLiteral" or "FloatingLiteral" or "StringLiteral" => GetStringProperty(node, ValueProperty),
 
             // Boolean literals carry their value as a JSON boolean, not a string
             "CXXBoolLiteralExpr" => ExtractBoolLiteralDefaultValue(node),
@@ -6084,21 +6081,21 @@ internal sealed partial class ClangAstParser
     /// </returns>
     private static string? ExtractConstexprUnaryLiteralValue(JsonElement node)
     {
-        if (!node.TryGetProperty("opcode", out var op) || op.GetString() is not ("+" or "-") ||
-            !node.TryGetProperty(InnerProperty, out var uInner) || uInner.GetArrayLength() == 0)
+        if (GetStringProperty(node, "opcode") is not { } opcode || opcode is not ("+" or "-") ||
+            !TryGetFirstInner(node, out var operand))
         {
             return null;
         }
 
         // Reject a nested unary operator as the operand (e.g. "- -5") - only a single leading
         // sign directly over a genuine literal is treated as the literal the user wrote
-        if (UnwrapPassThroughKind(uInner[0]) == "UnaryOperator")
+        if (UnwrapPassThroughKind(operand) == "UnaryOperator")
         {
             return null;
         }
 
-        var operandValue = ExtractConstexprFieldValue(uInner[0]);
-        return operandValue is null ? null : $"{op.GetString()}{operandValue}";
+        var operandValue = ExtractConstexprFieldValue(operand);
+        return operandValue is null ? null : $"{opcode}{operandValue}";
     }
 
     /// <summary>
@@ -6113,12 +6110,12 @@ internal sealed partial class ClangAstParser
         var kind = GetKind(node);
         while (kind is "ImplicitCastExpr" or "ConstantExpr" or "MaterializeTemporaryExpr" or "ExprWithCleanups")
         {
-            if (!node.TryGetProperty(InnerProperty, out var wrapperInner) || wrapperInner.GetArrayLength() == 0)
+            if (!TryGetFirstInner(node, out var wrapped))
             {
                 break;
             }
 
-            node = wrapperInner[0];
+            node = wrapped;
             kind = GetKind(node);
         }
 
@@ -6190,11 +6187,8 @@ internal sealed partial class ClangAstParser
 
         // When "init" is present the parameter has a default argument: its expression is the first child
         string? defaultValue = null;
-        if (node.TryGetProperty("init", out _) &&
-            node.TryGetProperty(InnerProperty, out var innerEl) &&
-            innerEl.GetArrayLength() > 0)
+        if (node.TryGetProperty("init", out _) && TryGetFirstInner(node, out var expression))
         {
-            var expression = innerEl[0];
             defaultValue = ReadDefaultArgumentText(expression) ?? ExtractDefaultValue(expression) ?? ElidedDefaultArgument;
             if (defaultValue.Length > MaxDefaultArgumentLength)
             {
@@ -6231,7 +6225,9 @@ internal sealed partial class ClangAstParser
     private string? ReadDefaultArgumentText(JsonElement expression)
     {
         // Both endpoints must be in the current header, which must be readable
-        if (!expression.TryGetProperty("range", out var range) ||
+        if (expression.ValueKind != JsonValueKind.Object ||
+            !expression.TryGetProperty("range", out var range) ||
+            range.ValueKind != JsonValueKind.Object ||
             !range.TryGetProperty("begin", out var begin) ||
             !range.TryGetProperty("end", out var end) ||
             !TryGetEndpoint(begin, out var beginOffset, out _, out _) ||
@@ -6597,20 +6593,18 @@ internal sealed partial class ClangAstParser
     /// <returns>A display string for the default value, or <see langword="null"/>.</returns>
     private static string? ExtractDefaultValue(JsonElement node)
     {
-        var kind = node.TryGetProperty("kind", out var k) ? k.GetString() : null;
+        var kind = GetKind(node);
 
         return kind switch
         {
             // Numeric literals carry their value as a JSON string
-            "IntegerLiteral" or "FloatingLiteral" =>
-                node.TryGetProperty(ValueProperty, out var v) ? v.GetString() : null,
+            "IntegerLiteral" or "FloatingLiteral" => GetStringProperty(node, ValueProperty),
 
             // Boolean literals carry their value as a JSON boolean, not a string
             "CXXBoolLiteralExpr" => ExtractBoolLiteralDefaultValue(node),
 
             // String literals carry their value (already includes surrounding quotes)
-            "StringLiteral" =>
-                node.TryGetProperty(ValueProperty, out var sv) ? sv.GetString() : null,
+            "StringLiteral" => GetStringProperty(node, ValueProperty),
 
             // nullptr literal
             "CXXNullPtrLiteralExpr" => "nullptr",
@@ -6648,7 +6642,8 @@ internal sealed partial class ClangAstParser
         {
             JsonValueKind.True => "true",
             JsonValueKind.False => "false",
-            _ => bv.GetString(), // fallback for unexpected encoding
+            JsonValueKind.String => bv.GetString(), // fallback for unexpected encoding
+            _ => null,
         };
     }
 
@@ -6660,10 +6655,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The referenced declaration name, or <see langword="null"/> when absent.</returns>
     private static string? ExtractDeclRefDefaultValue(JsonElement node)
     {
-        return node.TryGetProperty("referencedDecl", out var rd) &&
-            rd.TryGetProperty("name", out var rn)
-            ? rn.GetString()
-            : null;
+        return node.TryGetProperty("referencedDecl", out var rd) ? GetName(rd) : null;
     }
 
     /// <summary>
@@ -6674,9 +6666,7 @@ internal sealed partial class ClangAstParser
     /// <returns>The extracted default value of the wrapped child, or <see langword="null"/>.</returns>
     private static string? ExtractWrappedDefaultValue(JsonElement node)
     {
-        return node.TryGetProperty(InnerProperty, out var inner) && inner.GetArrayLength() > 0
-            ? ExtractDefaultValue(inner[0])
-            : null;
+        return TryGetFirstInner(node, out var wrapped) ? ExtractDefaultValue(wrapped) : null;
     }
 
     /// <summary>
@@ -6687,9 +6677,8 @@ internal sealed partial class ClangAstParser
     /// <returns>The reconstructed operator text, or <see langword="null"/> when incomplete.</returns>
     private static string? ExtractUnaryOperatorDefaultValue(JsonElement node)
     {
-        return node.TryGetProperty("opcode", out var op) &&
-            node.TryGetProperty(InnerProperty, out var uInner) && uInner.GetArrayLength() > 0
-            ? $"{op.GetString()}{ExtractDefaultValue(uInner[0])}"
+        return GetStringProperty(node, "opcode") is { } opcode && TryGetFirstInner(node, out var operand)
+            ? $"{opcode}{ExtractDefaultValue(operand)}"
             : null;
     }
 
@@ -9872,6 +9861,32 @@ internal sealed partial class ClangAstParser
         value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    /// <summary>
+    ///     Returns the first child of a JSON AST node: the first element of its <c>inner</c> array, which is the
+    ///     operand of a wrapper or unary expression and the default argument of a parameter.
+    /// </summary>
+    /// <remarks>
+    ///     A node that is not an object, an <c>inner</c> that is not an array, and an empty <c>inner</c> have no
+    ///     first child, so a value of a JSON type clang does not print is treated as if the child were not printed.
+    /// </remarks>
+    /// <param name="node">The JSON element to inspect.</param>
+    /// <param name="first">Receives the first child, when there is one.</param>
+    /// <returns><see langword="true"/> when the node has a first child.</returns>
+    private static bool TryGetFirstInner(JsonElement node, out JsonElement first)
+    {
+        if (node.ValueKind == JsonValueKind.Object &&
+            node.TryGetProperty(InnerProperty, out var inner) &&
+            inner.ValueKind == JsonValueKind.Array &&
+            inner.GetArrayLength() > 0)
+        {
+            first = inner[0];
+            return true;
+        }
+
+        first = default;
+        return false;
+    }
 
     /// <summary>
     ///     Returns the name of a declaration to document, or <see langword="null"/> when it has no

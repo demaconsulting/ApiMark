@@ -55,6 +55,7 @@ sections:
               - ClangAstParser_WalkTranslationUnit_NodePropertiesOfUnexpectedType_AreIgnored
               - ClangAstParser_WalkTranslationUnit_TreeOfUnexpectedShape_IsSkipped
               - ClangAstParser_WalkTranslationUnit_SpecializationNameOffsetPastEndOfHeader_IsTolerated
+              - ClangAstParser_WalkTranslationUnit_LiteralValuesOfUnexpectedType_AreIgnored
               - ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers
           - id: ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller
             title: >-

@@ -281,6 +281,12 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   `clang-ast` campaign after 71,605 executions. Fixed: such an offset is treated like a header that cannot be read. A
   named unit test of `ClangAstParser` covers it. Repro: `clang-ast/regression-name-offset-past-end-of-header.seed` (266
   bytes).
+- ApiMark `ClangAstParser`: a literal in the initializer of a static constant whose `value` was not a string (`true`),
+  and in the same way an `opcode` or a referenced declaration of another type, or an `inner` that is not an array, in
+  the extraction of literal and default-argument values, made the walk throw `InvalidOperationException`. Found by the
+  third `clang-ast` campaign after 160,170 executions. Fixed: such a value is not a literal the walk can show. A named
+  unit test of `ClangAstParser` covers it. Repro: `clang-ast/regression-literal-value-of-unexpected-type.seed` (512
+  bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).

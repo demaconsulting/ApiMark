@@ -1288,6 +1288,12 @@ the text is preferred and the AST value is only the fallback (header unreadable,
 - A class template specialization whose name offset is past the end of the header bytes
   is treated like one in a header that cannot be read (`IsQualifiedDeclaratorName`): its
   name is not known to be qualified, so it is documented; parsing continues.
+- A literal or default-argument expression of a JSON shape clang does not print — a literal
+  `value`, an `opcode`, or a referenced declaration of another type, or an `inner` that is
+  not an array — gives no value (`ExtractConstexprFieldValue`, `ExtractDefaultValue` and
+  their helpers, `ParseParameter`, `ReadDefaultArgumentText`, through `GetStringProperty`
+  and `TryGetFirstInner`), so the value is left out or shown as `/* ... */`; parsing
+  continues.
 
 ### External Interfaces
 

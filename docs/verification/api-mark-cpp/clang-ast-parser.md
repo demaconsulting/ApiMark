@@ -1213,6 +1213,15 @@ running clang with the 15-byte header `struct Box {};` in memory, that an explic
 A regression test for a defect found by the first `clang-ast` fuzz campaign, whose input is kept as a seed of the fuzz
 corpus. Tested by `ClangAstParser_WalkTranslationUnit_SpecializationNameOffsetPastEndOfHeader_IsTolerated`.
 
+**Literal values of an unexpected JSON type**: Verifies, on synthetic clang output converted without running clang,
+that a static constant whose initializer is an integer literal with a boolean `value`, a wrapper expression whose
+`inner` is a number, or a unary operator whose `opcode` is a number, and a member function whose parameter's default
+argument `inner` is an object or holds a number, or is a declaration reference to a number, a boolean literal whose
+`value` is an array, or a unary operator whose `opcode` is an object over a string literal whose `value` is a number,
+are converted instead of failing, with the member kept. A regression test for a defect found by the third `clang-ast`
+fuzz campaign, whose input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_LiteralValuesOfUnexpectedType_AreIgnored`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.
