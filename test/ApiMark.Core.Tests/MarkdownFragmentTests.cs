@@ -1,4 +1,4 @@
-// cspell:ignore FEFF Überblick Grüße
+// cspell:ignore FEFF Überblick Grüße Zürich
 using System.Text;
 using ApiMark.Core;
 using ApiMark.Core.TestHelpers;
@@ -497,5 +497,92 @@ public sealed class MarkdownFragmentTests
         Assert.Equal(
             "# Widgets API Reference\n\n## Widgets\n\nIntro.\n\n### Usage\n\n```sh\n# install\n```\n",
             File.ReadAllText(Path.Join(scratch.Path, "api.md")));
+    }
+
+    /// <summary>
+    ///     Validates that the summary is the first prose paragraph after the headings, on one line with
+    ///     its inline Markdown kept.
+    /// </summary>
+    [Fact]
+    public void MarkdownFragment_Summary_FirstProseParagraph_OnOneLine()
+    {
+        // Arrange: a heading, then a two-line paragraph, then a second paragraph
+        var fragment = MarkdownFragment.Parse("# Widgets\n\nThe *widget*   types\n  for `Draw`.\n\nMore text.");
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Equal("The *widget*   types for `Draw`.", summary);
+    }
+
+    /// <summary>
+    ///     Validates that fenced and indented code, tables, and raw HTML before the first prose
+    ///     paragraph are skipped, including a fence with a heading-like line inside.
+    /// </summary>
+    [Fact]
+    public void MarkdownFragment_Summary_SkipsFencesIndentedCodeTablesAndHtml()
+    {
+        // Arrange: every kind of non-prose block, then the prose
+        const string markdown =
+            "## Usage\n\n```sh\n# build\n\nmake\n```\n\n~~~~\ntext\n~~~~\n\n    indented code\n\n" +
+            "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<p align=\"center\">logo</p>\n\nDraws widgets.";
+        var fragment = MarkdownFragment.Parse(markdown);
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Equal("Draws widgets.", summary);
+    }
+
+    /// <summary>Validates that a paragraph ends at an opening fence that directly follows it.</summary>
+    [Fact]
+    public void MarkdownFragment_Summary_ParagraphFollowedByFence_EndsAtFence()
+    {
+        // Arrange
+        var fragment = MarkdownFragment.Parse("Run it:\n```sh\nwidgets\n```");
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Equal("Run it:", summary);
+    }
+
+    /// <summary>
+    ///     Validates that a document with only headings, code, and tables, or no text at all, has no
+    ///     summary.
+    /// </summary>
+    /// <param name="markdown">The document without prose.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("# Only a heading")]
+    [InlineData("# Code\n\n```\nx\n```\n\n| A |\n| - |")]
+    [InlineData("```\nunclosed fence\n\nstill code")]
+    public void MarkdownFragment_Summary_NoProse_ReturnsNull(string markdown)
+    {
+        // Arrange
+        var fragment = MarkdownFragment.Parse(markdown);
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Null(summary);
+    }
+
+    /// <summary>Validates that the summary keeps non-ASCII text exactly and ignores CRLF line endings and a BOM.</summary>
+    [Fact]
+    public void MarkdownFragment_Summary_NonAsciiWithBomAndCrLf_Preserved()
+    {
+        // Arrange
+        var fragment = MarkdownFragment.Parse("\uFEFF# Überblick\r\n\r\nGrüße aus\r\nZürich.\r\n");
+
+        // Act
+        var summary = fragment.Summary;
+
+        // Assert
+        Assert.Equal("Grüße aus Zürich.", summary);
     }
 }

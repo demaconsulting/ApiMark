@@ -49,7 +49,21 @@ public sealed class MarkdownFragment
     {
         _blocks = blocks;
         _shallowestLevel = blocks.Where(b => b.Level > 0).Select(b => b.Level).DefaultIfEmpty(0).Min();
+        Summary = FindSummary(blocks);
     }
+
+    /// <summary>
+    ///     Gets the first prose paragraph of the document on one line, or <see langword="null"/> when
+    ///     the document has none.
+    /// </summary>
+    /// <remarks>
+    ///     An index table shows it as the one-line description of the document, the way it shows the
+    ///     summary of a documentation comment. The first prose paragraph is the first run of non-blank
+    ///     text lines that is not a heading, a fenced or indented code block, or a block whose first
+    ///     line starts with <c>|</c> (a table) or <c>&lt;</c> (raw HTML). Its lines are trimmed and
+    ///     joined by single spaces; the inline Markdown in it is kept as written.
+    /// </remarks>
+    public string? Summary { get; }
 
     /// <summary>
     ///     Gets a value indicating whether the document has no text: it was empty or held only white
@@ -238,6 +252,124 @@ public sealed class MarkdownFragment
         }
 
         pending.Clear();
+    }
+
+    /// <summary>
+    ///     Finds the first prose paragraph of the text blocks (see <see cref="Summary"/>).
+    /// </summary>
+    /// <param name="blocks">The headings and text runs of the document, in document order.</param>
+    /// <returns>The paragraph's lines, trimmed and joined by single spaces; <see langword="null"/> when there is none.</returns>
+    private static string? FindSummary(IReadOnlyList<Block> blocks)
+    {
+        foreach (var block in blocks.Where(b => b.Level == 0))
+        {
+            var paragraph = new List<string>();
+            string? fence = null;
+            var skipRun = false;
+            foreach (var line in block.Text.Split('\n'))
+            {
+                // Lines inside a fenced code block are code, up to the closing fence
+                if (fence is not null)
+                {
+                    fence = IsClosingFence(line, fence) ? null : fence;
+                    continue;
+                }
+
+                // A blank line ends a run; a run that is a paragraph is the summary
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    if (paragraph.Count > 0)
+                    {
+                        return string.Join(' ', paragraph);
+                    }
+
+                    skipRun = false;
+                    continue;
+                }
+
+                // An opening fence ends a paragraph, like a blank line
+                if (GetOpeningFence(line) is { } opening)
+                {
+                    if (paragraph.Count > 0)
+                    {
+                        return string.Join(' ', paragraph);
+                    }
+
+                    fence = opening;
+                    continue;
+                }
+
+                // A run that starts as indented code, a table, or raw HTML is not prose
+                if (paragraph.Count == 0 && !skipRun)
+                {
+                    var trimmed = line.TrimStart(' ');
+                    skipRun = line.StartsWith('\t') || line.Length - trimmed.Length >= 4 ||
+                        trimmed.StartsWith('|') || trimmed.StartsWith('<');
+                }
+
+                if (!skipRun)
+                {
+                    paragraph.Add(line.Trim());
+                }
+            }
+
+            if (paragraph.Count > 0)
+            {
+                return string.Join(' ', paragraph);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Returns the fence of a line that opens a fenced code block: its run of at least three
+    ///     backticks or tildes after at most three spaces.
+    /// </summary>
+    /// <param name="line">The text line.</param>
+    /// <returns>The opening run, or <see langword="null"/> when the line opens no fenced code block.</returns>
+    private static string? GetOpeningFence(string line)
+    {
+        var trimmed = line.TrimStart(' ');
+        if (line.Length - trimmed.Length > 3 || trimmed.Length < 3 || trimmed[0] is not ('`' or '~'))
+        {
+            return null;
+        }
+
+        var length = 0;
+        while (length < trimmed.Length && trimmed[length] == trimmed[0])
+        {
+            length++;
+        }
+
+        // A backtick fence's info string may not hold a backtick (that line is inline code)
+        return length >= 3 && !(trimmed[0] == '`' && trimmed.AsSpan(length).Contains('`'))
+            ? trimmed[..length]
+            : null;
+    }
+
+    /// <summary>
+    ///     Returns whether a line closes the fenced code block <paramref name="fence"/> opened: a run of
+    ///     the same character at least as long, after at most three spaces, with only white space after it.
+    /// </summary>
+    /// <param name="line">The text line.</param>
+    /// <param name="fence">The opening run of the block.</param>
+    /// <returns><see langword="true"/> when the line closes the block.</returns>
+    private static bool IsClosingFence(string line, string fence)
+    {
+        var trimmed = line.TrimStart(' ');
+        if (line.Length - trimmed.Length > 3)
+        {
+            return false;
+        }
+
+        var length = 0;
+        while (length < trimmed.Length && trimmed[length] == fence[0])
+        {
+            length++;
+        }
+
+        return length >= fence.Length && string.IsNullOrWhiteSpace(trimmed[length..]);
     }
 
     /// <summary>
