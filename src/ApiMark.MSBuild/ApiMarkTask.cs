@@ -622,15 +622,13 @@ public class ApiMarkTask : Task
     private bool ValidateNamespaceDocItems()
     {
         var valid = true;
-        foreach (var item in ApiMarkNamespaceDocs ?? Array.Empty<Microsoft.Build.Framework.ITaskItem>())
+        foreach (var item in (ApiMarkNamespaceDocs ?? Array.Empty<Microsoft.Build.Framework.ITaskItem>())
+                     .Where(i => string.IsNullOrWhiteSpace(i.GetMetadata("Namespace"))))
         {
-            if (string.IsNullOrWhiteSpace(item.GetMetadata("Namespace")))
-            {
-                Log.LogError(
-                    $"ApiMark: ApiMarkNamespaceDocs item '{item.ItemSpec}' has no Namespace metadata; " +
-                    "set Namespace to the namespace the file documents.");
-                valid = false;
-            }
+            Log.LogError(
+                $"ApiMark: ApiMarkNamespaceDocs item '{item.ItemSpec}' has no Namespace metadata; " +
+                "set Namespace to the namespace the file documents.");
+            valid = false;
         }
 
         return valid;

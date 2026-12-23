@@ -2305,9 +2305,9 @@ public class ApiMarkTaskTests
         // Assert: one error naming the item and the metadata; the tool was never looked for
         Assert.False(result);
         buildEngine.Received(1).LogErrorEvent(Arg.Is<BuildErrorEventArgs>(a =>
-            a.Message.Contains("ApiMarkNamespaceDocs item 'docs/missing.md' has no Namespace metadata", StringComparison.Ordinal)));
+            a.Message != null && a.Message.Contains("ApiMarkNamespaceDocs item 'docs/missing.md' has no Namespace metadata", StringComparison.Ordinal)));
         buildEngine.DidNotReceive().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(a =>
-            a.Message.Contains("ApiMark.Tool not found", StringComparison.Ordinal)));
+            a.Message != null && a.Message.Contains("ApiMark.Tool not found", StringComparison.Ordinal)));
     }
 
     /// <summary>
