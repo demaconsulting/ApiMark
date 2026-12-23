@@ -36,8 +36,13 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
 
-    <!-- SBOM Configuration -->
-    <GenerateSBOM>true</GenerateSBOM>
+    <!-- SBOM Configuration: SbomMark (DemaConsulting.SbomMark.MSBuild) embeds a CycloneDX 1.6 and an SPDX 2.3 SBOM on
+         'dotnet pack'. The SBOM lists what the package ships, so build-only packages (analyzers, SourceLink, the
+         MSBuild reference assemblies, SbomMark itself) are left out; Polyfill stays, because its source is compiled
+         into the task assembly. The bundled tool is published in the same release, so it keeps its
+         package identity (pkg:nuget/DemaConsulting.ApiMark.Tool) with the version of this package. -->
+    <SbomMarkIncludeBuildDependencies>false</SbomMarkIncludeBuildDependencies>
+    <SbomMarkPublishedProjects>DemaConsulting.ApiMark.Tool</SbomMarkPublishedProjects>
 
     <!-- NU5100/NU5128: expected for MSBuild-only packages with no lib/ folder -->
     <NoWarn>$(NoWarn);NU5100;NU5128</NoWarn>
@@ -62,7 +67,7 @@
     <!-- MSBuild host provides these assemblies at runtime; compile-only references keep them out of output -->
     <PackageReference Include="Microsoft.Build.Framework" Version="18.13.1" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.13.1" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.Sbom.Targets" Version="4.1.13" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="All" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
     <PackageReference Include="Polyfill" Version="12.1.0" PrivateAssets="All" />
   </ItemGroup>
@@ -104,13 +109,10 @@
     </ItemGroup>
   </Target>
 
-  <!-- SBOM completeness: the published ApiMark.Tool and every library it bundles -->
+  <!-- SBOM evidence for everything under tools/net10.0/: the package publishes ApiMark.Tool without a reference to its
+       assembly, so the restore graph of the tool (which holds its libraries and their packages) is named here and
+       marked as bundled. A shipped binary that no SBOM component accounts for fails the pack (SBM3016). -->
   <ItemGroup>
-    <ApiMarkSbomProject Include="..\ApiMark.Tool\ApiMark.Tool.csproj" />
-    <ApiMarkSbomProject Include="..\ApiMark.Core\ApiMark.Core.csproj" />
-    <ApiMarkSbomProject Include="..\ApiMark.Cpp\ApiMark.Cpp.csproj" />
-    <ApiMarkSbomProject Include="..\ApiMark.DotNet\ApiMark.DotNet.csproj" />
-    <ApiMarkSbomProject Include="..\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
+    <SbomMarkAssetsFile Include="..\ApiMark.Tool\obj\project.assets.json" TargetFramework="net10.0" Bundled="true" />
   </ItemGroup>
-  <Import Project="..\ApiMark.Sbom.targets" />
 </Project>

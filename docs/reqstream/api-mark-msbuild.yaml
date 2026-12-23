@@ -171,3 +171,13 @@ sections:
           vulnerabilities) from that assessment.
         tests:
           - ApiMarkMsbuild_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary
+      - id: ApiMarkMsbuild-PackageSbomShippedOnly
+        title: ApiMarkMsbuild shall embed in its NuGet package an SBOM that names no package used only to build it.
+        tags: [system]
+        justification: |
+          The SBOM is the inventory of what the package delivers. Analyzers, SourceLink, the SBOM
+          generator, and the MSBuild reference assemblies (which the MSBuild host provides at run time)
+          build the package but never ship in it; listing them as components inflates the inventory and
+          raises license and vulnerability findings for software the user does not receive.
+        tests:
+          - ApiMarkMsbuild_NuGetPackage_Sbom_ExcludesBuildOnlyPackages

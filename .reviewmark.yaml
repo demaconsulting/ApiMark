@@ -805,7 +805,6 @@ reviews:
       - docs/verification/api-mark-msbuild/api-mark-task.md
       - src/ApiMark.MSBuild/ApiMarkTask.cs
       - src/ApiMark.MSBuild/build/DemaConsulting.ApiMark.MSBuild.targets
-      - src/ApiMark.Sbom.targets
       - test/ApiMark.MSBuild.Tests/ApiMarkTaskTests.cs
       - test/ApiMark.MSBuild.Tests/FixturePaths.cs
       - test/ApiMark.MSBuild.PackageTests/**/*.cs

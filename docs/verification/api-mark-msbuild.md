@@ -65,6 +65,7 @@ on non-Windows environments.
   pages on disk and no page list.
 - The SBOM embedded in the packed package names a package for every third-party assembly the
   package ships.
+- The SBOMs embedded in the packed package name no package used only to build it.
 - For C++ projects, when `ApiMarkIncludePaths` is not explicitly set, the task automatically
   populates it from `AdditionalIncludeDirectories` metadata on `ClCompile` items (Windows only).
 - For C++ projects, `ApiMarkLibraryName` is forwarded as `--library-name` when set.
@@ -267,11 +268,18 @@ verified by
 **The embedded SBOM lists every bundled third-party library**: Opens the packed
 `DemaConsulting.ApiMark.MSBuild` `.nupkg`, lists the third-party assemblies under `tools/` (every
 assembly that is not one of ApiMark's own `ApiMark.*` assemblies), and asserts that
-`_manifest/spdx_2.2/manifest.spdx.json` names a package for each of them, and that the package itself
+`_manifest/spdx_2.3/manifest.spdx.json` names a package for each of them, and that the package itself
 is recorded with the version it was packed with instead of the `0.0.0` placeholder. An assembly maps to
 a package when its name equals the package name or continues it after a dot (`Mono.Cecil.Mdb` belongs
 to `Mono.Cecil`). This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_Sbom_ListsEveryBundledThirdPartyLibrary`.
+
+**The embedded SBOMs name no build-only package**: Opens the packed `DemaConsulting.ApiMark.MSBuild` `.nupkg`
+and asserts that neither `_manifest/spdx_2.3/manifest.spdx.json` nor
+`_manifest/cyclonedx_1.6/manifest.cdx.json` names an analyzer, SourceLink, MSBuild reference assembly, or SBOM
+generator package, and that the CycloneDX SBOM marks no component as excluded from the delivery (requirement
+`ApiMarkMsbuild-PackageSbomShippedOnly`). This scenario is tested by
+`ApiMarkMsbuild_NuGetPackage_Sbom_ExcludesBuildOnlyPackages`.
 
 **Landing text from a README**: Builds the sample library from another folder with
 `ApiMarkLibraryDescriptionFile` naming, relative to the project folder, a README with a byte order mark and CRLF line

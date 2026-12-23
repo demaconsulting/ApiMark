@@ -41,13 +41,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## MIT-licensed components
 
 The following components are licensed under the MIT License. Their copyright holders and license
-identifiers are taken from the package metadata (nuspec) of the packages ApiMark references.
+identifiers are taken from the package metadata (nuspec) of the packages ApiMark references, or from the
+upstream license file where the nuspec names no copyright holder (Polyfill).
 
 ```text
 DemaConsulting.FileScope                   Copyright DEMA Consulting
 DemaConsulting.HelpCards                   Copyright DEMA Consulting
 DemaConsulting.TestResults                 Copyright DEMA Consulting
 Mono.Cecil                                 Jb Evain
+Polyfill                                   Copyright Simon Cropp (source compiled into ApiMark's assemblies)
 ```
 
 The MIT License text is available at <https://licenses.nuget.org/MIT>.
@@ -55,5 +57,6 @@ The MIT License text is available at <https://licenses.nuget.org/MIT>.
 ## Versions
 
 This file names the bundled components but not their versions, which change with every dependency update.
-The exact name and version of every package that went into a build are listed in the Software Bill of
-Materials (SBOM, SPDX 2.2) embedded in each NuGet package at `_manifest/spdx_2.2/manifest.spdx.json`.
+The exact name and version of every package that ships in a build are listed in the Software Bills of
+Materials (SBOMs) embedded in each NuGet package: CycloneDX 1.6 at `_manifest/cyclonedx_1.6/manifest.cdx.json` and
+SPDX 2.3 at `_manifest/spdx_2.3/manifest.spdx.json`.

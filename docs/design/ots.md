@@ -43,8 +43,8 @@ tool: its release tag and SHA-256 hashes are pinned in `fuzz/run-fuzz.ps1`.
 ## Licenses of Runtime OTS Items
 
 Licenses are read from the package metadata (nuspec) of the referenced packages. Versions are not recorded
-here: the SBOM embedded in each NuGet package (`_manifest/spdx_2.2/manifest.spdx.json`) lists the exact
-version of every bundled package.
+here: the SBOMs embedded in each NuGet package (`_manifest/cyclonedx_1.6/manifest.cdx.json` and
+`_manifest/spdx_2.3/manifest.spdx.json`) list the exact version of every bundled package.
 
 | OTS item | License |
 | --- | --- |

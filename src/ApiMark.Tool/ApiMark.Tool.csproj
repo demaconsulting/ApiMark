@@ -35,8 +35,11 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
 
-    <!-- SBOM Configuration -->
-    <GenerateSBOM>true</GenerateSBOM>
+    <!-- SBOM Configuration: SbomMark (DemaConsulting.SbomMark.MSBuild) embeds a CycloneDX 1.6 and an SPDX 2.3 SBOM on
+         'dotnet pack'. It reads the restore graph of this project, which holds the referenced libraries and their
+         packages. The SBOM lists what the package ships, so build-only packages (analyzers, SourceLink, SbomMark
+         itself) are left out; Polyfill stays, because its source is compiled into the shipped assemblies. -->
+    <SbomMarkIncludeBuildDependencies>false</SbomMarkIncludeBuildDependencies>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ApiMark.Tool.Tests" />
@@ -50,7 +53,7 @@
     <PackageReference Include="DemaConsulting.FileScope" Version="0.2.0" />
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
-    <PackageReference Include="Microsoft.Sbom.Targets" Version="4.1.13" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="All" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
   <ItemGroup>
@@ -71,13 +74,4 @@
     <None Include="..\..\Icon.png" Pack="true" PackagePath="\" />
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
   </ItemGroup>
-
-  <!-- SBOM completeness: every project whose output is bundled, including the transitive ApiMark.Core -->
-  <ItemGroup>
-    <ApiMarkSbomProject Include="..\ApiMark.Core\ApiMark.Core.csproj" />
-    <ApiMarkSbomProject Include="..\ApiMark.Cpp\ApiMark.Cpp.csproj" />
-    <ApiMarkSbomProject Include="..\ApiMark.DotNet\ApiMark.DotNet.csproj" />
-    <ApiMarkSbomProject Include="..\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
-  </ItemGroup>
-  <Import Project="..\ApiMark.Sbom.targets" />
 </Project>
