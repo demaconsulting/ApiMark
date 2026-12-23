@@ -222,6 +222,15 @@ internal sealed class Context : IContext, IDisposable
     public string? LibraryDescription { get; private init; }
 
     /// <summary>
+    ///     Gets the path of a UTF-8 Markdown file whose content is the library description, for
+    ///     example the package README, from <c>--library-description-file</c>. Shared across the
+    ///     <c>dotnet</c>, <c>cpp</c>, and <c>vhdl</c> subcommands. A relative path is resolved against
+    ///     the current directory. Setting it together with <see cref="LibraryDescription"/> is an
+    ///     error that the program reports. Optional — <see langword="null"/> when not given.
+    /// </summary>
+    public string? LibraryDescriptionFile { get; private init; }
+
+    /// <summary>
     ///     Gets the preprocessor symbol definitions passed to Clang for C++ documentation.
     ///     Each entry is in the form <c>"NAME"</c> or <c>"NAME=value"</c>.
     /// </summary>
@@ -334,6 +343,7 @@ internal sealed class Context : IContext, IDisposable
             EnforceDocsSeverity = parser.EnforceDocsSeverity,
             LibraryName = parser.LibraryName,
             LibraryDescription = parser.LibraryDescription,
+            LibraryDescriptionFile = parser.LibraryDescriptionFile,
             Defines = parser.Defines,
             CppStandard = parser.CppStandard,
             ClangPath = parser.ClangPath,
@@ -543,6 +553,7 @@ internal sealed class Context : IContext, IDisposable
             "--enforce-docs-severity",
             "--library-name",
             "--library-description",
+            "--library-description-file",
             "--defines",
             "--cpp-standard",
             "--clang-path",
@@ -710,6 +721,13 @@ internal sealed class Context : IContext, IDisposable
         ///     <see langword="null"/>.
         /// </summary>
         public string? LibraryDescription { get; private set; }
+
+        /// <summary>
+        ///     Gets the path of a Markdown file holding the library description. Shared across the
+        ///     <c>dotnet</c>, <c>cpp</c>, and <c>vhdl</c> subcommands. Optional — <see langword="null"/>
+        ///     when <c>--library-description-file</c> was not given.
+        /// </summary>
+        public string? LibraryDescriptionFile { get; private set; }
 
         /// <summary>
         ///     Gets the preprocessor definitions parsed from the <c>--defines</c> comma-separated list.
@@ -1084,6 +1102,10 @@ internal sealed class Context : IContext, IDisposable
 
                 case "--library-description":
                     LibraryDescription = GetRequiredStringArgument(arg, args, index, "a description argument");
+                    return index + 1;
+
+                case "--library-description-file":
+                    LibraryDescriptionFile = GetRequiredStringArgument(arg, args, index, "a Markdown file path argument");
                     return index + 1;
 
                 case "--defines":

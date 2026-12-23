@@ -71,14 +71,16 @@ namespaces it found.
 - --reference-paths DLL: A referenced assembly, for `<inheritdoc/>`.
 - --external-link ASSEMBLY=PATH: Link the types of ASSEMBLY to its pages.
 - --library-description TEXT: The text at the top of api.md.
+- --library-description-file PATH: Read that text from a UTF-8 Markdown file,
+  such as the README; its headings move below the top heading.
 - --enforce-docs TIER: Report undocumented items (more in [[doc-coverage]]).
 
 --exclude, --reference-paths, and --external-link may be repeated. The
 value of --external-link always has the form ASSEMBLY=PATH; a PATH alone is
 an argument error. PATH is relative to the output folder or an http(s)
 address of the reference that {{tool}} wrote for ASSEMBLY, and the DLL of
-ASSEMBLY must also be given with --reference-paths. Without --library-description,
-api.md uses the description of the assembly.
+ASSEMBLY must also be given with --reference-paths. Without either description
+option, api.md uses the description of the assembly; giving both is an error.
 
 For `<inheritdoc/>` of framework members such as `Object.ToString`, pass the
 targeting pack's System.Runtime.dll, found in the .NET folder under

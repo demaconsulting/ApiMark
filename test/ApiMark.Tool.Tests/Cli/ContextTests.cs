@@ -1167,6 +1167,36 @@ public sealed class ContextTests
     }
 
     /// <summary>
+    ///     Validates that <c>--library-description-file</c> sets the
+    ///     <see cref="Context.LibraryDescriptionFile"/> property to the path as given.
+    /// </summary>
+    [Fact]
+    public void Context_Create_WithLibraryDescriptionFile_SetsProperty()
+    {
+        // Arrange: a relative path with a space
+        var args = new[] { "--library-description-file", "docs/api landing.md" };
+
+        // Act
+        using var context = Context.Create(args);
+
+        // Assert: the path is kept as given (it is resolved when the file is read)
+        Assert.Equal("docs/api landing.md", context.LibraryDescriptionFile);
+        Assert.Null(context.LibraryDescription);
+    }
+
+    /// <summary>
+    ///     Validates that <c>--library-description-file</c> without a value is an argument error, and
+    ///     that it does not take another option as its value.
+    /// </summary>
+    [Fact]
+    public void Context_Create_LibraryDescriptionFileWithoutValue_Throws()
+    {
+        // Act / Assert: no value at the end, and an option where the value should be
+        Assert.Throws<ArgumentException>(() => Context.Create(["--library-description-file"]));
+        Assert.Throws<ArgumentException>(() => Context.Create(["--library-description-file", "--silent"]));
+    }
+
+    /// <summary>
     ///     Validates that <c>--defines</c> splits the comma-separated value and stores the
     ///     individual defines in the <see cref="Context.Defines"/> array.
     /// </summary>

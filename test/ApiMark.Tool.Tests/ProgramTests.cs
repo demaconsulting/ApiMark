@@ -2358,6 +2358,432 @@ public class ProgramTests
     }
 
     /// <summary>
+    ///     A temporary folder holding a landing-text Markdown file, removed on disposal.
+    /// </summary>
+    private sealed class LandingFile : IDisposable
+    {
+        /// <summary>Initializes the folder and writes the file.</summary>
+        /// <param name="bytes">The file content.</param>
+        /// <param name="folderName">Name of the folder below the temporary root that holds the file.</param>
+        /// <param name="fileName">Name of the file.</param>
+        public LandingFile(byte[] bytes, string folderName = "docs", string fileName = "README.md")
+        {
+            Root = Path.Join(Path.GetTempPath(), $"apimark_landing_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(Path.Join(Root, folderName));
+            FilePath = Path.Join(Root, folderName, fileName);
+            File.WriteAllBytes(FilePath, bytes);
+        }
+
+        /// <summary>Initializes the folder and writes <paramref name="text"/> as UTF-8 without a byte order mark.</summary>
+        /// <param name="text">The file content.</param>
+        public LandingFile(string text)
+            : this(new System.Text.UTF8Encoding(false).GetBytes(text))
+        {
+        }
+
+        /// <summary>Gets the temporary root folder.</summary>
+        public string Root { get; }
+
+        /// <summary>Gets the full path of the file.</summary>
+        public string FilePath { get; }
+
+        /// <summary>Removes the temporary folder.</summary>
+        public void Dispose()
+        {
+            if (Directory.Exists(Root))
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Runs <c>Program.Main</c> for the fixture assembly with the supplied extra arguments, capturing
+    ///     standard output, standard error, and the bytes of the generated <c>api.md</c>.
+    /// </summary>
+    /// <param name="extraArgs">Arguments appended after the dotnet subcommand options.</param>
+    /// <returns>The exit code, the output, the error output, and the api.md bytes (empty when it was not written).</returns>
+    private static (int ExitCode, string Output, string Error, byte[] ApiBytes) RunDotNetFixtureCapturing(params string[] extraArgs)
+    {
+        var assemblyPath = typeof(SampleClass).Assembly.Location;
+        var xmlDocPath = Path.ChangeExtension(assemblyPath, ".xml");
+        var outputDir = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        using var outWriter = new StringWriter();
+        using var errorWriter = new StringWriter();
+
+        try
+        {
+            Console.SetOut(outWriter);
+            Console.SetError(errorWriter);
+            var exitCode = Program.Main([
+                "dotnet",
+                "--assembly", assemblyPath,
+                "--xml-doc", xmlDocPath,
+                "--output", outputDir,
+                .. extraArgs,
+            ]);
+            var apiPath = Path.Join(outputDir, "api.md");
+            var apiBytes = File.Exists(apiPath) ? File.ReadAllBytes(apiPath) : [];
+            return (exitCode, outWriter.ToString(), errorWriter.ToString(), apiBytes);
+        }
+        finally
+        {
+            // Restore the streams and remove the output regardless of outcome
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+            if (Directory.Exists(outputDir))
+            {
+                Directory.Delete(outputDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>The landing text used by the library-description-file tests: a README-style document.</summary>
+    private const string ReadmeLandingText =
+        "# Fixture Guide\n\nIntro text.\n\n## Install\n\n```sh\n# a shell comment\ndotnet add package Fixture\n```\n";
+
+    /// <summary>
+    ///     Validates that <c>--library-description-file</c> writes the file's text as the api.md landing
+    ///     text, with its headings demoted below the title, code-fence lines untouched, and a Namespaces
+    ///     heading before the generated namespace table.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFile_WritesTextWithDemotedHeadings()
+    {
+        // Arrange
+        using var landing = new LandingFile(ReadmeLandingText);
+
+        // Act
+        var (exitCode, _, error, apiBytes) = RunDotNetFixtureCapturing("--library-description-file", landing.FilePath);
+        var api = System.Text.Encoding.UTF8.GetString(apiBytes);
+
+        // Assert: the title stays the only H1; # → ##, ## → ###; the fence is kept; ## Namespaces follows
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+        Assert.Single(api.Split('\n'), line => line.StartsWith("# ", StringComparison.Ordinal));
+        Assert.Contains("\n## Fixture Guide\n\nIntro text.\n\n### Install\n\n```sh\n# a shell comment\n", api, StringComparison.Ordinal);
+        Assert.Contains("\n## Namespaces\n\n**Start here:**", api, StringComparison.Ordinal);
+        Assert.DoesNotContain("Test fixture assemblies", api, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that in single-file output the landing file's headings start at the namespace
+    ///     level, below the title.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFile_SingleFile_HeadingsBelowTitle()
+    {
+        // Arrange
+        using var landing = new LandingFile(ReadmeLandingText);
+
+        // Act
+        var (exitCode, _, _, apiBytes) = RunDotNetFixtureCapturing(
+            "--format", "single-file", "--library-description-file", landing.FilePath);
+        var api = System.Text.Encoding.UTF8.GetString(apiBytes);
+
+        // Assert: the title is H1, the file's # is H2 and its ## is H3
+        Assert.Equal(0, exitCode);
+        Assert.Contains("\n## Fixture Guide\n", api, StringComparison.Ordinal);
+        Assert.Contains("\n### Install\n", api, StringComparison.Ordinal);
+        Assert.Single(api.Split('\n'), line => line.StartsWith("# ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Validates that giving both the inline description and the description file is an error
+    ///     that names both options and both MSBuild properties, and writes nothing.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionAndFile_ReturnsNonZeroAndNamesBoth()
+    {
+        // Arrange
+        using var landing = new LandingFile(ReadmeLandingText);
+
+        // Act
+        var (exitCode, _, error, apiBytes) = RunDotNetFixtureCapturing(
+            "--library-description", "Inline.", "--library-description-file", landing.FilePath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("--library-description and --library-description-file cannot be used together", error, StringComparison.Ordinal);
+        Assert.Contains("ApiMarkLibraryDescription and ApiMarkLibraryDescriptionFile", error, StringComparison.Ordinal);
+        Assert.Empty(apiBytes);
+    }
+
+    /// <summary>
+    ///     Validates that a missing description file fails the run with a message naming the file,
+    ///     before any page is written.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFileMissing_ReturnsNonZeroAndNamesFile()
+    {
+        // Arrange: a path in a folder that exists, to a file that does not
+        using var landing = new LandingFile(ReadmeLandingText);
+        var missing = Path.Join(landing.Root, "docs", "missing.md");
+
+        // Act
+        var (exitCode, _, error, apiBytes) = RunDotNetFixtureCapturing("--library-description-file", missing);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"Library description file '{missing}' was not found", error, StringComparison.Ordinal);
+        Assert.Empty(apiBytes);
+    }
+
+    /// <summary>
+    ///     Validates that a description file that is not valid UTF-8 fails the run with a clear message.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFileInvalidUtf8_ReturnsNonZero()
+    {
+        // Arrange: Latin-1 "café" (0xE9 alone is not valid UTF-8)
+        using var landing = new LandingFile([0x63, 0x61, 0x66, 0xE9, 0x0A]);
+
+        // Act
+        var (exitCode, _, error, apiBytes) = RunDotNetFixtureCapturing("--library-description-file", landing.FilePath);
+
+        // Assert
+        Assert.Equal(1, exitCode);
+        Assert.Contains("is not valid UTF-8", error, StringComparison.Ordinal);
+        Assert.Empty(apiBytes);
+    }
+
+    /// <summary>
+    ///     Validates that a description file with a byte order mark and CRLF line endings produces an
+    ///     api.md without the byte order mark and with LF line endings only, keeping non-ASCII text.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFileWithBomAndCrLf_OutputHasNoBomAndLfOnly()
+    {
+        // Arrange: BOM + CRLF + non-ASCII text
+        var text = "# Überblick\r\n\r\nGrüße, 世界.\r\n";
+        using var landing = new LandingFile([.. new System.Text.UTF8Encoding(true).GetPreamble(), .. System.Text.Encoding.UTF8.GetBytes(text)]);
+
+        // Act
+        var (exitCode, _, _, apiBytes) = RunDotNetFixtureCapturing("--library-description-file", landing.FilePath);
+        var api = System.Text.Encoding.UTF8.GetString(apiBytes);
+
+        // Assert: no BOM anywhere, no CR, the text kept exactly with its heading demoted
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain('\uFEFF', api);
+        Assert.DoesNotContain('\r', api);
+        Assert.Contains("\n## Überblick\n\nGrüße, 世界.\n", api, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that an empty description file counts as no landing text, so the .NET page falls
+    ///     back to the assembly's compiled description, as an empty inline description does.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFileEmpty_FallsBackToAssemblyDescription()
+    {
+        // Arrange: a file holding only a byte order mark and blank lines
+        using var landing = new LandingFile([0xEF, 0xBB, 0xBF, 0x0D, 0x0A, 0x20, 0x0A]);
+
+        // Act
+        var (exitCode, _, _, apiBytes) = RunDotNetFixtureCapturing("--library-description-file", landing.FilePath);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Test fixture assemblies", System.Text.Encoding.UTF8.GetString(apiBytes), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a description file whose path has spaces and non-ASCII characters is read.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFilePathWithSpacesAndNonAscii_Read()
+    {
+        // Arrange
+        using var landing = new LandingFile(System.Text.Encoding.UTF8.GetBytes("Read from a spaced path."), "my docs ü", "Read Me é.md");
+
+        // Act
+        var (exitCode, _, _, apiBytes) = RunDotNetFixtureCapturing("--library-description-file", landing.FilePath);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Read from a spaced path.", System.Text.Encoding.UTF8.GetString(apiBytes), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a relative <c>--library-description-file</c> path is resolved against the
+    ///     current directory of the tool process.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFileRelativePath_ResolvedAgainstCurrentDirectory()
+    {
+        // Arrange: the file under a folder with a space, named relative to the working directory
+        using var landing = new LandingFile(System.Text.Encoding.UTF8.GetBytes("# Relative\n\nResolved."), "doc folder");
+        var assemblyPath = typeof(SampleClass).Assembly.Location;
+        var xmlDocPath = Path.ChangeExtension(assemblyPath, ".xml");
+        var toolDll = Path.Join(AppContext.BaseDirectory, "ApiMark.Tool.dll");
+
+        // Act: run the tool in a separate process whose working directory is the temporary root
+        var exitCode = Runner.RunInDirectory(
+            out var output,
+            landing.Root,
+            "dotnet",
+            toolDll,
+            "dotnet",
+            "--assembly", assemblyPath,
+            "--xml-doc", xmlDocPath,
+            "--output", "api",
+            "--library-description-file", "doc folder/README.md");
+
+        // Assert: the text was found relative to the working directory
+        Assert.True(exitCode == 0, output);
+        var api = File.ReadAllText(Path.Join(landing.Root, "api", "api.md"));
+        Assert.Contains("\n## Relative\n\nResolved.\n", api, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that a long description file never triggers the long-description warning, which is
+    ///     only about inline text.
+    /// </summary>
+    [Fact]
+    public void Program_Main_LibraryDescriptionFileLong_NoWarning()
+    {
+        // Arrange: 200 lines of text
+        using var landing = new LandingFile(string.Concat(Enumerable.Range(0, 200).Select(i => $"Line {i}.\n")));
+
+        // Act
+        var (exitCode, output, _, _) = RunDotNetFixtureCapturing("--library-description-file", landing.FilePath);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("APIMARK001", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Builds an inline description of <paramref name="lines"/> short lines joined by <paramref name="lineEnding"/>.</summary>
+    /// <param name="lines">The number of lines.</param>
+    /// <param name="lineEnding">The line ending between lines.</param>
+    /// <returns>The description text.</returns>
+    private static string InlineLines(int lines, string lineEnding = "\n") =>
+        string.Join(lineEnding, Enumerable.Range(1, lines).Select(i => $"Line {i}."));
+
+    /// <summary>
+    ///     Validates that an inline description of 21 lines writes the coded warning APIMARK001, which
+    ///     suggests the description file, and still exits zero.
+    /// </summary>
+    [Fact]
+    public void Program_Main_InlineDescription21Lines_WarnsApimark001ExitsZero()
+    {
+        // Act
+        var (exitCode, output, error, _) = RunDotNetFixtureCapturing("--library-description", InlineLines(21));
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error);
+        Assert.Contains("Warning APIMARK001: The library description is 21 lines (", output, StringComparison.Ordinal);
+        Assert.Contains("--library-description-file (MSBuild: ApiMarkLibraryDescriptionFile)", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that an inline description of exactly 20 lines, with a trailing line ending, does not warn.</summary>
+    [Fact]
+    public void Program_Main_InlineDescription20Lines_NoWarning()
+    {
+        // Act
+        var (exitCode, output, _, _) = RunDotNetFixtureCapturing("--library-description", InlineLines(20) + "\n");
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("APIMARK001", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that CRLF line endings count once, so 20 CRLF-separated lines do not warn.</summary>
+    [Fact]
+    public void Program_Main_InlineDescriptionCrLf20Lines_NoWarning()
+    {
+        // Act
+        var (exitCode, output, _, _) = RunDotNetFixtureCapturing("--library-description", InlineLines(20, "\r\n") + "\r\n");
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("APIMARK001", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that a one-line inline description of 2,001 characters warns.</summary>
+    [Fact]
+    public void Program_Main_InlineDescription2001Chars_Warns()
+    {
+        // Act
+        var (exitCode, output, _, _) = RunDotNetFixtureCapturing("--library-description", new string('x', 2001));
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Warning APIMARK001: The library description is 1 line (2,001 characters) long", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Validates that an inline description of exactly 2,000 characters does not warn.</summary>
+    [Fact]
+    public void Program_Main_InlineDescription2000Chars_NoWarning()
+    {
+        // Act
+        var (exitCode, output, _, _) = RunDotNetFixtureCapturing("--library-description", new string('x', 2000));
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain("APIMARK001", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the VHDL subcommand writes a description file as the landing text with its
+    ///     headings demoted below the title.
+    /// </summary>
+    [Fact]
+    public void Program_Main_VhdlLibraryDescriptionFile_WritesDemotedLandingText()
+    {
+        // Arrange
+        using var workspace = new VhdlWorkspace();
+        workspace.WriteSource("counter");
+        using var landing = new LandingFile("# Cores\n\nSynthesizable cores.\n");
+
+        // Act
+        var exitCode = workspace.Run("--library-description-file", landing.FilePath);
+
+        // Assert: ## Cores between the title and the Entities section
+        Assert.Equal(0, exitCode);
+        var api = File.ReadAllText(workspace.OutputPath("api.md"));
+        Assert.Contains("\n## Cores\n\nSynthesizable cores.\n\n## Entities\n", api, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Validates that the C++ subcommand writes a description file as the landing text with its
+    ///     headings demoted and a Namespaces heading before the namespace table.
+    /// </summary>
+    [Fact]
+    public void Program_Main_CppLibraryDescriptionFile_WritesDemotedLandingText()
+    {
+        // Skip when clang is not available for the host's usual targets
+        if (!IsClangTargetAvailable("x86-64") && !IsClangTargetAvailable("aarch64") && !IsClangTargetAvailable("arm64"))
+        {
+            Assert.Skip("clang is not available on this system.");
+        }
+
+        // Arrange: one documented class in one namespace
+        using var landing = new LandingFile("# Demo\n\nA demo library.\n");
+        var includeDir = Path.Join(landing.Root, "include");
+        Directory.CreateDirectory(Path.Join(includeDir, "demo"));
+        File.WriteAllText(Path.Join(includeDir, "demo", "widget.h"), "namespace demo {\n/// A widget.\nclass Widget {};\n}\n");
+        var outputDir = Path.Join(landing.Root, "api");
+
+        // Act
+        var exitCode = Program.Main([
+            "cpp",
+            "--includes", includeDir,
+            "--output", outputDir,
+            "--library-description-file", landing.FilePath,
+            "--silent",
+        ]);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        var api = File.ReadAllText(Path.Join(outputDir, "api.md"));
+        Assert.Contains("\n## Demo\n\nA demo library.\n\n## Namespaces\n", api, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     A temporary VHDL source folder and output folder for running the tool in-process several times.
     /// </summary>
     private sealed class VhdlWorkspace : IDisposable

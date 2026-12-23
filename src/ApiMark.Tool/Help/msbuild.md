@@ -60,12 +60,21 @@ Set them in a `PropertyGroup` of the project (snippet: [[#properties]]):
   --keep-stale-pages (more in [[output]]).
 - ApiMarkVisibility, ApiMarkIncludeObsolete, ApiMarkLibraryName, and
   ApiMarkLibraryDescription: As the matching options.
+- ApiMarkLibraryDescriptionFile: A UTF-8 Markdown file, such as the package
+  README, for the text at the top of api.md, relative to the project
+  folder; not together with ApiMarkLibraryDescription. Visual Studio
+  rebuilds a .csproj when only this file changed; a .vcxproj needs a
+  rebuild.
 - ApiMarkEnforceDocs and ApiMarkEnforceDocsSeverity: As the matching
   options (more in [[doc-coverage]]).
 - DisableApiMark: true turns generation off.
 - ApiMarkPackDocs: true adds the pages to the NuGet package as api/,
   without the page lists (.apimark-manifest, .apimark-manifest-NAME)
   and the temporary .fs-HEX.tmp files of a killed build.
+
+An ApiMarkLibraryDescription longer than 20 lines or 2,000 characters
+gives warning APIMARK001, which suggests the file instead; add APIMARK001
+to NoWarn to silence it.
 
 ## .NET projects
 

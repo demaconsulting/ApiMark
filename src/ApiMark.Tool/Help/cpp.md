@@ -135,6 +135,8 @@ include folder is documented, and each folder must exist (example:
 - --output DIR: The folder for the pages. Required.
 - --library-name NAME: The top heading; default: the output folder.
 - --library-description TEXT: The text at the top of api.md.
+- --library-description-file PATH: Read that text from a UTF-8 Markdown file,
+  such as the README; its headings move below the top heading.
 - --defines A,B: Preprocessor definitions, such as `MYLIB_API=,NDEBUG`.
 - --cpp-standard STD: The language standard; default c++17.
 - --visibility VALUE: Public (default), PublicAndProtected, or All.
