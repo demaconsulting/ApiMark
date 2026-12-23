@@ -15,7 +15,8 @@ internal static class FuzzTargets
     /// </summary>
     private static readonly Dictionary<string, FuzzTargetAction> Registry = new(StringComparer.Ordinal)
     {
-        ["clang-json"] = ClangJsonTarget.Run
+        ["clang-json"] = ClangJsonTarget.Run,
+        ["vhdl"] = VhdlTarget.Run
     };
 
     /// <summary>

@@ -45,6 +45,7 @@
   <!-- Project References -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\ApiMark.Cpp\ApiMark.Cpp.csproj" />
+    <ProjectReference Include="..\..\src\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
   </ItemGroup>
 
 </Project>

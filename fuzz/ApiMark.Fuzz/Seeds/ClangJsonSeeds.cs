@@ -114,7 +114,7 @@ internal static class ClangJsonSeeds
     internal static IEnumerable<Seed> All(SeedSettings settings)
     {
         var clang = settings.ClangPath ?? Environment.GetEnvironmentVariable("APIMARK_CLANG_PATH") ?? "clang";
-        var fixtures = settings.FixturesFolder ?? FindFixturesFolder();
+        var fixtures = settings.FixturesFolder ?? Path.Join(SeedGenerator.FindRepositoryFolder(), "test", "ApiMark.Cpp.Fixtures");
         var seeds = new List<Seed>();
         foreach (var fixture in Fixtures)
         {
@@ -131,24 +131,6 @@ internal static class ClangJsonSeeds
 
         seeds.AddRange(Synthetic());
         return seeds;
-    }
-
-    /// <summary>
-    ///     Finds the C++ fixtures folder above the current folder.
-    /// </summary>
-    /// <returns>The path of <c>test/ApiMark.Cpp.Fixtures</c>.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when no folder above holds <c>ApiMark.slnx</c>.</exception>
-    private static string FindFixturesFolder()
-    {
-        for (var folder = new DirectoryInfo(Directory.GetCurrentDirectory()); folder != null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Join(folder.FullName, "ApiMark.slnx")))
-            {
-                return Path.Join(folder.FullName, "test", "ApiMark.Cpp.Fixtures");
-            }
-        }
-
-        throw new InvalidOperationException("No folder above the current folder holds ApiMark.slnx; pass --fixtures.");
     }
 
     /// <summary>

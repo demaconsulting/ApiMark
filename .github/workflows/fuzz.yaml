@@ -18,6 +18,7 @@ on:
         options:
           - all
           - clang-json
+          - vhdl
       duration:
         description: 'Fuzzing time per target, in minutes'
         type: number
@@ -47,7 +48,7 @@ jobs:
           INPUT_TARGET: ${{ github.event_name == 'schedule' && 'all' || inputs.target }}
           INPUT_DURATION: ${{ github.event_name == 'schedule' && '10' || inputs.duration }}
         run: |
-          $all = @('clang-json')
+          $all = @('clang-json', 'vhdl')
           if (-not $env:INPUT_TARGET) { throw 'No fuzz target was given' }
           $targets = if ($env:INPUT_TARGET -eq 'all') { $all } else { @($env:INPUT_TARGET) }
           if ($targets | Where-Object { $_ -notin $all }) { throw "Unknown fuzz target '$($env:INPUT_TARGET)'" }
@@ -87,7 +88,7 @@ jobs:
         uses: actions/checkout@v7
 
       # The harness and the libraries under test target net10.0 only, so the .NET 10 SDK is enough; the fuzz
-      # targets read clang's output from their inputs, so clang is not needed
+      # targets read clang's output (and the VHDL source) from their inputs, so clang is not needed
       - name: Setup dotnet
         uses: actions/setup-dotnet@v6
         with:

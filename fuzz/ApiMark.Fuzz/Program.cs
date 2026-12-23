@@ -71,9 +71,10 @@ internal static class Program
               list                              Print the fuzz target names.
               replay <target> <path>...         Run every file (or every file under a folder) once, 30 seconds at most each; exit 1 on a defect or hang.
               fuzz <target>                     Run the libFuzzer loop (or set APIMARK_FUZZ_TARGET and give no command).
-              seed <folder> [--clang <path>] [--fixtures <folder>]
+              seed <folder> [--clang <path>] [--fixtures <folder>] [--vhdl-fixtures <folder>]
                                                 Regenerate the seed corpora under <folder>/<target>/ with clang
-                                                (default: APIMARK_CLANG_PATH, else clang on the PATH).
+                                                (default: APIMARK_CLANG_PATH, else clang on the PATH) and the
+                                                C++ and VHDL fixtures of the tests (default: found next to ApiMark.slnx).
             Use fuzz/run-fuzz.ps1 for the complete workflow (build, instrument, fuzz, replay).
             """);
         return 2;
@@ -172,7 +173,7 @@ internal static class Program
     ///     Regenerates the seed corpora.
     /// </summary>
     /// <param name="args">
-    ///     The command-line arguments: <c>seed {folder} [--clang {path}] [--fixtures {folder}]</c>.
+    ///     The command-line arguments: <c>seed {folder} [--clang {path}] [--fixtures {folder}] [--vhdl-fixtures {folder}]</c>.
     /// </param>
     /// <returns>The exit code 0; 1 when clang failed; 2 for a usage error.</returns>
     private static int Seed(string[] args)
@@ -185,6 +186,7 @@ internal static class Program
         // Read the optional settings, which come in name and value pairs after the folder
         string? clang = null;
         string? fixtures = null;
+        string? vhdlFixtures = null;
         for (var index = 2; index < args.Length; index += 2)
         {
             switch (args[index])
@@ -195,6 +197,9 @@ internal static class Program
                 case "--fixtures":
                     fixtures = args[index + 1];
                     break;
+                case "--vhdl-fixtures":
+                    vhdlFixtures = args[index + 1];
+                    break;
                 default:
                     return Usage();
             }
@@ -202,7 +207,7 @@ internal static class Program
 
         try
         {
-            var count = SeedGenerator.Generate(args[1], new SeedSettings(clang, fixtures));
+            var count = SeedGenerator.Generate(args[1], new SeedSettings(clang, fixtures, vhdlFixtures));
             Console.WriteLine($"Wrote {count} seed file(s) under {args[1]}.");
             return 0;
         }
