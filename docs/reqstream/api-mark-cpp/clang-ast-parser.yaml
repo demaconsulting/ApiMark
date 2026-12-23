@@ -51,6 +51,7 @@ sections:
               - ClangAstParser_ReadAstDocument_FilePathWithNulCharacter_IsNotOwned
               - ClangAstParser_ReadAstDocument_LocationValuesOfUnexpectedType_AreIgnored
               - ClangAstParser_WalkTranslationUnit_TemplateMemberOffsetOfUnexpectedType_IsIgnored
+              - ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored
               - ClangAstParser_Parse_LocationBeforeIdAndKind_ReturnsOwnedClassWithMembers
           - id: ApiMarkCpp-ClangAstParser-NormalizeIncludeRootsRegardlessOfCaller
             title: >-

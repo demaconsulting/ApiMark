@@ -257,6 +257,13 @@ Every finding below is fixed, and its minimized input is a `regression-*.seed` t
   from `JsonElement.TryGetInt64`. Found by review while the `clang-ast` target was planned. Fixed: such an offset is
   ignored, as if it were not printed. A named unit test of `ClangAstParser` covers it. Repro:
   `clang-ast/regression-template-member-offset-of-unexpected-type.seed` (2,133 bytes).
+- ApiMark `ClangAstParser`: a source-location endpoint read where header text is sliced (`TryGetEndpoint`) with an
+  `offset` or `tokLen` that is a number but not an `int` (such as `1e99`) made `JsonElement.GetInt32` throw
+  `FormatException`; an endpoint or expansion location that is not an object, or a `file` that is not a string, made it
+  throw `InvalidOperationException`. Found by the first `clang-ast` campaign after 599 executions. Fixed: such an
+  endpoint gives no position, so the text falls back to what the JSON holds, and a `file` that is not a string is
+  ignored. A named unit test of `ClangAstParser` covers it. Repro:
+  `clang-ast/regression-endpoint-offset-of-unexpected-type.seed` (476 bytes).
 - Harness: the first local run (about 29,000 executions) crashed in the oracle of `clang-json`, whose JSON reader
   failed on a property name that holds an escaped lone surrogate, which is valid JSON. Fixed in the harness. Repro:
   `clang-json/regression-escaped-lone-surrogate-name.seed` (12 bytes).

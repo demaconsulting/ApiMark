@@ -5423,30 +5423,43 @@ internal sealed partial class ClangAstParser
     /// <returns>
     ///     <see langword="true"/> when the offset and token length are present and the endpoint is in
     ///     the current header; <see langword="false"/> when either is missing or the endpoint names a
-    ///     different file.
+    ///     different file. A value of a JSON type clang does not print is tolerated: an endpoint or
+    ///     expansion location that is not an object, or an offset or token length that is not a number that
+    ///     fits an <see cref="int"/>, gives <see langword="false"/>; a <c>file</c> that is not a string is
+    ///     ignored, as if it were not printed.
     /// </returns>
     private bool TryGetEndpoint(JsonElement endpoint, out int offset, out int tokenLength, out bool fromMacro)
     {
         offset = 0;
         tokenLength = 0;
+        fromMacro = false;
+        if (endpoint.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
         fromMacro = endpoint.TryGetProperty("expansionLoc", out var expansion);
         var location = fromMacro ? expansion : endpoint;
+        if (location.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
 
         // A location in a different file cannot be sliced from the current header
         if (location.TryGetProperty("file", out var file) &&
+            file.ValueKind == JsonValueKind.String &&
             !string.Equals(file.GetString(), _currentFile, StringComparison.Ordinal))
         {
             return false;
         }
 
         if (!location.TryGetProperty("offset", out var offsetEl) || offsetEl.ValueKind != JsonValueKind.Number ||
-            !location.TryGetProperty("tokLen", out var tokLenEl) || tokLenEl.ValueKind != JsonValueKind.Number)
+            !location.TryGetProperty("tokLen", out var tokLenEl) || tokLenEl.ValueKind != JsonValueKind.Number ||
+            !offsetEl.TryGetInt32(out offset) || !tokLenEl.TryGetInt32(out tokenLength))
         {
             return false;
         }
 
-        offset = offsetEl.GetInt32();
-        tokenLength = tokLenEl.GetInt32();
         if (offset < 0 || tokenLength < 0)
         {
             return false;

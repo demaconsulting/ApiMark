@@ -1268,6 +1268,11 @@ the text is preferred and the AST value is only the fallback (header unreadable,
   (`TryGetDeclarationOffset`), as if it had no offset: that member is not matched, so a
   using-declaration that names it gets no doc comment from the template definition;
   parsing continues.
+- A source-location endpoint of a JSON shape clang does not print, read where header text
+  is sliced (`TryGetEndpoint`) — an endpoint or expansion location that is not an object,
+  or an `offset` or `tokLen` that is not a number that fits an `int` — gives no position,
+  so the text falls back to what the JSON holds; a `file` that is not a string is ignored,
+  as if it were not printed; parsing continues.
 
 ### External Interfaces
 

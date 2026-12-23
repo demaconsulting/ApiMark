@@ -7516,8 +7516,12 @@ public partial class ClangAstParserTests
     ///     function's name at offset 5 and the default argument from offset 15 to 19.
     /// </summary>
     /// <param name="file">The header path, as a JSON string literal.</param>
+    /// <param name="expressionRange">
+    ///     The JSON text of the <c>range</c> of the default argument expression; <see langword="null"/> for the range
+    ///     clang prints, from offset 15 to 19.
+    /// </param>
     /// <returns>The JSON text of the translation unit.</returns>
-    private static string BuildDefaultArgumentAst(string file) =>
+    private static string BuildDefaultArgumentAst(string file, string? expressionRange = null) =>
         "{\"id\":\"0x1\",\"kind\":\"TranslationUnitDecl\",\"loc\":{},\"range\":{\"begin\":{},\"end\":{}},\"inner\":[" +
         $"{{\"id\":\"0x10\",\"kind\":\"FunctionDecl\",\"loc\":{{\"offset\":5,\"file\":{file},\"line\":1,\"col\":6,\"tokLen\":1}}," +
         "\"range\":{\"begin\":{\"offset\":0,\"col\":1,\"tokLen\":4},\"end\":{\"offset\":20,\"col\":21,\"tokLen\":1}}," +
@@ -7525,12 +7529,60 @@ public partial class ClangAstParserTests
         "{\"id\":\"0x11\",\"kind\":\"ParmVarDecl\",\"loc\":{\"offset\":11,\"col\":12,\"tokLen\":1}," +
         "\"range\":{\"begin\":{\"offset\":7,\"col\":8,\"tokLen\":3},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}," +
         "\"name\":\"x\",\"type\":{\"qualType\":\"int\"},\"init\":\"c\",\"inner\":[" +
-        "{\"id\":\"0x12\",\"kind\":\"BinaryOperator\",\"range\":{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1}," +
-        "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"opcode\":\"+\"," +
+        "{\"id\":\"0x12\",\"kind\":\"BinaryOperator\",\"range\":" +
+        (expressionRange ?? "{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}") +
+        // textlint:disable-next-line
+        ",\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"opcode\":\"+\"," +
         "\"inner\":[{\"id\":\"0x13\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1}," +
+        // textlint:disable-next-line
         "\"end\":{\"offset\":15,\"col\":16,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"1\"}," +
         "{\"id\":\"0x14\",\"kind\":\"IntegerLiteral\",\"range\":{\"begin\":{\"offset\":19,\"col\":20,\"tokLen\":1}," +
+        // textlint:disable-next-line
         "\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}},\"type\":{\"qualType\":\"int\"},\"valueCategory\":\"prvalue\",\"value\":\"2\"}]}]}]}]}";
+
+    /// <summary>
+    ///     Validates that a source-location endpoint of a JSON shape clang does not print is tolerated when a default
+    ///     argument is sliced from the header: an offset or token length that is a number but not an <see cref="int"/>
+    ///     (a fraction, an exponent, or a value beyond <see cref="int.MaxValue"/>), an endpoint or expansion location
+    ///     that is not an object, and a <c>file</c> that is not a string. The conversion succeeds; the default argument
+    ///     falls back to what the JSON holds, except that a <c>file</c> that is not a string is ignored, as if it were
+    ///     not printed, so the default is still sliced.
+    /// </summary>
+    /// <remarks>
+    ///     Regression test for a defect found by the first <c>clang-ast</c> fuzz campaign
+    ///     (<c>fuzz/corpus/clang-ast/regression-endpoint-offset-of-unexpected-type.seed</c>): the offset and token length
+    ///     were read with <see cref="JsonElement.GetInt32"/>, which throws <see cref="FormatException"/> for a number
+    ///     that is not an <see cref="int"/>, and the endpoint and its <c>file</c> were read without a type check.
+    /// </remarks>
+    /// <param name="expressionRange">The JSON text of the range of the default argument expression.</param>
+    /// <param name="expected">The default argument expected in the result.</param>
+    [Theory]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":1e99,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":7.5,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":2147483648,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1e10}}", "/* ... */")]
+    [InlineData("{\"begin\":\"x\",\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":15,\"col\":16,\"tokLen\":1},\"end\":{\"expansionLoc\":5,\"offset\":19,\"col\":20,\"tokLen\":1}}", "/* ... */")]
+    [InlineData("{\"begin\":{\"offset\":15,\"file\":5,\"col\":16,\"tokLen\":1},\"end\":{\"offset\":19,\"col\":20,\"tokLen\":1}}", "1 + 2")]
+    public void ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored(string expressionRange, string expected)
+    {
+        // Arrange: the selected header in memory, and the default argument's range with the unexpected value
+        var header = Path.Join(Path.GetTempPath(), "ApiMarkEndpointTypeTest_" + Guid.NewGuid().ToString("N"), "include", "api.h");
+        var root = Path.GetDirectoryName(header)!;
+        var json = BuildDefaultArgumentAst(JsonSerializer.Serialize(header), expressionRange);
+        var options = new CppGeneratorOptions { LibraryName = "EndpointType", PublicIncludeRoots = [root] };
+        var sources = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            [header] = System.Text.Encoding.UTF8.GetBytes("void f(int x = 1 + 2);\n"),
+        };
+
+        // Act
+        var result = ClangAstParser.ParseAstForTests(json, [header], options, sources);
+
+        // Assert: the function is converted, with the default argument sliced or its fallback
+        var parameter = Assert.Single(Assert.Single(result.Namespaces.SelectMany(ns => ns.FreeFunctions)).Parameters);
+        Assert.Equal(expected, parameter.DefaultValue);
+    }
 
     /// <summary>
     ///     Validates that a member of a class template whose location <c>offset</c> is not a number, which clang

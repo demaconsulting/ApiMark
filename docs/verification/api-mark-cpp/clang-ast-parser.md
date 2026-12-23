@@ -1185,6 +1185,14 @@ names the instantiated member by id only, and the class is still returned with t
 defect found while planning the `clang-ast` fuzz target, whose input is kept as a seed of the fuzz corpus. Tested by
 `ClangAstParser_WalkTranslationUnit_TemplateMemberOffsetOfUnexpectedType_IsIgnored`.
 
+**Range endpoint values of an unexpected JSON type**: Verifies, on synthetic clang output converted without running
+clang, that a default argument whose range has an `offset` or `tokLen` that is a number but not an `int` (`1e99`,
+`7.5`, `2147483648`, `1e10`), an endpoint that is a string, or an `expansionLoc` that is a number is converted with the
+fallback default (`/* ... */`) instead of failing, and that a `file` that is a number is ignored, so the default is still
+sliced from the header (`1 + 2`). A regression test for a defect found by the first `clang-ast` fuzz campaign, whose
+input is kept as a seed of the fuzz corpus. Tested by
+`ClangAstParser_WalkTranslationUnit_RangeEndpointValuesOfUnexpectedType_AreIgnored`.
+
 **Truncated JSON output**: Verifies that output ending inside the root object's first child is reported as an
 `InvalidOperationException` whose message reports the JSON parse failure (`Failed to parse clang JSON AST output`).
 Tested by `ClangAstParser_Parse_TruncatedJsonOutput_ThrowsInvalidOperationException`.
