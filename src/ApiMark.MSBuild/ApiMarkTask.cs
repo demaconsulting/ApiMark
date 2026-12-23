@@ -42,6 +42,20 @@ public class ApiMarkTask : Task
     /// </summary>
     private const string UndocumentedLinePrefix = "  [Undocumented] ";
     /// <summary>
+    ///     The format of a coded warning line ApiMark.Tool writes to stdout:
+    ///     <c>Warning APIMARK&lt;digits&gt;: &lt;message&gt;</c> (see <c>IContext.WriteWarning</c> in
+    ///     <c>ApiMark.Core</c>). Group 1 is the code and group 2 the message. A duplicated plain-text
+    ///     contract, like <see cref="UndocumentedLinePrefix"/>.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex CodedWarningPattern =
+        new(@"^Warning (APIMARK\d+): (.*)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    /// <summary>
+    ///     The coded warning lines already logged by the current <see cref="Execute"/>, so a warning the
+    ///     tool repeats for each output item is logged once. Cleared at the start of
+    ///     <see cref="Execute"/>; locked because tool output arrives on thread-pool threads.
+    /// </summary>
+    private readonly HashSet<string> _loggedCodedWarnings = new(StringComparer.Ordinal);
+    /// <summary>
     ///     Largest number of characters in a page list key, mirroring <c>OutputManifest.MaxKeyLength</c>
     ///     in <c>ApiMark.Core</c>; <see cref="GetManifestKey"/> never returns a longer key, so the tool
     ///     always accepts it.
@@ -263,6 +277,17 @@ public class ApiMarkTask : Task
     /// </remarks>
     public string? ApiMarkLibraryDescription { get; set; }
 
+    /// <summary>Gets or sets the path of a Markdown file whose content is the api.md landing text.</summary>
+    /// <remarks>
+    ///     Used for both the <c>dotnet</c> and <c>cpp</c> languages. Maps to
+    ///     <c>$(ApiMarkLibraryDescriptionFile)</c> and is forwarded as <c>--library-description-file</c>;
+    ///     omitted when empty. A relative path is resolved by the tool against its working directory,
+    ///     which is the project directory (see <see cref="GetBaseDirectory"/>). Setting it together with
+    ///     <see cref="ApiMarkLibraryDescription"/> is an error the tool reports; the task forwards both
+    ///     and leaves that check to the tool.
+    /// </remarks>
+    public string? ApiMarkLibraryDescriptionFile { get; set; }
+
     /// <summary>Gets or sets semicolon-separated preprocessor definitions for the Clang parser.</summary>
     /// <remarks>
     ///     Used for the <c>cpp</c> language only. Maps to <c>$(ApiMarkDefines)</c>.
@@ -467,7 +492,7 @@ public class ApiMarkTask : Task
     ///     Appends the .NET-specific CLI arguments to <paramref name="args"/>, including the
     ///     language subcommand (<c>dotnet</c>), <c>--assembly</c>, <c>--xml-doc</c>, any
     ///     configured <c>--exclude</c> patterns, any configured <c>--reference-paths</c> entries,
-    ///     and an optional <c>--library-description</c>.
+    ///     and an optional <c>--library-description</c> or <c>--library-description-file</c>.
     /// </summary>
     /// <param name="args">The argument list being built by <see cref="BuildArguments"/>.</param>
     private void AppendDotNetArguments(List<string> args)
@@ -492,6 +517,7 @@ public class ApiMarkTask : Task
         // Optional library description — shared with cpp (see AppendCppArguments); an explicit
         // value overrides the assembly's compiled AssemblyDescriptionAttribute
         AppendOptionalArg(args, "--library-description", ApiMarkLibraryDescription);
+        AppendOptionalArg(args, "--library-description-file", ApiMarkLibraryDescriptionFile);
 
         // Forward documentation-coverage enforcement options — shared with cpp (see
         // AppendCppArguments); mirrors how ApiMarkExclude is dotnet-only
@@ -503,7 +529,7 @@ public class ApiMarkTask : Task
     ///     Appends all C++ specific CLI arguments to <paramref name="args"/>, including the
     ///     <c>cpp</c> language subcommand and all optional C++ flags
     ///     (<c>--includes</c>, <c>--api-headers</c>, <c>--library-name</c>,
-    ///     <c>--library-description</c>, <c>--defines</c>, <c>--cpp-standard</c>,
+    ///     <c>--library-description</c>, <c>--library-description-file</c>, <c>--defines</c>, <c>--cpp-standard</c>,
     ///     <c>--clang-path</c>, <c>--clang-timeout-ms</c>, <c>--clang-arg</c>).
     /// </summary>
     /// <param name="args">The argument list being built by <see cref="BuildArguments"/>.</param>
@@ -521,8 +547,9 @@ public class ApiMarkTask : Task
         // Library name (defaults to project name via .targets)
         AppendOptionalArg(args, "--library-name", ApiMarkLibraryName);
 
-        // Optional library description
+        // Optional library description, inline or from a Markdown file
         AppendOptionalArg(args, "--library-description", ApiMarkLibraryDescription);
+        AppendOptionalArg(args, "--library-description-file", ApiMarkLibraryDescriptionFile);
 
         // Preprocessor defines — semicolons converted to commas
         if (!string.IsNullOrEmpty(ApiMarkDefines))
@@ -940,6 +967,12 @@ public class ApiMarkTask : Task
         if (DisableApiMark)
         {
             return true;
+        }
+
+        // A coded warning is logged once per build, however many tool runs repeat it
+        lock (_loggedCodedWarnings)
+        {
+            _loggedCodedWarnings.Clear();
         }
 
         // Determine which language generator to invoke
@@ -1363,16 +1396,27 @@ public class ApiMarkTask : Task
     /// <summary>
     ///     Routes a single line of ApiMark.Tool stdout to the appropriate MSBuild log method: a
     ///     per-item <c>[Undocumented]</c> finding becomes a real build warning or error (so it is
-    ///     counted in the build summary and visible at normal verbosity), while every other line
-    ///     is logged as a normal informational message, exactly as before.
+    ///     counted in the build summary and visible at normal verbosity), a coded warning
+    ///     (<c>Warning APIMARK001: ...</c>) becomes an MSBuild warning with that code, while every
+    ///     other line is logged as a normal informational message, exactly as before.
     /// </summary>
     /// <remarks>
-    ///     Only lines beginning with the literal <see cref="UndocumentedLinePrefix"/> are elevated,
-    ///     and only when <see cref="ApiMarkEnforceDocs"/> is set — matching the fact that ApiMark.Tool
-    ///     only emits such lines when documentation-coverage enforcement is enabled. The chosen
-    ///     MSBuild log method mirrors <see cref="ApiMarkEnforceDocsSeverity"/> (case-insensitive
-    ///     <c>"Error"</c> maps to <c>Log.LogError</c>; anything else, including the unset/default
-    ///     case, maps to <c>Log.LogWarning</c>, matching ApiMark.Tool's own "Warning" default).
+    ///     <para>
+    ///         Only lines beginning with the literal <see cref="UndocumentedLinePrefix"/> are elevated,
+    ///         and only when <see cref="ApiMarkEnforceDocs"/> is set — matching the fact that ApiMark.Tool
+    ///         only emits such lines when documentation-coverage enforcement is enabled. The chosen
+    ///         MSBuild log method mirrors <see cref="ApiMarkEnforceDocsSeverity"/> (case-insensitive
+    ///         <c>"Error"</c> maps to <c>Log.LogError</c>; anything else, including the unset/default
+    ///         case, maps to <c>Log.LogWarning</c>, matching ApiMark.Tool's own "Warning" default).
+    ///     </para>
+    ///     <para>
+    ///         A line matching <see cref="CodedWarningPattern"/> is the tool's coded-warning format (see
+    ///         <c>IContext.WriteWarning</c> in <c>ApiMark.Core</c>, a duplicated plain-text contract like
+    ///         <see cref="UndocumentedLinePrefix"/>). It is logged with its code, so MSBuild's
+    ///         <c>NoWarn</c> (through <c>MSBuildWarningsAsMessages</c>) can suppress it. Each distinct
+    ///         coded warning is logged once per <see cref="Execute"/>: with several
+    ///         <c>ApiMarkOutput</c> items the tool runs once per item and repeats the same advice.
+    ///     </para>
     /// </remarks>
     /// <param name="line">A single line of ApiMark.Tool stdout.</param>
     internal void LogToolOutputLine(string line)
@@ -1386,6 +1430,33 @@ public class ApiMarkTask : Task
             else
             {
                 Log.LogWarning(line);
+            }
+
+            return;
+        }
+
+        var coded = CodedWarningPattern.Match(line);
+        if (coded.Success)
+        {
+            // Log each distinct coded warning once per build, with its code so NoWarn applies
+            bool first;
+            lock (_loggedCodedWarnings)
+            {
+                first = _loggedCodedWarnings.Add(line);
+            }
+
+            if (first)
+            {
+                Log.LogWarning(
+                    subcategory: null,
+                    warningCode: coded.Groups[1].Value,
+                    helpKeyword: null,
+                    file: null,
+                    lineNumber: 0,
+                    columnNumber: 0,
+                    endLineNumber: 0,
+                    endColumnNumber: 0,
+                    message: coded.Groups[2].Value);
             }
 
             return;

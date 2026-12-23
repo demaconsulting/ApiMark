@@ -2014,6 +2014,198 @@ public class ApiMarkTaskTests
     }
 
     /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.LogToolOutputLine"/> logs a coded tool warning
+    ///     (<c>Warning APIMARK001: ...</c>) as an MSBuild warning with that code and the message text,
+    ///     so <c>NoWarn</c> can suppress it.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_LogToolOutputLine_CodedWarning_LoggedAsWarningWithCode()
+    {
+        // Arrange
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var task = new ApiMarkTask { BuildEngine = buildEngine, ProjectExtension = ".csproj" };
+
+        // Act
+        task.LogToolOutputLine("Warning APIMARK001: The library description is 21 lines (300 characters) long.");
+
+        // Assert: one warning with the code and the text after the prefix, and no message
+        buildEngine.Received(1).LogWarningEvent(Arg.Is<BuildWarningEventArgs>(
+            a => a.Code == "APIMARK001" && a.Message == "The library description is 21 lines (300 characters) long."));
+        buildEngine.DidNotReceive().LogMessageEvent(Arg.Any<BuildMessageEventArgs>());
+        buildEngine.DidNotReceive().LogErrorEvent(Arg.Any<BuildErrorEventArgs>());
+    }
+
+    /// <summary>
+    ///     Validates that an uncoded <c>Warning:</c> line, such as the page-list warning, stays an
+    ///     informational message as before.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_LogToolOutputLine_UncodedWarningLine_LoggedAsMessage()
+    {
+        // Arrange
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var task = new ApiMarkTask { BuildEngine = buildEngine, ProjectExtension = ".csproj" };
+
+        // Act
+        task.LogToolOutputLine("Warning: could not update the ApiMark page list: denied");
+
+        // Assert
+        buildEngine.Received().LogMessageEvent(Arg.Any<BuildMessageEventArgs>());
+        buildEngine.DidNotReceive().LogWarningEvent(Arg.Any<BuildWarningEventArgs>());
+    }
+
+    /// <summary>
+    ///     Validates that the same coded warning, repeated by the tool runs of several output items in
+    ///     one build, is logged once.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Execute_SameCodedWarningFromEachOutput_LoggedOnce()
+    {
+        // Arrange: two output items whose tool runs both report the same coded warning
+        var buildEngine = Substitute.For<IBuildEngine>();
+        var outputs = new[] { "/output/one", "/output/two" }.Select(dir =>
+        {
+            var item = Substitute.For<ITaskItem>();
+            item.GetMetadata("OutputDir").Returns(dir);
+            item.GetMetadata("Visibility").Returns(string.Empty);
+            item.GetMetadata("Format").Returns(string.Empty);
+            return item;
+        }).ToArray();
+        var task = new WarningApiMarkTask
+        {
+            BuildEngine = buildEngine,
+            ProjectExtension = ".csproj",
+            ToolDllPath = typeof(ApiMarkTaskTests).Assembly.Location,
+            ApiMarkAssemblyPath = "test.dll",
+            ApiMarkXmlDocPath = "test.xml",
+            ApiMarkOutputs = outputs,
+        };
+
+        // Act: run the task twice, as two builds of the same task instance would
+        var first = task.Execute();
+        var second = task.Execute();
+
+        // Assert: both runs succeed; the warning is logged once per Execute, not once per output
+        Assert.True(first);
+        Assert.True(second);
+        Assert.Equal(4, task.RunCount);
+        buildEngine.Received(2).LogWarningEvent(Arg.Is<BuildWarningEventArgs>(a => a.Code == "APIMARK001"));
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> forwards
+    ///     <see cref="ApiMarkTask.ApiMarkLibraryDescriptionFile"/> as <c>--library-description-file</c>
+    ///     for a <c>dotnet</c> invocation, with the path as given (spaces kept).
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_DotNet_LibraryDescriptionFile_ForwardedToTool()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "/some/path/api.dll",
+            ApiMarkXmlDocPath = "/some/path/api.xml",
+            ApiMarkLibraryDescriptionFile = "docs/api landing.md",
+        };
+
+        // Act
+        var args = task.BuildArguments("dotnet").ToList();
+
+        // Assert: the flag is followed by the path, and no inline description is forwarded
+        var index = args.IndexOf("--library-description-file");
+        Assert.True(index >= 0);
+        Assert.Equal("docs/api landing.md", args[index + 1]);
+        Assert.DoesNotContain("--library-description", args);
+    }
+
+    /// <summary>
+    ///     Validates that <see cref="ApiMarkTask.BuildArguments"/> forwards
+    ///     <see cref="ApiMarkTask.ApiMarkLibraryDescriptionFile"/> for a <c>cpp</c> invocation.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_Cpp_LibraryDescriptionFile_ForwardedToTool()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".vcxproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkIncludePaths = "/include",
+            ApiMarkLibraryDescriptionFile = "README.md",
+        };
+
+        // Act
+        var args = task.BuildArguments("cpp").ToList();
+
+        // Assert
+        var index = args.IndexOf("--library-description-file");
+        Assert.True(index >= 0);
+        Assert.Equal("README.md", args[index + 1]);
+    }
+
+    /// <summary>
+    ///     Validates that the task forwards both the inline description and the file when both are set,
+    ///     leaving the both-set error to the tool, and forwards nothing for an empty file property.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_BuildArguments_InlineAndFileDescription_BothForwardedEmptyFileOmitted()
+    {
+        // Arrange
+        var both = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "api.dll",
+            ApiMarkXmlDocPath = "api.xml",
+            ApiMarkLibraryDescription = "Inline.",
+            ApiMarkLibraryDescriptionFile = "README.md",
+        };
+        var emptyFile = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "api.dll",
+            ApiMarkXmlDocPath = "api.xml",
+            ApiMarkLibraryDescriptionFile = string.Empty,
+        };
+
+        // Act
+        var bothArgs = both.BuildArguments("dotnet");
+        var emptyArgs = emptyFile.BuildArguments("dotnet");
+
+        // Assert
+        Assert.Contains("--library-description", bothArgs);
+        Assert.Contains("--library-description-file", bothArgs);
+        Assert.DoesNotContain("--library-description-file", emptyArgs);
+    }
+
+    /// <summary>
+    ///     Validates that a description file path starting with <c>@</c> is escaped, so the tool does
+    ///     not read it as a response file.
+    /// </summary>
+    [Fact]
+    public void ApiMarkTask_BuildArguments_LibraryDescriptionFileStartingWithAt_Escaped()
+    {
+        // Arrange
+        var task = new ApiMarkTask
+        {
+            ProjectExtension = ".csproj",
+            ToolDllPath = "dummy.dll",
+            ApiMarkAssemblyPath = "api.dll",
+            ApiMarkXmlDocPath = "api.xml",
+            ApiMarkLibraryDescriptionFile = "@docs/README.md",
+        };
+
+        // Act
+        var args = task.BuildArguments("dotnet").ToList();
+
+        // Assert
+        Assert.Equal("@@docs/README.md", args[args.IndexOf("--library-description-file") + 1]);
+    }
+
+    /// <summary>
     ///     Validates that <see cref="ApiMarkTask.LogToolOutputLine"/> never elevates an
     ///     <c>[Undocumented]</c> line when <see cref="ApiMarkTask.ApiMarkEnforceDocs"/> is not
     ///     set, matching the fact that ApiMark.Tool only emits such lines when enforcement is
@@ -2256,6 +2448,27 @@ public class ApiMarkTaskTests
 
         // Assert
         buildEngine.DidNotReceive().LogWarningEvent(Arg.Any<BuildWarningEventArgs>());
+    }
+
+    /// <summary>
+    ///     Subclass of <see cref="ApiMarkTask"/> whose simulated tool runs each write the same coded
+    ///     warning line, as the tool does for every output item of a long inline description.
+    /// </summary>
+    private sealed class WarningApiMarkTask : ApiMarkTask
+    {
+        /// <summary>Gets the number of simulated tool runs.</summary>
+        public int RunCount { get; private set; }
+
+        /// <inheritdoc/>
+        protected override string? ResolveDotNetExe() => "dummy-dotnet";
+
+        /// <inheritdoc/>
+        protected override bool RunToolProcess(string dotnetExe, IReadOnlyList<string> toolArgs)
+        {
+            RunCount++;
+            LogToolOutputLine("Warning APIMARK001: The library description is 21 lines (300 characters) long.");
+            return true;
+        }
     }
 
     /// <summary>

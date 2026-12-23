@@ -25,11 +25,27 @@
   </PropertyGroup>
 
   <!--
+    The landing-text Markdown file is an input of the generated pages. The generation target below
+    runs on every build (it has no Inputs/Outputs), so `dotnet build` always picks up an edit to the
+    file. The Visual Studio fast up-to-date check of SDK projects, however, skips the build entirely
+    when no known input changed; listing the file as an UpToDateCheckInput makes an edit to it alone
+    rebuild the project. Visual Studio's C++ (.vcxproj) up-to-date check does not read these items,
+    so there an edit to only the Markdown file needs a rebuild. The item is added at evaluation time
+    (outside any target), where the up-to-date check reads it; a relative path is relative to the
+    project directory, as the tool resolves it.
+  -->
+  <ItemGroup Condition="'$(DisableApiMark)' != 'true' and '$(ApiMarkLibraryDescriptionFile)' != ''">
+    <UpToDateCheckInput Include="$(ApiMarkLibraryDescriptionFile)" />
+  </ItemGroup>
+
+  <!--
     Generation runs once per build: in a single-target project, or in the inner build of the
     first target framework only (the outer build has no TargetFramework). The tool deletes the
     pages of its previous run that it does not write again, so running it once per build also
     means stale pages are removed exactly once and no framework can remove another's pages.
-    The target has no Inputs/Outputs, so every build rewrites every current page.
+    The target has no Inputs/Outputs, so every build rewrites every current page; incremental
+    Inputs/Outputs would skip the run that removes stale pages. Markdown inputs reach the Visual
+    Studio up-to-date check through the UpToDateCheckInput item above.
   -->
   <Target Name="GenerateApiMarkDocumentation"
           AfterTargets="Build"
@@ -114,6 +130,7 @@
       ApiMarkApiHeaders="$(ApiMarkApiHeaders)"
       ApiMarkLibraryName="$(ApiMarkLibraryName)"
       ApiMarkLibraryDescription="$(ApiMarkLibraryDescription)"
+      ApiMarkLibraryDescriptionFile="$(ApiMarkLibraryDescriptionFile)"
       ApiMarkDefines="$(ApiMarkDefines)"
       ApiMarkCppStandard="$(ApiMarkCppStandard)"
       ApiMarkClangPath="$(ApiMarkClangPath)"
