@@ -104,6 +104,8 @@ links, short 8.3 names, and case is verified in the tool, through `OutputManifes
   with a leading `@` escaped, also together with `ApiMarkLibraryDescription`, and omitted when empty.
 - A tool output line `Warning APIMARK<digits>: <message>` is logged as an MSBuild warning with that code and
   message, once per `Execute` however many output items repeat it; a `Warning:` line without a code stays a message.
+- For .NET and C++ builds, each `ApiMarkNamespaceDocs` item is forwarded as `--namespace-doc Namespace=FullPath`; an
+  item without `Namespace` metadata fails the build before the tool runs.
 - For C++ builds, `ApiMarkClangPath` is forwarded as `--clang-path` when set.
 - For C++ builds, `ApiMarkClangTimeoutMs` is forwarded as `--clang-timeout-ms` when set.
 - For C++ builds, each non-empty, trimmed `;`-separated entry of `ApiMarkClangArgs` is forwarded as its own
@@ -577,3 +579,11 @@ output items whose runs both write the same coded line give one warning per `Exe
 two). These scenarios are tested by `ApiMarkTask_LogToolOutputLine_CodedWarning_LoggedAsWarningWithCode`,
 `ApiMarkTask_LogToolOutputLine_WarningLineWithoutCode_LoggedAsMessage`, and
 `ApiMarkTask_Execute_SameCodedWarningFromEachOutput_LoggedOnce`.
+
+**Namespace doc items forwarded**: Verifies that each `ApiMarkNamespaceDocs` item is forwarded as `--namespace-doc`
+followed by `Namespace=FullPath`, in item order, with the namespace trimmed and a full path with spaces and `=` kept,
+for `dotnet` and `cpp` builds (with a C++ qualified name), that no flag is forwarded without items, and that an item
+without `Namespace` metadata fails `Execute` with one error naming the item before the tool is looked for. These
+scenarios are tested by `ApiMarkTask_DotNet_NamespaceDocItems_ForwardedAsNamespaceEqualsFullPath`,
+`ApiMarkTask_Cpp_NamespaceDocItems_ForwardedToTool`, and
+`ApiMarkTask_Execute_NamespaceDocItemWithoutNamespace_FailsWithError`.

@@ -825,3 +825,12 @@ to a global `struct Widget`, writes the parameter row `widget` | `[Widget](Widge
 (linking `global::Widget`, as C++ looks the name up) with no External Types section, and that both `Widget` classes
 get their pages. Regression test for the link to the global `Widget`. Tested by
 `CppGenerator_Generate_NamespaceNamedGlobal_UnqualifiedTypeLinksEnclosingNamespaceType`.
+
+**Namespace doc files**: Verifies with headers written to a scratch folder that a `NamespaceDocs` text for a
+namespace without a doc comment (`plain::inner`) is written on its namespace page with its headings demoted and that
+its first paragraph is its `api.md` description without any warning; that a text for a namespace with a doc comment
+fails the parse with an `InvalidOperationException` naming it; and that a text for a namespace without declarations
+of its own and one for a .NET-style name each write a `Warning APIMARK002` line naming the name. These scenarios are
+tested by `CppGenerator_Generate_NamespaceDoc_WrittenOnPageAndInIndex`,
+`CppGenerator_Parse_NamespaceDocAndDocComment_ThrowsNamingNamespace`, and
+`CppGenerator_Parse_NamespaceDocForUndocumentedNamespace_WarnsApimark002`.

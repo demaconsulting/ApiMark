@@ -9,7 +9,8 @@ on and how ApiMark consumes them, not the design of the package.
 
 ApiMark uses FileScope only where a file operation has a provenance or location concern, and plain .NET
 I/O everywhere else (the `--log` file, the `--results` file, the .NET inputs (assemblies, XML
-documentation files, and reference folders), the `--library-description-file` Markdown file, `@file`
+documentation files, and reference folders), the `--library-description-file` and `--namespace-doc` Markdown
+files, `@file`
 response files, and the C++ headers, which clang
 itself reads). Stale pages are deleted through a block-mode scope, so a link inside the output folder never
 redirects a deletion. The page lists that drive those deletions are read, written, and checked through the

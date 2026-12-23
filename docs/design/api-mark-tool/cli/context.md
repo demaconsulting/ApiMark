@@ -44,6 +44,7 @@ argument array.
 | `LibraryName` | `string?` | `null` | From `--library-name`; optional, used for C++ `api.md` heading |
 | `LibraryDescription` | `string?` | `null` | From `--library-description`; optional, omitted when null |
 | `LibraryDescriptionFile` | `string?` | `null` | Markdown file path from `--library-description-file`, as given |
+| `NamespaceDocs` | `string[]` | `[]` | `Namespace=path` entries from repeated `--namespace-doc`, in order (see notes) |
 | `Defines` | `string[]` | `[]` | Preprocessor definitions from `--defines` (see notes) |
 | `CppStandard` | `string?` | `null` | C++ language standard from `--cpp-standard` (see notes) |
 | `ClangPath` | `string?` | `null` | Clang path from `--clang-path`; optional, auto-discovered when null |
@@ -72,6 +73,8 @@ argument array.
 - `Format`: `gradual` maps to `GradualDisclosure` and `single-file` maps to `SingleFile`.
 - `ReferencePaths`: used to resolve cross-assembly `<inheritdoc/>`.
 - `ExternalLinks`: blank values are skipped.
+- `NamespaceDocs`: split at the first `=` (the path may hold more); blank values are skipped; namespaces are
+  compared ordinally and trimmed, so mapping one namespace twice is an argument error.
 - `EnforceDocs`: `Public`, `PublicAndProtected`, or `All`; absent disables enforcement.
 
 **Scope** (`DemaConsulting.FileScope.Scope`, read-only property) — the run's trusted scope,
@@ -233,6 +236,8 @@ to stderr (in red) and to the log file.
   `(Parameter 'args')` suffix.
 - A malformed `--external-link` value (no `=`, empty or whitespace-only assembly name, or empty or whitespace-only path)
   throws `ArgumentException` whose message names `--external-link` and the offending value.
+- A malformed `--namespace-doc` value (no `=`, or a blank namespace or path) throws `ArgumentException` naming
+  `--namespace-doc` and the value; a namespace given twice throws one naming the namespace.
 - A `@<file>` response-file token referencing a missing or unreadable file
   throws `ArgumentException` naming the offending response-file path, rather
   than propagating the underlying `IOException`/`UnauthorizedAccessException`

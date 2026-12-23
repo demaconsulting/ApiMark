@@ -213,6 +213,32 @@ from a Markdown file with `--library-description-file <path>`, for example the p
 apimark dotnet --assembly bin/MyLib.dll --xml-doc bin/MyLib.xml --output api --library-description-file README.md
 ```
 
+### Namespace Text
+
+For `dotnet` and `cpp`, the text of a namespace page can come from a UTF-8 Markdown file with
+`--namespace-doc <namespace>=<path>`, repeated once per namespace. It is one of two equal ways to write a namespace's
+text: the other is a `NamespaceDoc` class in .NET or a doc comment on the namespace in C++ (see the *.NET* and *C++*
+guides). Each namespace uses one of them.
+
+- `<namespace>` is the language's qualified name (`MyLib.Io` in .NET, `mylib::io` in C++); the value is split at its
+  first `=`, so the path may contain `=`. A value without a namespace or a path, or the same namespace twice, is an
+  error (exit code 1). The `vhdl` subcommand rejects the option, because VHDL has no namespaces.
+- The file is read like the landing-text file: UTF-8, a byte-order mark removed, relative to the current folder (with
+  MSBuild, the project folder). A missing or invalid file stops the run before any page is written; an empty file
+  counts as no text.
+- Its headings move below the page heading in the same way: the shallowest becomes level 2 on the namespace page, and
+  the type level in single-file output. On a .NET namespace page with headed text, the child-namespace and type tables
+  get `## Namespaces` and `## Types` headings.
+- Its first prose paragraph (not a heading, code, table, or HTML) is the namespace's description in the namespace
+  tables, as the summary of a `NamespaceDoc` class or a doc comment is.
+- A namespace that also has a `NamespaceDoc` class or a doc comment stops the run with an error naming it. A file for a
+  namespace that has no page gives warning `APIMARK002` and is ignored.
+
+```bash
+# Take the text of the MyLib.Io namespace page from a Markdown file
+apimark dotnet --assembly bin/MyLib.dll --xml-doc bin/MyLib.xml --output api --namespace-doc MyLib.Io=docs/ns/MyLib.Io.md
+```
+
 ### Warnings
 
 Some advice is written as a coded warning line, `Warning APIMARK<number>: <message>`, on standard output. A warning
@@ -222,6 +248,7 @@ can silence them (see the *MSBuild* guide).
 | Code | Meaning |
 | --- | --- |
 | `APIMARK001` | The inline `--library-description` is over 20 lines or 2,000 characters |
+| `APIMARK002` | A `--namespace-doc` file names a namespace that has no page; the file is ignored |
 
 The lines and characters are counted after CRLF line endings become LF and trailing line endings are removed; exactly
 20 lines or 2,000 characters do not warn, and a description file is never counted.

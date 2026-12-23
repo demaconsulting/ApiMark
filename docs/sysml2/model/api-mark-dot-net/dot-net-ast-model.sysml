@@ -15,4 +15,7 @@ package ApiMarkDotNet_DotNetAstModel {
 
     // Wraps the Mono.Cecil type and member definitions of the assembly
     dependency DotNetAstModel to OtsDependencies::MonoCecil;
+
+    // Holds the namespace texts read from Markdown files
+    dependency DotNetAstModel to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

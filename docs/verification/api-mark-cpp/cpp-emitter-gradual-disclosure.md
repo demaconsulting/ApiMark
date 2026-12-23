@@ -285,3 +285,9 @@ line inside a code fence, is written with its headings at levels 2 and 3, the fe
 paragraph as before with no added heading. These scenarios are tested by
 `CppEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded` and
 `CppEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading`.
+
+**Namespace text from a Markdown file**: Verifies that a namespace's Markdown text is written on its namespace page
+in place of its doc comment, right after the page heading with its `#` headings at level 2 and a code fence with a `#`
+line unchanged, followed by the `## Types` section, and that its first prose paragraph is the namespace's description
+on the api index page. This scenario is tested by
+`CppEmitterGradualDisclosure_Emit_NamespaceFile_WrittenOnPageAndSummaryInIndex`.

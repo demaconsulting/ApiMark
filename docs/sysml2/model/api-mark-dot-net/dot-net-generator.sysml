@@ -15,4 +15,7 @@ package ApiMarkDotNet_DotNetGenerator {
 
     // Reads the compiled assembly with Mono.Cecil without loading it into the process
     dependency DotNetGenerator to OtsDependencies::MonoCecil;
+
+    // Parses the namespace texts read from Markdown files (NamespaceDocs)
+    dependency DotNetGenerator to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

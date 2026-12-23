@@ -64,6 +64,11 @@ into that writer at heading levels `HeadingDepth` (assembly title),
   summary is emitted as a paragraph below the H{depth+1} namespace heading, followed
   by the remarks paragraph (when present) and the structured example blocks (each code block fenced with its own
   language, prose blocks as paragraphs), mirroring the type-level rendering.
+- If a namespace instead has a Markdown text in `NamespaceFiles` (the equal alternative to a
+  `NamespaceDoc` class; never both), it is written below the namespace heading through
+  `MarkdownFragment.Write(writer, depth+2)`: its shallowest heading is at the type level, so its
+  sections are siblings of the namespace's types, and with compact members its deeper headings
+  become anchored entries like the member headings, numbered by the same page allocator.
 - Each type section includes a compact bullet list of members
   (`- **Name**: summary`) before the H(depth+3) member sections.
 - No group headings (`Constructors`, `Methods`, `Properties`) or convention
@@ -215,8 +220,8 @@ this class.
 
 ### Dependencies
 
-- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
-  headings demoted below the page heading.
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text with
+  their headings demoted below the page heading.
 - **DotNetEmitter** — parent emitter providing shared static helpers.
 - **DotNetAstModel** — provides assembly data.
 - **SingleFilePage** (ApiMarkCore, part of *EmitConfig and OutputFormat*) — opens the `api.md`

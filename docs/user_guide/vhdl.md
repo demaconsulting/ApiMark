@@ -75,6 +75,7 @@ apimark vhdl [options]
 | `--library-name <name>` | Library name in the top heading (default: output directory name); see also `--title` |
 | `--library-description <d>` | Optional description for the library `api.md` introduction |
 | `--library-description-file <path>` | Read that description from a UTF-8 Markdown file |
+| `--namespace-doc` | Not supported: VHDL has no namespaces, so the option is an error |
 | `--enforce-docs <value>` | Enable documentation-coverage enforcement (default: disabled; see below) |
 | `--enforce-docs-severity <value>` | Severity when undocumented items are found (default: `Warning`; see below) |
 

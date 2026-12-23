@@ -129,3 +129,7 @@ Tested by `NamespaceDescription_GetExampleParts_PropagatesLanguage`.
 **Namespace see-also references**: Arrange a `NamespaceDescription` whose see-also carrier is `DocWidget` and one
 without a carrier. Expected: the carrier's three references, equal to `XmlDocReader.GetSeeAlso`, and an empty list.
 Tested by `NamespaceDescription_GetSeeAlso_ReadsCarrierReferences`.
+
+**Namespace files held by the model**: Verifies that the parsed namespace texts are held in `NamespaceFiles` by
+namespace, and that a blank text is not. This scenario is tested by
+`DotNetGenerator_Parse_NamespaceDocs_ValidTextInModelBlankIgnored`, which inspects the model the generator builds.

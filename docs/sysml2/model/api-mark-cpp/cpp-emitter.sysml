@@ -15,4 +15,7 @@ package ApiMarkCpp_CppEmitter {
 
     // Escapes C++ names, signatures, and types so they render literally in Markdown
     dependency CppEmitter to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
+
+    // Holds a namespace's Markdown text and reads its first paragraph as the api.md description
+    dependency CppEmitter to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

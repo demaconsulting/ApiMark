@@ -469,3 +469,20 @@ before they reach `Main`. Tested by `Program_IsExpectedError_ExpectedFailure_Ret
 **A programming fault is not an expected failure**: `Program.IsExpectedError` is called with a
 `NullReferenceException`; it returns false, so the failure stays on the unexpected-error path.
 Tested by `Program_IsExpectedError_UnexpectedFailure_ReturnsFalse`.
+
+**Namespace doc files read**: Verifies that a `--namespace-doc` file with a byte order mark, CRLF line endings, and
+non-ASCII text, at a path with spaces, a non-ASCII letter, and `=`, is written below its namespace heading without BOM
+or CR; that its first paragraph is the namespace's description in `api.md`; that an empty file counts as no text and
+so does not conflict with a `NamespaceDoc` class; and that the C++ subcommand writes the text on the namespace page.
+These scenarios are tested by `Program_Main_NamespaceDoc_SingleFile_WritesTextBelowNamespaceHeading`,
+`Program_Main_NamespaceDoc_SummaryInIndexTable`, `Program_Main_NamespaceDocEmptyFile_NoTextAndNoConflict`, and
+`Program_Main_CppNamespaceDoc_WritesNamespaceText` (skipped when clang is not available).
+
+**Namespace doc file errors and warnings**: Verifies that a missing file and a file that is not valid UTF-8 exit with
+code 1, name the namespace and the file, and write no `api.md`; that a namespace with a `NamespaceDoc` class exits 1
+naming it; that a malformed or repeated value exits 1; that the `vhdl` subcommand rejects the option; and that a
+namespace without a page writes `Warning APIMARK002` and exits zero. These scenarios are tested by
+`Program_Main_NamespaceDocMissingOrInvalidFile_ReturnsNonZeroNamingNamespaceAndFile`,
+`Program_Main_NamespaceDoc_WithCarrier_ReturnsNonZeroNamingNamespace`,
+`Program_Main_NamespaceDocMalformedOrRepeated_ReturnsNonZero`, `Program_Main_NamespaceDoc_Vhdl_ReturnsNonZero`, and
+`Program_Main_NamespaceDoc_UnknownNamespace_WarnsApimark002ExitsZero`.

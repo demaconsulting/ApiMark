@@ -250,3 +250,7 @@ This scenario is tested by `CppEmitterSingleFile_Emit_NoTitleLandingTextWithHead
 **Landing heading colliding with a compact entry**: Verifies that with compact members a description heading with the
 text of the first member entry makes that entry's anchor numbered past the heading id. This scenario is tested by
 `CppEmitterSingleFile_Emit_CompactMembersLandingHeadingCollidesWithEntry_AnchorsUnique`.
+
+**Namespace text from a Markdown file**: Verifies at depth 3 that a namespace's Markdown text is written right after
+the H4 namespace heading with its `#` at H5 (the type level), `##` at H6, and `###` clamped at H6 (boundary). This
+scenario is tested by `CppEmitterSingleFile_Emit_NamespaceFileWithHeadings_AtTypeLevel`.

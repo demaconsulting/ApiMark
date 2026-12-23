@@ -59,7 +59,9 @@ is packed:
   check, which skips the build when no known input changed, the `.targets` file adds the file as an
   `UpToDateCheckInput` item at evaluation time (outside any target, where the check reads it). The C++
   (`.vcxproj`) up-to-date check of Visual Studio does not read these items, so there an edit to only the
-  Markdown file needs a rebuild; this limitation is documented for users.
+  Markdown file needs a rebuild; this limitation is documented for users. The `ApiMarkNamespaceDocs` items
+  (namespace doc files) are added as `UpToDateCheckInput` items the same way; the project's own items are
+  already evaluated when the package's `.targets` file is imported.
 - **`dotnet pack --no-build`** does not run the tool; it packs the pages on disk from the last build.
 - **One page list per output item.** `ApiMarkOutput` items run one after the other, each with its own tool process, and
   each passes `--manifest-key` with a key derived from its name (its `Include`), so items may share a folder and keep
@@ -109,10 +111,14 @@ task.
     overrides the assembly's compiled `AssemblyDescriptionAttribute`), `ApiMarkLibraryDescriptionFile`
     (optional; a UTF-8 Markdown file, such as the package README, whose text is the landing text; a relative
     path is relative to the project folder, where the tool runs; forwarded as `--library-description-file`;
-    setting both description properties fails the build in the tool)
+    setting both description properties fails the build in the tool), `ApiMarkNamespaceDocs` items (optional;
+    `Include` is a UTF-8 Markdown file and the required `Namespace` metadata the namespace whose page text it
+    is, an equal alternative to a `NamespaceDoc` class; each forwarded as `--namespace-doc Namespace=FullPath`;
+    an item without `Namespace` fails the build in the task)
   - C++: `ApiMarkIncludePaths` (semicolon-delimited `-I` include roots),
     `ApiMarkLibraryName` (defaults to `$(MSBuildProjectName)` via `.targets`),
-    `ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` (optional; shared with the .NET path above),
+    `ApiMarkLibraryDescription`, `ApiMarkLibraryDescriptionFile`, and `ApiMarkNamespaceDocs` (optional; shared with
+    the .NET path above; `Namespace` is the C++ qualified name),
     `ApiMarkApiHeaders`
     (semicolon-delimited ordered glob/exclusion patterns; optional),
     `ApiMarkDefines` (semicolon-delimited preprocessor defines; semicolons
@@ -142,11 +148,12 @@ executable to perform generation.
 - *Contract*: `dotnet <ToolDllPath> dotnet --assembly <path> --xml-doc <path>
   [--output <dir>] [--visibility <value>] [--include-obsolete]
   [--exclude <pattern> ...] [--reference-paths <path> ...] [--external-link <Assembly=path> ...]
-  [--library-description <desc>] [--library-description-file <path>]
+  [--library-description <desc>] [--library-description-file <path>] [--namespace-doc <Namespace=path> ...]
   [--format <gradual|single-file>]` for .NET;
   `dotnet <ToolDllPath> cpp
   --includes <path> [--includes <path> ...] [--api-headers <pattern> ...]
   [--library-name <name>] [--library-description <desc>] [--library-description-file <path>]
+  [--namespace-doc <Namespace=path> ...]
   [--defines <NAME[=val],NAME[=val],...>] [--cpp-standard <std>]
   [--clang-path <path>] [--output <dir>] [--visibility <value>]
   [--include-obsolete] [--format <gradual|single-file>]` for C++.

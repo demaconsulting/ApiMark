@@ -12,4 +12,7 @@ package ApiMarkCpp_CppGenerator {
             requirementFiles = ("docs/reqstream/api-mark-cpp/cpp-generator.yaml");
         }
     }
+
+    // Parses the namespace texts read from Markdown files (NamespaceDocs)
+    dependency CppGenerator to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

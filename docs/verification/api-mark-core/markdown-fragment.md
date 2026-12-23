@@ -84,3 +84,13 @@ headings without text are empty and write nothing. Tested by `MarkdownFragment_P
 **README through the file writer (system)**: Verifies that a README with a byte order mark, CRLF, and a fenced `#`
 comment, written below a page title through the file writer, gives the exact page text with one `#` heading. Tested by
 `ApiMarkCore_EmbeddedMarkdown_ReadmeThroughFileWriter_NestsBelowPageHeading`.
+
+**Summary is the first prose paragraph**: Verifies that `Summary` is the first paragraph after the headings with its
+lines trimmed and joined by single spaces and its inline Markdown kept; that fenced code (with a heading-like line
+inside), tilde fences, indented code, a table, and an HTML block before it are skipped; that a paragraph ends at an
+opening fence right after it; that a document with no prose (empty, only a heading, only code and a table, or an
+unclosed fence) has no summary (boundary); and that non-ASCII text survives a byte order mark and CRLF line endings.
+These scenarios are tested by `MarkdownFragment_Summary_FirstProseParagraph_OnOneLine`,
+`MarkdownFragment_Summary_SkipsFencesIndentedCodeTablesAndHtml`,
+`MarkdownFragment_Summary_ParagraphFollowedByFence_EndsAtFence`, `MarkdownFragment_Summary_NoProse_ReturnsNull`, and
+`MarkdownFragment_Summary_NonAsciiWithBomAndCrLf_Preserved`.

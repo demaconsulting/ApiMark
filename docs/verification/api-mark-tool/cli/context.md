@@ -379,3 +379,12 @@ exist yet, `--manifest-key Docs`, the output folder with a trailing separator as
 inside the output folder, `Create` throws an `ArgumentException` without a parameter name whose message starts
 with `the output folder '<output>' is also the folder '<peer>'` and names `.apimark-manifest-docs`; neither the
 log file nor the output folder is created.
+
+**Namespace doc option**: Verifies that repeated `--namespace-doc` values are kept in order as given, including a
+path with spaces, a non-ASCII letter, and a further `=`, and that a blank value is skipped; that a value without `=`,
+with a blank namespace, or with a blank path throws an `ArgumentException` naming the option and the value; that a
+namespace given twice (also with surrounding spaces) throws one naming the namespace, while names differing only in
+case are different namespaces (boundary); and that the option without a value or followed by another option throws.
+These scenarios are tested by `Context_Create_WithNamespaceDocs_Repeatable_CollectsEntries`,
+`Context_Create_NamespaceDocMalformed_Throws`, `Context_Create_NamespaceDocDuplicateNamespace_Throws`, and
+`Context_Create_NamespaceDocWithoutValue_Throws`.

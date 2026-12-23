@@ -54,6 +54,8 @@ and give the resulting Markdown to an AI agent or ship it with your package.
 - 🔧 **MSBuild Integration** - Auto-documents `.csproj` and `.vcxproj` builds
 - 📘 **README as Landing Text** - `--library-description-file` / `ApiMarkLibraryDescriptionFile` put a Markdown file,
   such as the package README, at the top of `api.md`, its headings nested below the page title
+- 🗂️ **Namespace Text** - Write a namespace's overview in a `NamespaceDoc` class or a doc comment, or in a Markdown
+  file with `--namespace-doc` / `ApiMarkNamespaceDocs`
 - 🖥️ **CLI Tool** - `apimark` dotnet tool covering all languages
 - 🤖 **AI-Optimized** - Minimal noise, explicit navigation links
 - 🌐 **Multi-Platform** - Windows, Linux, and macOS on .NET 10 and 11

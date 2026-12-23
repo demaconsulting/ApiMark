@@ -40,6 +40,9 @@ on non-Windows environments.
   description properties fails the build.
 - A long `ApiMarkLibraryDescription` gives MSBuild warning `APIMARK001` without failing the build, and
   `NoWarn` suppresses it.
+- `ApiMarkNamespaceDocs` items, named relative to the project folder, make their Markdown files the text of their
+  namespace pages; the files are `UpToDateCheckInput` items; an item for a namespace without a page gives MSBuild
+  warning `APIMARK002`; an item without `Namespace` metadata fails the build.
 - For C++ projects, `ApiMarkClangPath` is forwarded as `--clang-path` when set.
 - For C++ projects, `ApiMarkClangTimeoutMs` is forwarded as `--clang-timeout-ms` when set.
 - For C++ projects, `ApiMarkClangArgs` set on a `.vcxproj` build reaches clang through the packaged `.targets`
@@ -286,3 +289,10 @@ is tested by `ApiMarkMsbuild_NuGetPackage_DotNetProject_LibraryDescriptionAndFil
 successful build that shows `warning APIMARK001` with the file suggestion; builds again with
 `-p:NoWarn=APIMARK001` and asserts a successful build without `APIMARK001`. This scenario is tested by
 `ApiMarkMsbuild_NuGetPackage_DotNetProject_LongInlineDescription_WarnsWithCodeAndNoWarnSuppresses`.
+
+**Namespace doc items**: Builds the packed SampleLib fixture with two `ApiMarkNamespaceDocs` items whose files sit in
+a folder with a space and a non-ASCII letter, from another working folder, and checks the namespace page text with
+its headings demoted before `## Types`, the first paragraph in `api.md`, MSBuild warning `APIMARK002` for the item
+whose namespace has no page, both files listed by `-getItem:UpToDateCheckInput`, and a failed build naming the item
+once its `Namespace` metadata is removed (requirement `ApiMarkMsbuild-NamespaceDocItems`). Tested by
+`ApiMarkMsbuild_NuGetPackage_DotNetProject_NamespaceDocItems_WriteNamespaceText`.

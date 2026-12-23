@@ -55,6 +55,8 @@ users or CI pipelines.
   `AssemblyDescriptionAttribute` in the `api.md` introduction when set),
   `--library-description-file <path>` (reads that text from a UTF-8 Markdown file instead,
   resolved against the current folder; see the landing-text note below),
+  `--namespace-doc <Namespace=path>` (repeatable; the text of that namespace's page from a UTF-8
+  Markdown file, an equal alternative to a `NamespaceDoc` class; see the note below),
   `--external-link <Assembly=path>` (repeatable; maps a referenced assembly name to the relative
   path or http(s) URL of its separately generated ApiMark documentation; blank values are skipped),
   `--enforce-docs <value>` (accepted for
@@ -67,6 +69,7 @@ users or CI pipelines.
   Options for `cpp`: `--includes <path>` (repeatable), `--api-headers <pattern>`
   (repeatable, ordered, supports `!` exclusion patterns),
   `--library-name <name>`, `--library-description <text>`, `--library-description-file <path>`,
+  `--namespace-doc <Namespace=path>` (repeatable; `Namespace` is the C++ qualified name),
   `--defines <defs>`,
   `--cpp-standard <std>`, `--clang-path <path>`, `--clang-timeout-ms <ms>` (clang subprocess
   timeout in milliseconds; default 120000), `--output <dir>`,
@@ -80,6 +83,11 @@ users or CI pipelines.
   description longer than 20 lines or 2,000 characters writes the coded warning line
   `Warning APIMARK001: ...` to stdout (`IContext.WriteWarning`), which never changes the exit code;
   the MSBuild task reports such lines as MSBuild warnings with their code.
+  *Namespace text*: each `--namespace-doc` file is read the same way (strict UTF-8, byte order mark
+  removed, relative to the current folder) and handed to the .NET or C++ generator by namespace. A
+  namespace documented both by a file and by a `NamespaceDoc` class or a doc comment fails the run
+  (exit 1); a file for a namespace without a page writes `Warning APIMARK002: ...` and is ignored.
+  The `vhdl` subcommand rejects the option, because VHDL has no namespaces.
   Standard flags are valid anywhere in the argument list,
   before or after the language subcommand (single-pass parser). `--enforce-docs` and
   `--enforce-docs-severity` are validated per-subcommand and, when the constructed

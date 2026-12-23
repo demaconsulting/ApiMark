@@ -67,6 +67,10 @@ needed.
   given too, fails with exit code 1 before a page is written.
 - An inline description over 20 lines or 2,000 characters writes `Warning APIMARK001` and exits zero; exactly
   20 lines or 2,000 characters does not warn.
+- `--namespace-doc NAMESPACE=PATH` writes a Markdown file as the text of that namespace's page for `dotnet` and
+  `cpp`, with its headings demoted and its first paragraph in the namespace table; a namespace without a page warns
+  `APIMARK002` and exits zero; a namespace also documented by a `NamespaceDoc` class, a missing or non-UTF-8 file, a
+  malformed or repeated value, or the `vhdl` subcommand fails with exit code 1.
 
 ## Test Scenarios
 
@@ -233,3 +237,12 @@ spaces and non-ASCII letters; and the error paths (both description options, a m
 with LF and with CRLF line endings (no warning), 2,001 characters (warns), and 2,000 characters (no warning), and a
 200-line description file (no warning); every run exits zero (requirement `ApiMarkTool-WarnLongInlineDescription`).
 Tested by the `Program_Main_InlineDescription*` tests and `Program_Main_LibraryDescriptionFileLong_NoWarning`.
+
+**Namespace text from Markdown files**: Runs the tool with `--namespace-doc` for `dotnet` (single-file and gradual)
+and `cpp` and checks the text below the namespace heading with its headings demoted, no byte order mark or CR in the
+page, a path with spaces, non-ASCII letters, and `=`, and the first paragraph in the namespace table; then the
+warning and error paths: a namespace without a page (`Warning APIMARK002`, exit zero), a namespace with a
+`NamespaceDoc` class, a missing file, invalid UTF-8, a malformed value, a namespace given twice, and the `vhdl`
+subcommand (each exit 1) (requirement `ApiMarkTool-ReadNamespaceTextFromFiles`). Tested by the
+`Program_Main_NamespaceDoc*` tests and `Program_Main_CppNamespaceDoc_WritesNamespaceText` (skipped when clang is not
+available).

@@ -685,3 +685,13 @@ line and the namespace table, and that a landing text without headings is the sa
 with no added heading (boundary: plain-text regression). These scenarios are tested by
 `DotNetEmitterGradualDisclosure_Emit_LandingTextWithHeadings_DemotedAndNamespacesHeadingAdded` and
 `DotNetEmitterGradualDisclosure_Emit_PlainLandingText_UnchangedWithoutNamespacesHeading`.
+
+**Namespace text from a Markdown file**: Verifies that a namespace's Markdown text is written on its namespace page
+right after the breadcrumb, with `#` at level 2, a setext `---` heading one level deeper, a `######` heading clamped at
+level 6, and a code fence with a `#` line unchanged, followed by `## Namespaces` before the child-namespace table and
+`## Types` before the type table; that a text without headings (with a byte order mark and CRLF line endings) is one
+LF paragraph with no added headings; and that its first prose paragraph, after a heading and a code block, is the
+namespace's description in the `api.md` table and in its parent's child-namespace table. These scenarios are tested by
+`DotNetEmitterGradualDisclosure_Emit_NamespaceFileWithHeadings_DemotedWithTableHeadings`,
+`DotNetEmitterGradualDisclosure_Emit_PlainNamespaceFile_NoTableHeadings`, and
+`DotNetEmitterGradualDisclosure_Emit_NamespaceFile_SummaryInIndexAndChildTables`.

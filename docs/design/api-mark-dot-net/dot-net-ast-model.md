@@ -55,6 +55,10 @@ boundary between parse and emit.
   Optional per-namespace documentation sourced from `NamespaceDoc` carrier types,
   each holding the winning carrier's summary/remarks/example member IDs for
   on-demand, link-aware rendering.
+- *NamespaceFiles* (`IReadOnlyDictionary<string, MarkdownFragment>`): Per-namespace
+  texts parsed from the Markdown files of `DotNetGeneratorOptions.NamespaceDocs`, an
+  equal alternative to a `NamespaceDoc` class; only for namespaces that get a page.
+  A namespace is in at most one of `NamespaceDescriptions` and `NamespaceFiles`.
 - *Resolver* (`TypeLinkResolver`): Type link resolver initialized with the
   root namespaces for gradual-disclosure output.
 - *Options* (`DotNetGeneratorOptions`): Generator configuration options
@@ -116,6 +120,7 @@ writes in a single generation run.
 - *ByNamespace* (`IReadOnlyDictionary<string, IReadOnlyList<TypeDefinition>>`): Types grouped by namespace.
 - *RootNamespaces* (`IReadOnlyList<string>`): Root namespaces for path computation.
 - *NamespaceDescriptions* (`IReadOnlyDictionary<string, NamespaceDescription>`): Optional per-namespace documentation.
+- *NamespaceFiles* (`IReadOnlyDictionary<string, MarkdownFragment>`): Per-namespace texts from Markdown files.
 - *XmlDocs* (`XmlDocReader`): Documentation index.
 - *Resolver* (`TypeLinkResolver`): Type link resolver.
 

@@ -16,6 +16,6 @@ package ApiMarkCpp_CppEmitterGradualDisclosure {
     // Escapes C++ names, signatures, and types so they render literally in Markdown
     dependency CppEmitterGradualDisclosure to ApiMarkCore_MarkdownEscaper::MarkdownEscaper;
 
-    // Writes the library description as Markdown, its headings demoted below the page heading
+    // Writes the library description and namespace texts as Markdown, their headings demoted below the page heading
     dependency CppEmitterGradualDisclosure to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

@@ -181,6 +181,17 @@ Markdown file whose text is the landing text of `api.md`. Forwarded unchanged (a
 directory, the project folder. Both description properties are forwarded when both are set, and the tool
 reports the conflict, so the task stays a trampoline.
 
+**ApiMarkTask.ApiMarkNamespaceDocs**: `ITaskItem[]?` — the `@(ApiMarkNamespaceDocs)` item group; for both the
+`dotnet` and `cpp` languages, the Markdown files that give the text of namespace pages. Each item's `Include` is the
+file and its required `Namespace` metadata the namespace. `AppendNamespaceDocArgs` forwards each item with a
+namespace as `--namespace-doc <Namespace>=<FullPath>` (namespace trimmed, a leading `@` escaped), in item order, after
+the description arguments; `FullPath` is resolved by MSBuild against the project that declares the item, so it does
+not depend on the tool's working directory. `ValidateNamespaceDocItems`, called by `Execute` after the language
+checks and before the tool is located, logs `ApiMark: ApiMarkNamespaceDocs item '<Include>' has no Namespace
+metadata; ...` for each item without one and fails the task, because only the task can name the item in MSBuild
+terms. Every other check (a namespace given twice, a missing file, a namespace also documented another way, a
+namespace without a page) is the tool's.
+
 **ApiMarkTask._loggedCodedWarnings**: `HashSet<string>` (ordinal) — the coded warning lines already logged
 by the current `Execute`; cleared at its start and locked, because tool output arrives on thread-pool threads.
 
@@ -312,7 +323,7 @@ and emit one `--external-link` flag per non-empty entry, then if
 `ApiMarkLibraryDescription` is set, append `--library-description` (shared with
 the `cpp` path below; an explicit value overrides the assembly's compiled
 `AssemblyDescriptionAttribute`), then if `ApiMarkLibraryDescriptionFile` is set, append
-`--library-description-file`, then append `--enforce-docs`
+`--library-description-file`, then one `--namespace-doc` per `ApiMarkNamespaceDocs` item (see above), then append `--enforce-docs`
 `ApiMarkEnforceDocs` when non-empty and `--enforce-docs-severity`
 `ApiMarkEnforceDocsSeverity` when non-empty (each flag independently omitted
 when its property is unset); for `cpp`, split `ApiMarkIncludePaths` on
@@ -320,7 +331,8 @@ when its property is unset); for `cpp`, split `ApiMarkIncludePaths` on
 emit one `--api-headers` flag per entry, order-preserved including `!` exclusion
 patterns; if `ApiMarkLibraryName` is set, append `--library-name`; if
 `ApiMarkLibraryDescription` is set, append `--library-description`; if
-`ApiMarkLibraryDescriptionFile` is set, append `--library-description-file`; if
+`ApiMarkLibraryDescriptionFile` is set, append `--library-description-file`; append one `--namespace-doc` per
+`ApiMarkNamespaceDocs` item; if
 `ApiMarkDefines` is set, convert semicolons to commas and append `--defines`; if
 `ApiMarkCppStandard` is set, append `--cpp-standard`; if `ApiMarkClangPath` is set,
 append `--clang-path`; if `ApiMarkClangTimeoutMs` is set, append `--clang-timeout-ms`; split

@@ -76,6 +76,8 @@ single `api.md` file.
   namespace heading (`nsDecls.DisplayName`, `(global namespace)` for the global namespace; declarations are
   qualified with `nsDecls.QualifiedName`, which is empty for the global namespace, so they read unqualified), for an
   inline namespace the note of `CppEmitter.BuildInlineNamespaceNote` right under the heading, and the
+  namespace's Markdown `File` through `MarkdownFragment.Write(writer, depth + 2)` (its shallowest heading at
+  the type level, so its sections are siblings of the declarations) when it has one, otherwise the
   namespace's doc comment (`WriteDocumentation` without the
   placeholder; nothing when it has none), then calls `WriteSingleFileClassSection`,
   `WriteSingleFileFreeFunctionSection`, `WriteSingleFileEnumSection`,
@@ -190,8 +192,8 @@ without wrapping. No additional error handling is performed.
 
 ### Dependencies
 
-- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
-  headings demoted below the page heading.
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text with
+  their headings demoted below the page heading.
 - **CppEmitter** — parent emitter providing options, visibility helpers, comment
   extractors, signature builders, and `GetIncludePath`.
 - **CppAstModel** — consumes `CppClass`, `CppFunction`, `CppField`, `CppEnum`,

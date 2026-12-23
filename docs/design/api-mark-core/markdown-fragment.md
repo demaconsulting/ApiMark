@@ -13,7 +13,9 @@ Written as it is, its `#` heading would be a second page title and its sections 
 follow. MarkdownFragment finds the document's outline headings and writes them at the depth the page asks for, keeping
 their relative levels, so the document nests below the page heading whatever level its headings start at. The same
 processing applies to the inline `--library-description` text and to the .NET `AssemblyDescriptionAttribute`
-fallback: the landing text is one concept, whatever its source.
+fallback: the landing text is one concept, whatever its source. A namespace page's text read from a Markdown file
+(`--namespace-doc`) is embedded the same way, and MarkdownFragment also gives that document's first prose paragraph as
+the one-line description the index tables show for the namespace.
 
 ### Data Model
 
@@ -24,6 +26,8 @@ fallback: the landing text is one concept, whatever its source.
 - `IsEmpty`: `bool` — true when there are no blocks: the document was empty or held only white space and headings
   without text.
 - `HasHeadings`: `bool` — true when at least one heading block exists.
+- `Summary`: `string?` — the first prose paragraph on one line, computed once when the fragment is built; null when
+  there is none.
 
 **Block** (private sealed record): `Level` (`int`, 1 to 6 for a heading, 0 for a text block) and `Text` (`string`,
 the heading text on one line, or the text block with `\n` line endings). Invariants: a text block neither starts nor
@@ -70,7 +74,17 @@ every heading at 6.
   it, clamped at 6.
 - The callers pass level 2 on gradual pages (below the `#` title) and `depth + 1` in single-file output (the level of
   the namespaces, or of the VHDL Entities and Packages sections). They use the returned count to write a closing
-  `## Namespaces` heading before a generated table that has no heading of its own.
+  `## Namespaces` heading before a generated table that has no heading of its own. A namespace text is written at
+  level 2 on its gradual namespace page and at `depth + 2` (the type level) below its namespace heading in a single
+  file; the .NET namespace page then writes `## Namespaces` and `## Types` before its tables.
+
+**Summary** (public property): the first prose paragraph of the text blocks, for an index table cell. The text blocks
+are read in order, line by line: a blank line ends a run of lines; a fenced code block (a run of at least three
+backticks or tildes after at most three spaces, up to a closing run of the same character at least as long, or to the
+end) is skipped and ends a paragraph before it; a run whose first line is indented by four spaces or a tab (indented
+code) or starts with `|` (a table) or `<` (raw HTML) is skipped. The first remaining run is the paragraph; its lines
+are trimmed and joined by single spaces, and its inline Markdown is kept, because the table cell renders it. Headings
+are never part of it, since they are separate blocks. The table writer escapes `|` in the cell.
 
 Because the headings go through `WriteHeading`, a writer that numbers the page's heading ids sees them like every other
 heading: `CompactHeadingMarkdownWriter` registers each with its `PageAnchorAllocator`, so a compact member entry whose
@@ -102,3 +116,5 @@ on their lines is escaped like quoted text.
 - **DotNetEmitterGradualDisclosure** and **DotNetEmitterSingleFile** (ApiMarkDotNet) — the `api.md` landing text.
 - **CppEmitterGradualDisclosure** and **CppEmitterSingleFile** (ApiMarkCpp) — the `api.md` landing text.
 - **VhdlEmitterGradualDisclosure** and **VhdlEmitterSingleFile** (ApiMarkVhdl) — the `api.md` landing text.
+- **DotNetGenerator** and **CppGenerator** — parse the namespace texts of their `NamespaceDocs` option; the .NET and
+  C++ emitters above write them, and they and **CppEmitter** read their `Summary` for the index tables.

@@ -67,6 +67,7 @@ apimark cpp [options]
 | `--library-name <name>` | Library name in the top heading (default: output directory name); see also `--title` |
 | `--library-description <d>` | Optional description for the library `api.md` introduction |
 | `--library-description-file <path>` | Read that description from a UTF-8 Markdown file |
+| `--namespace-doc <ns=path>` | Text of namespace `ns` (C++ qualified name) from a Markdown file; repeatable |
 | `--defines <values>` | Comma-separated preprocessor definitions (e.g. `MYLIB_API=,NDEBUG`) |
 | `--cpp-standard <std>` | C++ language standard passed to Clang (default: `c++17`) |
 | `--clang-path <path>` | Path to clang executable (default: auto-discovered, see *Prerequisites*) |
@@ -189,7 +190,14 @@ constructs.
   namespace block (`/// @brief Rendering.` before `namespace gfx {`) documents the namespace: its summary is the
   description in `api.md`, and the whole comment is shown on the namespace page and under the namespace heading of
   the single file. The first documented block of a namespace wins. The comment of a nested namespace definition
-  (`namespace gfx::detail {`) documents the innermost namespace (`gfx::detail`) only. Declarations at file
+  (`namespace gfx::detail {`) documents the innermost namespace (`gfx::detail`) only. The text of a namespace can
+  also come from a UTF-8 Markdown file with `--namespace-doc <qualified name>=<path>` (`--namespace-doc
+  gfx::detail=docs/ns/detail.md`; MSBuild: an `ApiMarkNamespaceDocs` item); use whichever suits the namespace. The
+  file's text is written on the namespace page and under the namespace heading of the single file, its headings moved
+  down as for the landing text (level 2 on the page, the type level in the single file), and its first prose
+  paragraph is the description in `api.md`. A namespace that has both a doc comment and a file stops the run with an
+  error naming it; a file for a name with no namespace page (a misspelled name, or `gfx.detail` instead of
+  `gfx::detail`) gives warning `APIMARK002` and is ignored; the global namespace cannot be mapped. Declarations at file
   scope, including `extern "C"` functions, are listed under *(global namespace)* (page `global-namespace.md`, folder
   `global-namespace/`, as in the .NET output) and are written unqualified everywhere (`int c_api(int x)`), as C++
   names them; a namespace actually named `global` is documented separately as `global`. In the gradual-disclosure
@@ -763,6 +771,7 @@ include structures, generated headers, or complex NuGet arrangements, use the
 | `ApiMarkLibraryName` | `$(MSBuildProjectName)` | Library name used as the top-level heading in `api.md` |
 | `ApiMarkLibraryDescription` | *(unset)* | Optional description for the `api.md` introduction paragraph |
 | `ApiMarkLibraryDescriptionFile` | *(unset)* | Markdown file with that description, relative to the project folder |
+| `ApiMarkNamespaceDocs` (items) | *(none)* | Markdown file (`Include`) with the text of the namespace in `Namespace` |
 | `ApiMarkDefines` | *(unset)* | Semicolon-separated preprocessor definitions (e.g. `MYLIB_API=;NDEBUG`) |
 | `ApiMarkCppStandard` | `c++17` | C++ language standard passed to Clang |
 | `ApiMarkClangPath` | *(auto-discovered)* | Path to clang executable; overrides PATH / xcrun / vswhere discovery |

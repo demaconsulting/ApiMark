@@ -102,8 +102,11 @@ the generator, and calls `Parse` then `Emit`.
   constructing the generator, for the same reason. A blank value counts as not given, as the MSBuild task
   forwards no empty property.
 - Calls `WarnOnLongInlineDescription` after the option checks and before the generator is built.
-- Inside the `try` block, calls `ReadLandingText` before `CreateGenerator`, so a missing or invalid file fails
-  (through the catch-all `context.WriteError`) before any page is written or deleted.
+- Rejects `--namespace-doc` for the `vhdl` subcommand with `Error: --namespace-doc is not supported for the vhdl
+  subcommand; VHDL has no namespaces.` and exits without constructing the generator, so a mapping is never
+  silently dropped.
+- Inside the `try` block, calls `ReadLandingText` and then `ReadNamespaceDocs` before `CreateGenerator`, so a
+  missing or invalid file fails (through the catch-all `context.WriteError`) before any page is written or deleted.
 - Enforces the single-file format depth constraint: if `Format` is `SingleFile` and
   `HeadingDepth` is greater than `GetMaxSingleFileDepth(context)`, calls
   `context.WriteError` with the diagnostic `--depth must be 1-{max} for single-file output
@@ -126,7 +129,7 @@ the generator, and calls `Parse` then `Emit`.
   failing. This ordering is mandatory: `Emit` disposes generator-owned parsed
   state (for example, the DotNet assembly), so the coverage check must run
   strictly between `Parse` and `Emit`.
-- Calls `CreateGenerator(context, landingText)`, then `generator.Parse(context)` to get an
+- Calls `CreateGenerator(context, landingText, namespaceDocs)`, then `generator.Parse(context)` to get an
   `IApiEmitter`, resolves the output folder once through the run's scope
   (`context.Scope.Resolve(context.Output)`, against the working directory captured when the
   context was created), constructs the `FileMarkdownWriterFactory` for that folder, then calls
@@ -169,7 +172,16 @@ the counts and suggests `--library-description-file` (MSBuild: `ApiMarkLibraryDe
 package README. A warning never changes the exit code, and a description file is never measured.
 
 **Program.ReadLandingText** (private static): Returns the landing text: the content of the
-`--library-description-file` when one was given, otherwise the inline `--library-description`.
+`--library-description-file` when one was given (through `ReadMarkdownFile`), otherwise the inline
+`--library-description`.
+
+**Program.ReadNamespaceDocs** (private static): Reads the file of each `--namespace-doc` entry (split at its first
+`=`, both sides trimmed) through `ReadMarkdownFile` and returns an ordinal dictionary of namespace to text, leaving
+out a file that holds only white space. Error messages name the namespace: `Namespace doc file '<path>' for
+namespace '<ns>' was not found ('<full path>').`
+
+**Program.ReadMarkdownFile** (private static): Reads one operator-named Markdown file for `ReadLandingText` and
+`ReadNamespaceDocs`; the parameters `kind` and `qualifier` give the wording of its messages.
 
 - The file is an operator-named input and is read with plain .NET I/O (see *FileScope*). The path is resolved
   through `context.Scope.Resolve` against the working directory captured when the context was created, as
@@ -214,7 +226,8 @@ a build failure via `context.WriteError` when the configured severity is
 `IApiGenerator` configured from the parsed context.
 
 - *Parameters*: `Context context` — fully parsed CLI context; `string? landingText` — the library description
-  from `ReadLandingText`, or `null` when none was given.
+  from `ReadLandingText`, or `null` when none was given; `IReadOnlyDictionary<string, string> namespaceDocs` — the
+  namespace texts from `ReadNamespaceDocs`, passed as `NamespaceDocs` to the .NET and C++ generator options.
 - *Returns*: `IApiGenerator` — language-specific generator instance.
 - *Preconditions*: `context.Language` must be a recognized, implemented subcommand.
 - Throws `ArgumentException` for invalid `Visibility` values; throws

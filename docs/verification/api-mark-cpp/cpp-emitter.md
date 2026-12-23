@@ -464,3 +464,7 @@ template names written as prose. Tested by
 **Exception types rendered**: Verifies that exception types go through the type renderer while return values are
 escaped and empty descriptions get the placeholder. Tested by
 `CppEmitter_WriteDocumentation_ExceptionTypes_UseTypeRenderer`.
+
+**Namespace description from a Markdown file**: Verifies that `GetNamespaceDescription` gives the first prose
+paragraph of a namespace's Markdown file, the summary of its doc comment when it has no file, and the placeholder for
+a file without prose. This scenario is tested by `CppEmitter_GetNamespaceDescription_FileOrDocComment_UsesFileSummaryFirst`.

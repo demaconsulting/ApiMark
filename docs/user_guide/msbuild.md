@@ -28,10 +28,10 @@ Set `ApiMarkLanguage` explicitly to override automatic detection.
 | `ApiMarkPackDocs` | `false` | Include the `api/` folder in the NuGet package (C# only) |
 | `DisableApiMark` | _(unset)_ | Set to `true` to disable generation entirely |
 
-`ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` set the text at the top of `api.md` (see *Landing
-Text*).
+`ApiMarkLibraryDescription` and `ApiMarkLibraryDescriptionFile` set the text at the top of `api.md`, and
+`ApiMarkNamespaceDocs` items the text of namespace pages (see *Landing and Namespace Text*).
 
-## Landing Text
+## Landing and Namespace Text
 
 The text at the top of `api.md` can come from a Markdown file instead of a project property, so a package README that
 is already packed with `PackageReadmeFile` can also be the landing text of the API reference, with no copy to keep in
@@ -54,6 +54,25 @@ step and no XML escaping:
   (`.csproj`) rebuilds the project when only the file changed. The Visual Studio up-to-date check of C++ projects
   (`.vcxproj`) does not read these items: after editing only the Markdown file there, rebuild the project.
 
+The text of a namespace page can also come from a Markdown file, as an `ApiMarkNamespaceDocs` item whose `Include` is
+the file and whose required `Namespace` metadata names the namespace (`MyLib.Io` in .NET, `mylib::io` in C++). This is
+one of two equal ways to write a namespace's text, next to a `NamespaceDoc` class in .NET or a doc comment on the
+namespace in C++; each namespace uses one of them:
+
+```xml
+<ItemGroup>
+  <ApiMarkNamespaceDocs Include="docs/ns/MyLib.md" Namespace="MyLib" />
+  <ApiMarkNamespaceDocs Include="docs/ns/MyLib.Io.md" Namespace="MyLib.Io" />
+</ItemGroup>
+```
+
+- A relative `Include` is relative to the project folder; each item is passed to the tool as
+  `--namespace-doc <Namespace>=<full path>` (see *Namespace Text* in the *Command-Line Interface* guide).
+- An item without `Namespace` metadata fails the build, naming the item. A namespace that is also documented by a
+  `NamespaceDoc` class or a doc comment fails the build, naming the namespace. A file for a namespace that has no page
+  gives warning `APIMARK002`.
+- The files are `UpToDateCheckInput` items too, with the same Visual Studio C++ limitation as above.
+
 ## Warnings
 
 ApiMark reports advice as MSBuild warnings with an `APIMARK` code. A warning never fails the build, and the standard
@@ -62,6 +81,7 @@ ApiMark reports advice as MSBuild warnings with an `APIMARK` code. A warning nev
 | Code | Meaning |
 | --- | --- |
 | `APIMARK001` | `ApiMarkLibraryDescription` is over 20 lines or 2,000 characters |
+| `APIMARK002` | An `ApiMarkNamespaceDocs` item names a namespace that has no page; the file is ignored |
 
 ```xml
 <PropertyGroup>

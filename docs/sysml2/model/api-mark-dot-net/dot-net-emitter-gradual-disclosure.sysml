@@ -19,6 +19,6 @@ package ApiMarkDotNet_DotNetEmitterGradualDisclosure {
     // Allocates the overload, combined-member, and operator anchor ids of the pages it links to
     dependency DotNetEmitterGradualDisclosure to ApiMarkCore_PageAnchorAllocator::PageAnchorAllocator;
 
-    // Writes the library description as Markdown, its headings demoted below the page heading
+    // Writes the library description and namespace texts as Markdown, their headings demoted below the page heading
     dependency DotNetEmitterGradualDisclosure to ApiMarkCore_MarkdownFragment::MarkdownFragment;
 }

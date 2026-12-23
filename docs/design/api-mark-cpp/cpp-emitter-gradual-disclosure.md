@@ -107,7 +107,9 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
     without headings is one paragraph), a `## Namespaces` heading when the description wrote a heading
     (so the table is not read as part of its last section), the namespace summary table (Namespace, Declarations,
     Description columns; Declarations counts the namespace's classes, enums, free functions,
-    type aliases, concepts, and variables), and the file-naming path-convention appendix table. Emits a
+    type aliases, concepts, and variables; Description is `CppEmitter.GetNamespaceDescription`, the first prose
+    paragraph of a namespace's Markdown text or the summary of its doc comment), and the file-naming
+    path-convention appendix table. Emits a
     fallback paragraph when `namespaces` is empty.
 
 - **WriteNamespacePage**: `private static void WriteNamespacePage(IMarkdownWriterFactory factory,
@@ -118,11 +120,13 @@ in the constructor; the caller `CppEmitter.Emit` always supplies non-null values
   - *Preconditions*: `factory`, `nsKey`, and `nsDecls` must not be null.
   - *Algorithm*: creates a writer at `("", nsKey)`, emits an H1 namespace heading, for an inline namespace the note
     of `CppEmitter.BuildInlineNamespaceNote` (its declarations are also members of the enclosing namespace), the
-    namespace's doc comment
+    namespace's Markdown `File` through `MarkdownFragment.Write(writer, 2)` (its shallowest heading becomes `##`)
+    when it has one, otherwise its doc comment
     through `CppEmitter.WriteDocumentation` without the no-description placeholder (nothing when it has none), then
     emits Types, Enums, Type
     Aliases, Concepts, Functions, Operators, and Variables sub-tables in that order (the Variables table has Variable,
-    Type, and Description columns) — each sub-table is omitted when the corresponding collection is empty. Rows are
+    Type, and Description columns) — each sub-table is omitted when the corresponding collection is empty. Every
+    sub-table has its own `##` heading, so none is read as part of the Markdown text's last section. Rows are
     sorted by name (ordinal), except that the Types table uses `CppEmitter.OrderClasses` and the Variables table
     `CppEmitter.OrderVariables`, so each class or variable template specialization sits right after its primary
     template. Accumulates external type references for the trailing External Types section.
@@ -353,8 +357,8 @@ N/A - factory and writer exceptions are propagated without additional wrapping.
 
 ### Dependencies
 
-- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) as Markdown with its
-  headings demoted below the page heading.
+- **MarkdownFragment** (ApiMarkCore) — writes the library description (landing text) and a namespace's Markdown text with
+  their headings demoted below the page heading.
 - **CppEmitter** — provides shared helper methods and generator options.
 - **CppTypeLinkResolver** — linkifies table-cell types and tracks external types.
 - **CppAstModel** — supplies classes, functions, fields, enums, and aliases.
