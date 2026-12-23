@@ -1,0 +1,5 @@
+/* A VHDL-2008 block comment
+   over several lines, with -- inside it */
+--! @brief An entity after a block comment.
+entity e is /* inline */ port (a /* between */ : in bit); end entity;
+-- a line comment with /* that does not open a block

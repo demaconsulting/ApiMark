@@ -1,0 +1,43 @@
+--! @brief A package with every kind of item.
+package full_pkg is
+    --! An enumeration.
+    type state_t is (idle, busy, 'x');
+    --! A record.
+    type pair_t is record
+        a, b : integer; --! The two halves.
+    end record pair_t;
+    --! A physical type.
+    type length_t is range 0 to 1e9 units nm; um = 1000 nm; end units length_t;
+    --! An array.
+    type mem_t is array (natural range <>) of bit_vector(7 downto 0);
+    subtype small_t is integer range -8 to 7;
+    --! A protected type.
+    type counter_t is protected
+        procedure inc(n : in natural := 1);
+        impure function get return natural;
+    end protected counter_t;
+    constant WIDTH, DEPTH : positive := 16;
+    constant deferred : integer;
+    signal shared_sig : bit := '0';
+    shared variable cnt : counter_t;
+    alias w is WIDTH;
+    attribute keep : boolean;
+    attribute keep of shared_sig : signal is true;
+    file log_f : text open write_mode is "log.txt";
+    --! A component.
+    component comp is
+        generic (G : natural := 2);
+        port (a : in bit; y : out bit_vector(G - 1 downto 0));
+    end component comp;
+    --! @brief Adds.
+    --! @param x The first.
+    --! @return The sum.
+    function "+" (x, y : pair_t) return pair_t;
+    procedure reset(signal s : out bit; constant v : in bit := '0');
+    pure function f(file fh : text) return integer;
+end package full_pkg;
+
+package body full_pkg is
+    constant deferred : integer := 3;
+    function "+" (x, y : pair_t) return pair_t is begin return (x.a + y.a, x.b + y.b); end function;
+end package body full_pkg;

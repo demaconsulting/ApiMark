@@ -1,0 +1,12 @@
+--! A generic package.
+package gen_pkg is
+    generic (
+        N : positive := 4; --! The size.
+        type elem_t;
+        function eq(a, b : elem_t) return boolean is <>
+    );
+    constant SIZE : positive := N;
+end package gen_pkg;
+
+--! An instance of it.
+package int_pkg is new work.gen_pkg generic map (N => 8, elem_t => integer);

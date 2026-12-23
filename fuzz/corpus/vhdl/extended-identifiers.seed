@@ -1,0 +1,13 @@
+--! An entity with an extended name.
+entity \my entity\ is
+    generic (\G#1\ : integer := 1);
+    port (\a b\ : in bit; \c\\d\ : out bit);
+end entity \my entity\;
+
+architecture \rtl arch\ of \my entity\ is
+begin
+end architecture;
+
+package \pkg.x\ is
+    constant \K K\ : integer := 0;
+end package;

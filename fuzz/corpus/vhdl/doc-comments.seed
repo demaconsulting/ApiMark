@@ -1,0 +1,37 @@
+--! @file doc.vhd
+--! @brief The file.
+--! @details Details with @b bold, @c code, and @p param words.
+--!
+--! - A list item.
+--! - Another one.
+--!   1. A nested numbered item.
+--!
+--! @code
+--!   x <= y;
+--! @endcode
+--! ```
+--! fenced
+--! ```
+--! @note A note.
+--! @warning A warning.
+--! @see other
+--! @test Test one.
+--! @return Nothing.
+entity documented is
+    port (
+        --! @brief A port documented above.
+        a : in bit;
+        b : out bit --! A port documented after.
+    );
+end entity;
+
+--! @brief A function.
+--! @param x The value.
+--! @param missing A parameter that does not exist.
+--! @return The result.
+package doc_pkg is
+    --! @brief f.
+    --! @param x The value.
+    --! @return The result.
+    function f(x : integer) return integer;
+end package;
