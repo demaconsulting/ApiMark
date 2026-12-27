@@ -25,7 +25,7 @@ OTS items fall into two categories:
 | ReqStream | Requirements traceability | Dotnet tool — links requirements to test evidence and enforces coverage |
 | ReviewMark | File review tracking | Dotnet tool — generates review plans and reports from `.reviewmark.yaml` |
 | SarifMark | Code quality reporting | Dotnet tool — converts CodeQL SARIF output to a Markdown report |
-| SbomMark | Package SBOMs | NuGet package and dotnet tool — embeds, verifies, and checks the package SBOMs |
+| SbomMark | Package SBOMs | NuGet package and dotnet tool — embeds, verifies, extracts, and reports package SBOMs |
 | SharpFuzz | Fuzz testing | Dotnet tool and NuGet package — instruments the libraries under test for fuzzing |
 | SonarMark | Quality gate reporting | Dotnet tool — retrieves SonarCloud results as a Markdown report |
 | SonarScanner | Static analysis | Dotnet tool — submits the analysis and coverage of the build to SonarCloud |

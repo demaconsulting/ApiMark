@@ -40,6 +40,12 @@
          packages. The SBOM lists what the package ships, so build-only packages (analyzers, SourceLink, SbomMark
          itself) are left out; Polyfill stays, because its source is compiled into the shipped assemblies. -->
     <SbomMarkIncludeBuildDependencies>false</SbomMarkIncludeBuildDependencies>
+    <!-- Pack evaluates the NTIA 2021 profile, the same gate that CI applies with 'sbommark check'; CI reports the BSI
+         TR-03183-2 status as information only -->
+    <SbomMarkConformance>ntia-2021</SbomMarkConformance>
+    <SbomMarkRandomIdentity>true</SbomMarkRandomIdentity>
+    <SbomMarkNamespaceBaseUri>https://github.com/demaconsulting/ApiMark/sbom</SbomMarkNamespaceBaseUri>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);SBM3046;SBM3049</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ApiMark.Tool.Tests" />
@@ -50,7 +56,7 @@
     <ProjectReference Include="..\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="DemaConsulting.FileScope" Version="0.2.0" />
+    <PackageReference Include="DemaConsulting.FileScope" Version="0.2.1" />
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
     <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="All" />

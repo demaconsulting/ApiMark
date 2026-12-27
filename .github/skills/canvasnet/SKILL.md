@@ -1,6 +1,6 @@
 ---
 name: canvasnet
-description: Create, render, and visually verify diagrams and figures (SVG, Mermaid, Vega-Lite, OpenSCAD) with the CanvasNet tool, including framed figures with callouts and pictures in PrintMark documents. Use this when asked to draw, chart, or illustrate something for documentation, or when a diagram source in the repository needs to be updated or re-rendered.
+description: Create, render, and visually verify diagrams and figures (SVG, Mermaid, Vega-Lite, OpenSCAD) with the CanvasNet tool, including framed figures with callouts. PrintMark takes these sources (and PDF pages, Visio, PowerPoint, composite SVGs) as direct figure references, so use CanvasNet to author and check them, and to render PNGs for consumers outside PrintMark and committed images such as README banners. Use this when asked to draw, chart, or illustrate something for documentation, or when a diagram source in the repository needs to be updated or re-rendered.
 ---
 
 # CanvasNet Skill
@@ -60,11 +60,11 @@ supported, and follow its *See also* links to the style and composition cards.
    ```
 
 5. Decide what is committed, following the diagram standard:
-   - **A picture in a PrintMark document** (SVG, Mermaid, PlantUML, or Vega-Lite): commit only the
-     source; the document references it and PrintMark draws it. For formats PrintMark cannot embed
-     yet, see *In PrintMark Documents*.
-   - **A figure used outside PrintMark documents** (for example the README): render the final PNG
-     beside the source and commit both:
+   - **A picture in a PrintMark document** (SVG, including compositions, Mermaid, PlantUML,
+     Vega-Lite, OpenSCAD, PDF pages, Visio, PowerPoint, MathML, or TeX): commit only the source; the
+     document references it and PrintMark draws it. See *In PrintMark Documents*.
+   - **A figure used outside PrintMark documents** (for example the README banner, a committed hero
+     image): render the final PNG beside the source and commit both:
 
      ```pwsh
      dotnet canvasnet render docs/images/name.svg -o docs/images/name.png --strict
@@ -84,49 +84,54 @@ callout, use these in order of preference:
    Mermaid and Vega-Lite features are drawn; OpenSCAD models report their anchors.
 3. **Measuring** the rendered picture with `render --grid` and `inspect pixel`.
 
-An SVG that embeds a diagram, chart, model, or document page can only be drawn by CanvasNet.
-Publish its PNG, or write a copy that any SVG reader shows with `dotnet canvasnet flatten`.
-`help svg fragments` covers choosing a page, a model view, a variable, or a theme of an embedded
-picture.
+An SVG that embeds a diagram, chart, model, or document page can only be drawn by CanvasNet or by
+PrintMark (which has CanvasNet built in). A PrintMark document references the composition directly.
+For any other consumer, such as the README, publish its PNG, or write a copy that any SVG reader
+shows with `dotnet canvasnet flatten`. `help svg fragments` covers choosing a page, a model view, a
+variable, or a theme of an embedded picture.
 
 ## In PrintMark Documents
 
 Documents are compiled by PrintMark (see the `printmark` skill), which has CanvasNet built in. No
-filter, shim, or cache is involved: a document draws a picture straight from its source, as a
-vector drawing in the PDF, from either of two forms:
+filter, shim, or cache is involved: a document draws a picture straight
+from its source, from either of two forms:
 
 - **A file referenced as an image**: `![Flow](flow.mmd)`, `![Sales](sales.vl.json)`,
-  `![Logo](logo.svg)`. The kind comes from the extension. A paragraph holding only one image is a
+  `![Logo](logo.svg)`, `![Page](spec.pdf#page=2)`, `![Slide](deck.pptx#slide=3)`,
+  `![Part](part.scad)`. The kind comes from the extension. A paragraph holding only one image is a
   numbered figure; its alt text is the caption.
 - **A fenced block** whose language is `mermaid`, `plantuml` (or `puml`), or `vega-lite`
   (`vegalite`, `vl`), optionally followed by `caption=`, `alt=`, `width=`, and `height=`.
 
 Sizes follow the image: `![Flow](flow.mmd){width=60% alt="..."}`. Read `printmark help markdown
-figures` for the size, alt text, fallback, and diagnostic rules.
+figures` for the size, alt text, fallback, page and slide selection, and diagnostic rules.
 
-What PrintMark embeds today:
+What PrintMark embeds directly (the consuming repository's pinned `printmark` is authoritative; confirm
+the specifics with `dotnet printmark help markdown figures`):
 
-| Source | In a PrintMark document |
+| Source (reference it directly) | Output |
 | --- | --- |
-| SVG (`.svg`), PNG, JPEG, GIF, BMP, TIFF | Yes, as an image reference |
-| Mermaid (`.mmd` or a `mermaid` fence) | Yes |
-| PlantUML (`.puml` or a `plantuml` fence) | Yes |
-| Vega-Lite (`.vl.json` or a `vega-lite` fence) | Yes |
-| PDF pages, Visio, PowerPoint, OpenSCAD (`.scad`) | **Not yet** (demaconsulting/PrintMark#26) |
-| SVG that embeds other pictures (composite) | No: PrintMark never loads what a picture names |
+| SVG, including a composition (flattened; linked files read through the file scope) | Vector |
+| Mermaid (`.mmd` or a `mermaid` fence) | Vector |
+| PlantUML (`.puml` or a `plantuml` fence) | Vector |
+| Vega-Lite (`.vl.json` or a `vega-lite` fence) | Vector |
+| MathML and TeX math | Vector |
+| PDF pages (`f.pdf#page=2`), Visio (`.vsdx`), PowerPoint (`.pptx`), OpenSCAD (`.scad`) | Raster |
+| PNG, JPEG, GIF, BMP, TIFF | Raster |
 
-For every source marked **Not yet**, and for composite SVGs, render the source to SVG or PNG with
-the `canvasnet` CLI first, commit that output beside the source with matching base names, and
-reference the output from the document:
+Reference every one of these directly and commit no render. Do not pre-flatten a composite SVG or
+render a `.scad`, `.pdf`, `.pptx`, or `.vsdx` file to a PNG for a document. Reserve a CanvasNet
+render for what PrintMark truly cannot take (a consumer outside PrintMark, such as the README) and
+for committed hero images such as the README banner, which keep the source and the PNG together:
 
 ```pwsh
-dotnet canvasnet render docs/images/part.scad -o docs/images/part.png --strict
-dotnet canvasnet flatten docs/images/figure.svg -o docs/images/figure-flat.svg --strict
+dotnet canvasnet render docs/images/hero.svg -o docs/images/hero.png --strict
 ```
 
-Regenerate the output in the same commit whenever the source changes. Always compile the document
-with `--strict`, and read the PM diagnostics: `PM0024` (file not found), `PM0025` (unsupported or
-damaged), `PM0026` (a diagram has an error), `PM0038` (drawn as pixels, information only).
+Regenerate a committed PNG in the same commit whenever its source changes. Always compile the
+document with `--strict`, and read the PM diagnostics: `PM0024` (file not found), `PM0025`
+(unsupported or damaged), `PM0026` (a diagram has an error), `PM0038` (drawn as pixels,
+information only).
 
 ## Habits
 
@@ -153,6 +158,7 @@ damaged), `PM0026` (a diagram has an error), `PM0038` (drawn as pixels, informat
 - *A feature fails under `--strict`*: it is not supported; check the card's help for the supported
   alternative rather than dropping `--strict`.
 - *Render looks wrong but exits 0*: you rendered without `--strict`; render again with it.
-- *A PrintMark build reports `PM0024`/`PM0025` for a picture*: the format is not embeddable yet or
-  the path is wrong; render it to SVG or PNG with the CLI and reference that (see *In PrintMark
-  Documents*).
+- *A PrintMark build reports `PM0024`/`PM0025` for a picture*: the path is wrong, the file is
+  outside the file scope, or the file is damaged or an unsupported variant; fix the source and
+  reference it directly (see *In PrintMark Documents* and `printmark help markdown figures`).
+  Render to PNG only as a last resort for something PrintMark truly cannot take.

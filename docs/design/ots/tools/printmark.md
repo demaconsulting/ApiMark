@@ -15,8 +15,9 @@ SVG diagrams itself, so each documentation collection is delivered as a final PD
 - **Numbered headings and table of contents**: headings are numbered and a contents page is generated.
 - **Metadata overrides**: the version and date of the build are given on the command line (`--meta version`
   and `--meta date`).
-- **Strict mode** (`--strict`): unresolved links and anchors, project, metadata, and theme warnings, and
-  PDF/A findings become errors that fail the compilation.
+- **Strict mode** (`--strict`): fails the build on errors and on the warnings that strict mode turns into errors,
+  such as a broken link, a missing or unreadable picture, or a project or theme warning; some layout and content
+  warnings (for example PM0004, PM0007, and PM0011) remain non-fatal warnings under `--strict` and still exit 0.
 - **PDF/A-3u output** with a tagged PDF/UA structure.
 - **Native drawing of diagrams**: Mermaid blocks in the design Markdown and SVG pictures, including the
   SVG views that SysML2Tools renders, are drawn into the PDF.
@@ -39,4 +40,7 @@ The output file name is given on the command line because the project files do n
 project file are relative to the folder of the project file. The build-docs job runs the self-validation
 before the first document is compiled and stores `artifacts/printmark-self-validation.trx` as OTS evidence;
 the FileAssert assertions on each generated PDF add the evidence that the documents of this repository were
-compiled. Each invocation is a single process call with no persistent state.
+compiled. The requirements and trace matrix collections are compiled in two passes, because the evidence for
+them exists only after they are compiled: pass 1 compiles them from the evidence generated so far and FileAssert
+asserts the PDFs, then ReqStream `--enforce` consumes that evidence and the two collections are compiled and
+asserted again. Each invocation is a single process call with no persistent state.

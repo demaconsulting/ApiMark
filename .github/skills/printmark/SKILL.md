@@ -79,15 +79,24 @@ examples before writing a key.
 | Add a document, section, or other part to a project | `project/parts` |
 | Title, author, date, and fields such as `{title}` | `metadata`, `metadata/fields` |
 | What Markdown renders (tables, code, figures, links) | `markdown` and its child cards |
-| Images and diagrams as figures | `markdown/figures` |
+| Definition lists, task lists, superscript and subscript | `markdown/lists` |
+| Footnotes and inline notes | `markdown/footnotes` |
+| Numbered references such as "Figure 3" (`@fig:id`) | `markdown/references`, `theme/references` |
+| TeX math (`$x^2$`, `$$...$$ {#eq:id}`, `@eq:id`, `canvasnet-math`) | `markdown/math` |
+| Long names, IDs like SYS_REQ-001 (`break-tokens`, PM0027) | `markdown/tables`, `theme/tables`, `theme/inline` |
+| Breaking long words (`<wbr>`, `&shy;`, the 5-rung ladder) | `markdown/spans`, `markdown/tables`, `theme/inline` |
+| Images, diagrams, PDF pages, slides, and models as figures | `markdown/figures` and its child cards |
+| Pandoc Markdown (`(a)` lists, `{-}` headings, `\newpage`, line blocks) | `markdown/pandoc` |
 | Theme: look of the pages | `theme` and its child cards |
 | Header and footer | `theme/header-footer` |
 | Page size, margins, cover and other page templates | `theme/page-templates`, `theme/layers` |
+| Layer box limits and layers placed against layers | `theme/layers` |
 | Styles of text, headings, and tables | `theme/typography`, `theme/headings`, `theme/tables` |
 | Styles of code, figures, quotes, and lists | `theme/code`, `theme/figures`, `theme/blocks`, `theme/inline` |
-| Table of contents, lists, bookmarks, heading numbers | `navigation`, `theme/toc` |
-| Signature page and signatories | `signatures`, `theme/signatories` |
-| Revision history | `revisions` |
+| Style of footnotes (numbers, notes, rule) | `theme/footnotes` |
+| Table of contents, lists, bookmarks, heading numbers, appendices | `navigation`, `theme/toc`, `theme/headings` |
+| Signature page and signatories (row fields `{group}`, `{index}`, `{n}`) | `signatures`, `theme/signatories` |
+| Revision history (and leaving the part out when it is empty, `show-empty: false`) | `revisions`, `project/parts` |
 | Embedded files (sources, data) | `attachments` |
 | PDF/A claim | `pdfa` |
 | Diagnostics (`PM` codes) and strict mode | `errors`, `errors/codes`, `errors/strict` |
@@ -143,12 +152,22 @@ by binding them as a theme and are meant to be adapted, not compiled alone.
   Define repeated text once as a theme constant and read it as `{theme.name}`.
 - **Free-form keys.** Keys that start with `x-` are never reported; use them for your own notes.
 - **Pandoc projects.** Keys of a `definition.yaml` that PrintMark cannot use are reported
-  (`PM0014`, `PM0017`), never silently dropped. In strict mode they are errors; remove them or
-  move the setting to a PrintMark key (`help project/pandoc`).
+  (`PM0014`, `PM0017`), never silently dropped. The keys that only steer Pandoc or its templates
+  (`template`, `filters`, `css`, `pdf-engine`, ...) are notes and never fail `--strict`; an unknown key
+  is a warning, an error in strict mode (`help project/pandoc`). Pandoc diagram fences in the brace form
+  (`{.mermaid caption="..."}`) are drawn like the plain form, and `[x](#id)` may name a heading of another input file
+  (`document-wide-links: false` turns that off; `PM0043` means that several files have the anchor). The relative paths
+  of an imported definition start at the working
+  folder; a definition with bare names beside itself needs `--pandoc-base defaults-file` or
+  `x-printmark: {base: defaults-file}` (the missing-file error says so), and `x-printmark` can carry a theme, a cover,
+  signatories, and revisions, with `${input-files}` marking where the input goes.
 - **Do not edit generated PDFs.** Change the source, the project, or the theme, and compile again.
 - **Reproducible output.** Set `SOURCE_DATE_EPOCH` (whole seconds since 1970-01-01 UTC) when the
   same input must give the same bytes (`help command-line --example reproducible`).
-- **Keep `--strict` on in CI**, so that a broken link or an ignored key fails the build.
+- **Keep `--strict` on in CI**, so that a broken link or an ignored key fails the build. It also fails on a picture
+  option that does nothing (`PM0044`: `{theme=dark}` on a PDF page, `{foo=1}`), so a picture never differs silently from
+  what was asked for. A TeX equation that cannot be drawn is shown as its source and fails it too (`PM0045`); write a
+  literal dollar amount as `\$5`, or set `canvasnet-math: false` in the metadata of a document that is full of them.
 - **Files stay together.** Keep themes, images, and attachments next to the project or below it,
   so that the document moves with its folder and still builds when file access is restricted
   (`help files`).
@@ -165,8 +184,14 @@ by binding them as a theme and are meant to be adapted, not compiled alone.
   the section that holds the key; the examples show where it belongs.
 - *The build fails only in strict mode*: the finding is a warning without `--strict`. Fix it;
   `help errors/strict` lists what strict mode changes and what it leaves alone.
-- *A path or link is refused*: file access is restricted by `--file-access` or `--allow-root`;
-  see `help files`.
+- *A `?` appears in the PDF*: no bundled font has that character (`PM0035`). Symbols such as check marks, arrows, and
+  emoji do render through the font fallback chain, so replace the character (for example a private-use code point),
+  give the theme a font that has it (`help theme/typography`), or, for CJK, Hangul, Thai, and the like, add
+  `--system-fonts` so that an installed font draws it (`help theme/fonts`; the output then depends on the machine).
+- *A path or link is refused*: file access is restricted by `--file-access` or `--allow-root`, also for the data file of
+  a chart or a file that an SVG names (`PM0024`, `PM0026`, with the reason); see `help files`. The `--theme`,
+  `--project`, `-o`, `--log`, and `--results` files are not confined, but a font or image that a `--theme` file names
+  must stay in the folder of that theme file (`PM0018`, `PM0019`).
 - *No PDF appears*: an `Error:` line was printed (a PDF is not written when the compile fails),
   or the project sets no `output` and `-o` was not given.
 - *The tool seems broken*: `dotnet printmark --validate` runs the built-in self-tests

@@ -54,17 +54,20 @@ sections:
 
       - id: Quality-PackageSbom
         title: >-
-          The repository shall embed in each package it publishes SBOMs that are generated while packing
-          and verified against the package before it is published.
+          The repository shall embed in each package it publishes SBOMs that are generated while packing,
+          verified against the package before it is published, extracted as standalone files for the release,
+          and reported as a dependency report in the Build Notes.
         tags: [quality]
         justification: |
           Users inventory the components of a package, and match them against vulnerability data, from
           the SBOMs the package carries, so the SBOMs must be generated from the build that made the
-          package and must still describe its files. This grouping requirement links the SBOM generation
-          and verification OTS requirements to the quality root so they participate in orphan detection.
+          package and must still describe its files. This grouping requirement links the SBOM generation,
+          verification, extraction, and report OTS requirements to the quality root so they participate in orphan detection.
         children:
           - ApiMark-OTS-SbomMark-Generate
           - ApiMark-OTS-SbomMark-Verify
+          - ApiMark-OTS-SbomMark-Extract
+          - ApiMark-OTS-SbomMark-Report
 
       - id: Quality-PeerReview
         title: The repository shall rely on ReviewMark to enforce peer-review tracking and reporting.

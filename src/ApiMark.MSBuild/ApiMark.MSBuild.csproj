@@ -42,6 +42,12 @@
          into the task assembly. The bundled tool is published in the same release, so it keeps its
          package identity (pkg:nuget/DemaConsulting.ApiMark.Tool) with the version of this package. -->
     <SbomMarkIncludeBuildDependencies>false</SbomMarkIncludeBuildDependencies>
+    <!-- Pack evaluates the NTIA 2021 profile, the same gate that CI applies with 'sbommark check'; CI reports the BSI
+         TR-03183-2 status as information only -->
+    <SbomMarkConformance>ntia-2021</SbomMarkConformance>
+    <SbomMarkRandomIdentity>true</SbomMarkRandomIdentity>
+    <SbomMarkNamespaceBaseUri>https://github.com/demaconsulting/ApiMark/sbom</SbomMarkNamespaceBaseUri>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);SBM3046;SBM3049</WarningsNotAsErrors>
     <SbomMarkPublishedProjects>DemaConsulting.ApiMark.Tool</SbomMarkPublishedProjects>
 
     <!-- NU5100/NU5128: expected for MSBuild-only packages with no lib/ folder -->

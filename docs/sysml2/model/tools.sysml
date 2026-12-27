@@ -117,7 +117,7 @@ package OtsTools {
     }
 
     part def SbomMark {
-        doc /* OTS tool: DemaConsulting.SbomMark.MSBuild and DemaConsulting.SbomMark.Tool, package SBOM generation and verification tool. */
+        doc /* OTS tool: DemaConsulting.SbomMark.MSBuild and DemaConsulting.SbomMark.Tool, package SBOM generation, verification, extraction, and reporting tool. */
 
         metadata info : SoftwareInfo {
             designFiles = ("docs/design/ots/tools/sbommark.md");

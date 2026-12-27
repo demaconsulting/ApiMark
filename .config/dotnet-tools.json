@@ -10,7 +10,7 @@
       "rollForward": false
     },
     "demaconsulting.printmark.tool": {
-      "version": "0.1.1",
+      "version": "0.1.7",
       "commands": [
         "printmark"
       ],
@@ -45,7 +45,7 @@
       "rollForward": false
     },
     "demaconsulting.canvasnet.tool": {
-      "version": "0.3.0",
+      "version": "0.4.2",
       "commands": [
         "canvasnet"
       ],
@@ -101,7 +101,7 @@
       "rollForward": false
     },
     "demaconsulting.docdown.tool": {
-      "version": "0.4.0",
+      "version": "0.4.2",
       "commands": [
         "docdown"
       ],
