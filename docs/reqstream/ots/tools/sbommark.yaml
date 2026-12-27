@@ -21,6 +21,7 @@ sections:
             tests:
               - SbomMarkTool_GenerateBothFormats
               - SbomMarkTool_GenerateDeterminism
+              - SbomMark_PackageSboms
 
           - id: ApiMark-OTS-SbomMark-Verify
             title: >-
@@ -38,3 +39,32 @@ sections:
               - SbomMarkTool_VerifyDetectsRemovedFile
               - SbomMarkTool_CheckFailsOnFinding
               - SbomMarkTool_CheckPassesCleanDocument
+
+          - id: ApiMark-OTS-SbomMark-Extract
+            title: >-
+              SbomMark shall extract the SBOMs embedded in a package as standalone files named after the
+              package.
+            justification: |
+              The release attaches the SBOMs of each package as assets, so users can read them without
+              opening the package. 'sbommark extract' writes the embedded CycloneDX and SPDX SBOMs next
+              to the package as standalone files that carry the SHA-512 of the package. The
+              self-validation proves the extraction and its round trip, and FileAssert checks that the
+              build wrote exactly one standalone SBOM of each format for each package.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_ExtractSidecars
+              - SbomMarkTool_ExtractRoundTrip
+              - SbomMark_ExtractedSboms
+
+          - id: ApiMark-OTS-SbomMark-Report
+            title: SbomMark shall write a dependency report of a package for the Build Notes.
+            justification: |
+              The Build Notes list the shipped components of the released tool package, grouped by
+              license, so a reader sees the dependencies of the release without opening an SBOM.
+              'sbommark report' writes that report as Markdown from the SBOMs embedded in the package.
+              The self-validation proves the report, and FileAssert checks that the report of the
+              package built by CI has its shipped and build-time sections and reaches the Build Notes PDF.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_ReportDependencies
+              - SbomMark_ReportBuildDependencies
