@@ -17,8 +17,10 @@ Technical documentation is compliance evidence structured for regulatory review:
 
 # PrintMark Document Structure (MANDATORY)
 
-Documents are compiled by PrintMark (`dotnet printmark`, pinned in `.config/dotnet-tools.json`) directly from
-Markdown into tagged PDF/UA and PDF/A-3u files; there is no Pandoc, HTML, or WeasyPrint step. Use the
+Documents are compiled by PrintMark (`dotnet printmark`) directly from
+Markdown into tagged PDF/UA and PDF/A-3u files; there is no Pandoc, HTML, or WeasyPrint step. Consuming repositories
+pin `printmark` in `.config/dotnet-tools.json`; a repository that self-hosts a tool (see `self-hosted-tool` in
+`AGENTS.md`) runs it from source as its `AGENTS.md` documents. Use the
 `printmark` skill for the project-file, theme, and diagnostics details. Each document collection under `docs/`
 follows this layout:
 
@@ -90,6 +92,26 @@ dotnet printmark --project docs/{collection}/printmark.yaml --strict \
   --meta version="{version}" --meta date="$(date +'%Y-%m-%d')" \
   --output "docs/generated/{Product} {Document}.pdf"
 ```
+
+`--strict` turns broken links, unknown keys, and similar findings into errors, but it still exits 0 when the only
+findings are Warnings such as `PM0004` or `PM0007`. Read the PrintMark output in the CI log for every collection and fix
+each warning. A literal `<Name>` or `[` in requirement text (or any generated or hand-written Markdown) is read as
+markup or a link: put it in backticks (`` `<Name>` ``).
+
+## Requirements and Trace Matrix Documents (Two Passes)
+
+The Requirements and Trace Matrix PDFs are built in two passes because the PrintMark OTS requirement lists
+the FileAssert checks of these two PDFs as its tests, and that evidence only exists after the PDFs are compiled. The CI
+order is:
+
+1. A **non-enforcing** ReqStream run (without `--enforce`) writes `requirements.md`, `justifications.md`, and
+   `trace_matrix.md` from all the evidence so far.
+2. PrintMark compiles the Requirements and Trace Matrix PDFs, then FileAssert validates them (tag `requirements`).
+3. The **enforcing** ReqStream run (`--enforce`) now sees that FileAssert result and regenerates the reports.
+4. PrintMark **recompiles** both PDFs and FileAssert validates them again, so the released PDFs come from the
+   enforced evidence.
+
+DocDown's `.github/workflows/build.yaml` ("pass 1" and "pass 2" steps) is the reference implementation.
 
 ## Introduction File Format
 

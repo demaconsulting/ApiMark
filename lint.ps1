@@ -66,6 +66,7 @@ $checks = [ordered]@{
     yamllint    = @{ Title = 'YAML';             Skip = 'no YAML files changed' }
     textlint    = @{ Title = 'spelling';         Skip = 'no spell-checked files changed' }
     lintmark    = @{ Title = 'markdown';         Skip = 'no Markdown files changed' }
+    'doc-sets'  = @{ Title = 'document sets';    Skip = 'no documentation chapters or printmark.yaml files changed' }
     reqstream   = @{ Title = 'reqstream';        Skip = 'no requirements files changed' }
     versionmark = @{ Title = 'versionmark';      Skip = '.versionmark.yaml not changed' }
     reviewmark  = @{ Title = 'reviewmark';       Skip = 'no reviewed files changed' }
@@ -140,6 +141,9 @@ if ($Changed) {
 
         # LintMark: Markdown files, .lintmark.yaml, and .editorconfig (LintMark reads both)
         $inputsChanged.lintmark = $toolManifest -or (Test-AnyMatch $files '\.md$|(^|/)\.lintmark\.yaml$|(^|/)\.editorconfig$')
+
+        # Document sets: the Markdown chapters under docs/ and the printmark.yaml project files that list them
+        $inputsChanged['doc-sets'] = Test-AnyMatch $files '^docs/(.*\.md|(.*/)?printmark\.yaml)$'
 
         # ReqStream: the requirements tree
         $inputsChanged.reqstream = $toolManifest -or (Test-AnyMatch $files '^requirements\.yaml$|^docs/reqstream/')
@@ -243,6 +247,40 @@ if ($run.lintmark) {
     }
 } else {
     Write-Skipped 'lintmark'
+}
+
+# --- DOCUMENT-SET SECTION ---
+# PrintMark compiles only the files that a collection's printmark.yaml lists, so a chapter added to the folder but not
+# listed is silently missing from the PDF. Every .md file below a project that declares 'printmark: 1' (outside
+# generated/ folders and nested projects) must occur in the project text as a whole path token, or match one of its
+# glob tokens. Other files named printmark.yaml (such as ReqStream OTS requirements) are not projects.
+if ($run['doc-sets']) {
+    Write-Host "Linting: document sets..."
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $projects = @(Get-ChildItem docs -Recurse -File -Filter printmark.yaml -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '[\\/]generated[\\/]' -and
+            (Get-Content -LiteralPath $_.FullName -Raw) -match '(?m)^printmark:\s*["'']?1["'']?\s*(#.*)?$' })
+    $bound = '[\s"''\[\],{}:]'
+    foreach ($project in $projects) {
+        $folder = "$($project.DirectoryName)$sep"
+        $text = (Get-Content -LiteralPath $project.FullName | Where-Object { $_ -notmatch '^\s*#' } |
+                ForEach-Object { $_ -replace '\s+#.*$', '' }) -join "`n"
+        $globs = @([regex]::Matches($text, '[^\s"''\[\],{}:]*[*?][^\s"''\[\],{}:]*') |
+                ForEach-Object { Convert-GlobToRegex ($_.Value -replace '^(\./|\$\{\.\}/)', '') })
+        $nested = @($projects.DirectoryName | ForEach-Object { "$_$sep" } | Where-Object { $_ -ne $folder -and $_.StartsWith($folder) })
+        foreach ($chapter in Get-ChildItem -LiteralPath $folder -Recurse -File -Filter *.md) {
+            $relative = $chapter.FullName.Substring($folder.Length) -replace '\\', '/'
+            if ("/$relative" -match '/generated/' -or @($nested | Where-Object { $chapter.FullName.StartsWith($_) })) { continue }
+            $token = "(^|$bound)(\./|\`$\{\.\}/)?$([regex]::Escape($relative))($|$bound)"
+            if ($text -notmatch $token -and -not @($globs | Where-Object { $relative -match $_ })) {
+                $paths = @($chapter, $project) | ForEach-Object { [System.IO.Path]::GetRelativePath($PWD, $_.FullName) -replace '\\', '/' }
+                Write-Host "document-set: $($paths[0]) is not listed in $($paths[1]), so PrintMark leaves it out of the PDF"
+                $lintError = $true
+            }
+        }
+    }
+} else {
+    Write-Skipped 'doc-sets'
 }
 
 # [PROJECT-SPECIFIC] Add additional lint checks here.

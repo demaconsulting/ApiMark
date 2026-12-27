@@ -122,11 +122,13 @@ words:
   - NDEBUG
   - nestings
   - netstandard
+  - newpage
   - newslot
   - nodiscard
   - NOLINT
   - NOLINTNEXTLINE
   - noreturn
+  - nullglob
   - NOSONAR
   - ostream
   - pasteable
@@ -143,6 +145,7 @@ words:
   - RPAREN
   - sarif
   - sbommark
+  - sboms
   - Sensmetry
   - setext
   - sharpfuzz

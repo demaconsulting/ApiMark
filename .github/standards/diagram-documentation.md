@@ -46,30 +46,33 @@ Do not add a diagram when it:
   file referenced as a picture, which PrintMark draws natively.
 - **Illustrative or marketing-quality figures** (README, user guide): SVG.
 - **Data charts**: Vega-Lite, with the data file kept beside the spec.
-- **3D or physical objects**: OpenSCAD. Rare for software documentation. PrintMark cannot embed
-  OpenSCAD yet, so a committed PNG or SVG render is required in documents.
+- **3D or physical objects**: OpenSCAD (`.scad`), referenced directly. Rare for software documentation.
+- **Pages of existing documents**: a PDF page, Visio page, or PowerPoint slide referenced directly
+  (`![x](f.pdf#page=2)`, `.vsdx`, `.pptx`).
 - **Composite figures** (charts, models, or document pages arranged with labels): an SVG
-  that embeds the other sources. PrintMark never loads what a picture names, so a composite SVG
-  must be flattened to a self-contained SVG or rendered to a PNG before a document uses it.
+  that embeds the other sources. PrintMark flattens the composition itself and reads its linked
+  files through the file scope, so a document references the composite SVG directly.
 
 # Source and Rendered Output
 
 - **Always commit the source** (`.svg`, `.mmd`, `.scad`, `.vl.json`, and any data it uses). The
   source is the maintainable artifact and is reviewed like code.
-- **In PrintMark documents, reference the source directly** (for example `![Flow](flow.mmd)`,
-  `![Sales](sales.vl.json)`, or a `.svg`) and commit no PNG: PrintMark draws the picture natively
-  as vector graphics during the build and keeps no cache. This covers SVG, Mermaid, PlantUML, and
-  Vega-Lite. Keep such a source beside the document that uses it, or in `docs/images/`, with its
-  embedded assets and data in that folder or below (list `docs/images` in the project's
-  `resource-path` when it is not beside the document).
-- **Sources PrintMark cannot embed yet** (PDF pages, Visio, PowerPoint, OpenSCAD; tracked as
-  demaconsulting/PrintMark#26) and composite SVGs: render them with the `canvasnet` CLI to SVG
-  (`flatten`) or PNG and reference the render from the document.
+- **In PrintMark documents, reference the source directly** and commit no
+  render: PrintMark draws the picture during the build and keeps no cache. This is the default for
+  every format: SVG (including compositions), Mermaid, PlantUML, Vega-Lite, MathML, and TeX (vector
+  output), and PDF pages (`![x](f.pdf#page=2)`), Visio (`.vsdx`), PowerPoint (`.pptx`), and OpenSCAD
+  (`.scad`) (raster output). The consuming repository's pinned `printmark` is authoritative; confirm the specifics
+  with `dotnet printmark help markdown figures`. Keep such a source beside the document that uses it, or in
+  `docs/images/`, with its embedded assets and data in that folder or below (list `docs/images` in
+  the project's `resource-path` when it is not beside the document).
+- **Composite SVGs need no pre-flattening in a document**: PrintMark flattens them and reads their
+  linked files through the file scope, so keep the linked files inside it.
 - **Commit the rendered PNG when a consumer outside PrintMark cannot use the source
   directly.** For example, the README is published in the NuGet package, which does not reliably
-  render external SVG, so its image is a committed PNG.
-- Composite SVGs that embed `.mmd`, `.scad`, `.vl.json`, or document files can only be drawn
-  by CanvasNet: a PNG (or a flattened SVG) is always required for them.
+  render external SVG, so its image (such as the hero banner) is a committed PNG rendered with the
+  `canvasnet` CLI. A composite SVG that embeds `.mmd`, `.scad`, `.vl.json`, or document files can
+  only be drawn by CanvasNet or PrintMark, so a consumer outside PrintMark needs a PNG (or a
+  flattened SVG) of it.
 - For a figure with a committed PNG, keep the source and the PNG together in `docs/images/` with
   matching base names (`name.svg` and `name.png`).
 - In every case keep embedded assets and data in the source's folder or below, so a figure moves

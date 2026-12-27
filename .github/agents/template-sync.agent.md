@@ -42,9 +42,10 @@ Delegate each group to a sub-agent.
 
 # Agent Notes (special handling)
 
-`AGENT-NOTES.md` holds repository data maintained by the orchestrator agent. Compare only its title and section headings
-with the template's: Scaffold creates the file when missing, Sync may add a missing section heading, and no mode (nor
-any sub-agent this agent calls) rewrites, reorders, or removes its entries.
+`AGENT-NOTES.md` holds repository data whose entries are managed by the orchestrator agent alone. Compare only its title
+and section headings with the template's: Scaffold may create the file from the template when it is missing, Sync may
+restore a missing section heading, and no mode (nor any sub-agent this agent calls) reads, rewrites, reorders, or
+removes its entries.
 
 # Orchestration
 

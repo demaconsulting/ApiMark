@@ -98,7 +98,8 @@ yet cover something.
 - **`fix.ps1`** - Applies the auto-fixers (dotnet format, LintMark, YAML); a fixer run always exits 0.
 - **`build.ps1`** - Builds the solution and runs the tests (`-All` is the full build).
 - **`lint.ps1`** - Runs the lint checks (`-All` is the CI merge gate).
-- **`AGENT-NOTES.md`** - Facts agents discovered in this repository; maintained by the orchestrator agent only.
+- **`AGENT-NOTES.md`** - Facts agents discovered in this repository; the orchestrator agent alone manages its entries
+  (template-sync may only create the file or restore missing section headings).
 - **`scripts/ProjectScripts.psm1`** - PowerShell module with the scoping logic the three scripts share.
   Delivered by the Agents release zip and shared verbatim across repositories: never edit it here
   (see *Project Scripts*).
