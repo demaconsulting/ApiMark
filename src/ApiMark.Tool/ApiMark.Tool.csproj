@@ -56,10 +56,10 @@
     <ProjectReference Include="..\ApiMark.Vhdl\ApiMark.Vhdl.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="DemaConsulting.FileScope" Version="0.2.1" />
+    <PackageReference Include="DemaConsulting.FileScope" Version="0.3.0" />
     <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.1" />
     <PackageReference Include="DemaConsulting.TestResults" Version="1.11.1" />
-    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.3.0" PrivateAssets="All" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
   <ItemGroup>
@@ -73,7 +73,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Polyfill" Version="12.0.0" PrivateAssets="All" />
+    <PackageReference Include="Polyfill" Version="12.2.0" PrivateAssets="All" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
