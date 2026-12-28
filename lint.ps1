@@ -209,8 +209,8 @@ $lintError = $false
 $skipDotnetTools = $true
 if ($run.yamllint -or $run.textlint -or $run.lintmark -or $run.reqstream -or $run.versionmark -or $run.reviewmark -or $run.sysml2tools) {
     $skipDotnetTools = $false
-    dotnet tool restore > $null
-    if ($LASTEXITCODE -ne 0) { $lintError = $true; $skipDotnetTools = $true }
+    $toolRestoreOutput = dotnet tool restore 2>&1
+    if ($LASTEXITCODE -ne 0) { $toolRestoreOutput | Write-Host; $lintError = $true; $skipDotnetTools = $true }
 }
 
 # --- YAML SECTION ---
@@ -343,8 +343,8 @@ if ($run.format) {
         Write-Host "Linting: dotnet format..."
     }
     $skipDotnetFormat = $false
-    dotnet restore > $null
-    if ($LASTEXITCODE -ne 0) { $lintError = $true; $skipDotnetFormat = $true }
+    $restoreOutput = dotnet restore 2>&1
+    if ($LASTEXITCODE -ne 0) { $restoreOutput | Write-Host; $lintError = $true; $skipDotnetFormat = $true }
 
     if (-not $skipDotnetFormat) {
         $formatArgs = @('--verify-no-changes', '--no-restore')
@@ -362,8 +362,9 @@ if ($run.format) {
 if ($run.format) {
     Write-Host "Linting: dotnet format (fuzz harness)..."
     $fuzzProject = 'fuzz/ApiMark.Fuzz/ApiMark.Fuzz.csproj'
-    dotnet restore $fuzzProject > $null
+    $fuzzRestoreOutput = dotnet restore $fuzzProject 2>&1
     if ($LASTEXITCODE -ne 0) {
+        $fuzzRestoreOutput | Write-Host
         $lintError = $true
     } else {
         dotnet format $fuzzProject --verify-no-changes --no-restore
