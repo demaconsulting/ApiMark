@@ -1077,7 +1077,7 @@ reviews:
       - docs/design/ots/tools/yamllint.md
       - docs/verification/ots/tools/yamllint.md
 
-  # Fuzz harness (test code outside the solution; see fuzz/README.md)
+  # Fuzz harness (test code that the normal build only compiles; see fuzz/README.md)
   - id: ApiMark-FuzzHarness
     title: Review that the Fuzz Harness Drives the Real Code Paths and Treats Escapes as Crashes
     context:

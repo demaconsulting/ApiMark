@@ -1,9 +1,9 @@
 # ApiMark Fuzz Testing
 
 This folder holds the fuzz testing of ApiMark: a harness with its targets, the seed corpora, the libFuzzer
-dictionaries, and `run-fuzz.ps1`, which builds, instruments, and runs them. The harness is deliberately outside
-`ApiMark.slnx` and outside the project roots of `build.ps1`, so the normal build and test runs never build it. What
-the normal build does run is the replay of every committed seed (`test/ApiMark.Fuzz.Tests`).
+dictionaries, and `run-fuzz.ps1`, which builds, instruments, and runs them. The harness is in
+`ApiMark.slnx` (so that Dependabot sees it) but outside the project roots of `build.ps1`, so the normal test runs never
+run it. What the normal build does run is the replay of every committed seed (`test/ApiMark.Fuzz.Tests`).
 
 ## Approach
 
@@ -355,6 +355,8 @@ so each target has its own `{target}.dict`.
 
 ## Versions
 
-The `SharpFuzz` package of the harness and the `sharpfuzz.commandline` tool of `.config/dotnet-tools.json` are pinned
-to the same version and must be bumped together: the instrumentation and the runtime must match. The tag of the
+The `SharpFuzz` package of the harness and the `sharpfuzz.commandline` tool of `.config/dotnet-tools.json` must have
+the same version: the instrumentation and the runtime must match. Dependabot has one NuGet entry (group
+`nuget-dependencies`) that reads `ApiMark.slnx`, which includes the harness, and the tool manifest, so it bumps both in
+the same pull request. The tag of the
 `libfuzzer-dotnet` release and the SHA-256 of its assets are pinned in `run-fuzz.ps1`.

@@ -20,7 +20,7 @@
     <!-- Microsoft.Testing.Platform extension that writes the TRX report (the report-trx option of dotnet test); coverlet.MTP above is the coverage extension -->
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
   </ItemGroup>
-  <!-- Fuzz Corpus Replay: the targets of the fuzz harness (fuzz/ApiMark.Fuzz, which is outside the solution) are
+  <!-- Fuzz Corpus Replay: the targets of the fuzz harness (fuzz/ApiMark.Fuzz) are
        compiled into this assembly from their source files, so the seed corpora are replayed on every test run through
        the same code the fuzzer drives, without a dependency on the fuzzing libraries. The seeds are copied next to the
        tests. -->
