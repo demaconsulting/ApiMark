@@ -10,7 +10,7 @@
       "rollForward": false
     },
     "demaconsulting.printmark.tool": {
-      "version": "0.1.10",
+      "version": "0.1.11",
       "commands": [
         "printmark"
       ],
@@ -31,7 +31,7 @@
       "rollForward": false
     },
     "demaconsulting.reqstream": {
-      "version": "2.1.0",
+      "version": "2.1.1",
       "commands": [
         "reqstream"
       ],
@@ -59,14 +59,14 @@
       "rollForward": false
     },
     "demaconsulting.reviewmark": {
-      "version": "2.1.1",
+      "version": "2.1.2",
       "commands": [
         "reviewmark"
       ],
       "rollForward": false
     },
     "demaconsulting.fileassert": {
-      "version": "0.7.1",
+      "version": "0.7.2",
       "commands": [
         "fileassert"
       ],
