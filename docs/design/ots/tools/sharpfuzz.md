@@ -23,17 +23,18 @@ toward inputs that crash, hang, or exhaust the memory of a parser.
 
 ### Integration Pattern
 
-The fuzz harness (`fuzz/ApiMark.Fuzz`) is an executable outside the solution and outside the project roots of
-`build.ps1`, so the build and the test runs never see it. It references the `SharpFuzz` package, pinned to an exact
-version, and the ApiMark.Cpp and ApiMark.Vhdl projects, whose internal entry points it reaches through
-`InternalsVisibleTo`: `ClangAstParser.PruneAstForTests` (pruning), `ClangAstParser.ParseAstForTests` (the conversion
-into the C++ model, with the header bytes from the input instead of the file system), and `VhdlAstParser.Parse` (the
-VHDL parser, given the source text). The package reference is the only place where SharpFuzz appears in code: the fuzz
-targets (`fuzz/ApiMark.Fuzz/Targets`) are plain functions of a span of bytes, so they are also compiled into the
-`test/ApiMark.Fuzz.Tests` project and replayed there without SharpFuzz. The harness selects the target to fuzz from the
-`APIMARK_FUZZ_TARGET` environment variable, which the driver passes on to the process it starts.
+The fuzz harness (`fuzz/ApiMark.Fuzz`) is an executable that is in the solution (so that the one Dependabot NuGet entry
+sees it) but outside the project roots of `build.ps1`, so the test runs never run it. It references the `SharpFuzz`
+package with a plain version, and the ApiMark.Cpp and ApiMark.Vhdl projects, whose internal entry points it reaches
+through `InternalsVisibleTo`: `ClangAstParser.PruneAstForTests` (pruning), `ClangAstParser.ParseAstForTests` (the
+conversion into the C++ model, with the header bytes from the input instead of the file system), and
+`VhdlAstParser.Parse` (the VHDL parser, given the source text). The package reference is the only place where SharpFuzz
+appears in code: the fuzz targets (`fuzz/ApiMark.Fuzz/Targets`) are plain functions of a span of bytes, so they are also
+compiled into the `test/ApiMark.Fuzz.Tests` project and replayed there without SharpFuzz. The harness selects the target
+to fuzz from the `APIMARK_FUZZ_TARGET` environment variable, which the driver passes on to the process it starts.
 
-The `sharpfuzz` tool is pinned to the same version in `.config/dotnet-tools.json`. `fuzz/run-fuzz.ps1` publishes the
+The `sharpfuzz` tool has the same version in `.config/dotnet-tools.json`, and the one Dependabot update stream bumps
+both in the same pull request. `fuzz/run-fuzz.ps1` publishes the
 harness, copies the published folder, and instruments the copy:
 
 1. Every library is instrumented except the harness assembly itself, `SharpFuzz*.dll`, `dnlib.dll`, and the

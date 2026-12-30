@@ -33,7 +33,7 @@ The MSBuild task (ApiMarkMsbuild) targets `netstandard2.0` and does not use File
 - **Verify through the consumer.** A Shared Package has no test project here. Its requirements are
   verified by tests of ApiMark that exercise the features as ApiMark uses them (see *Shared Package
   Verification Evidence*).
-- **Pinned version.** The package version is pinned in the project files that reference it
+- **Package version.** The package is referenced by a plain (minimum) version in the project files that reference it
   (`ApiMark.Core`, `ApiMark.Cpp`, `ApiMark.Vhdl`, and `ApiMark.Tool`; the test projects receive it through
   them). Upgrading it requires
   updating every reference, re-running the tests on every operating system, and a review of the
